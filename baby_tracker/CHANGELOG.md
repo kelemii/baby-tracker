@@ -1,3 +1,10 @@
+## 1.6.0
+- Bottle and Solids are now separate buttons. The log buttons are four to a row.
+- Solids: type the food instead of choosing it from a list. Tick **Choose from recent foods** to pick from foods eaten in the last 30 days, most eaten this week first, with a count for each. Pick a rough portion (1 tsp up to ½ cup / 4 oz). Calories fill in from the last time the food was logged, or from the food list; if there are none you're asked for them, but they're optional. They count toward the day's calories.
+- Summary: averages per day for the last 7 and 30 days, and trend charts of feeds, diapers and calories per day (tap a bar for details, or show them as a table).
+- Every pop-up, including the new delete confirmations, can be swiped down to close.
+- Fixed: small hint text wasn't styled because of a stray line in the stylesheet.
+
 ## 1.5.2
 - Swipe a form down to close it: drag it by the top, or from anywhere when it's scrolled to the top. A short drag springs back.
 

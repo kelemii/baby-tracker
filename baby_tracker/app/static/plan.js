@@ -54,65 +54,6 @@ function kcalCard(eaten) {
 // ---------------------------------------------------------------- solid foods
 const foods = () => [...(S.foods || [])].sort((a, b) => a.name.localeCompare(b.name));
 
-function itemRow(it = {}) {
-  const known = foods().find((f) => f.id === it.food_id);
-  const other = !!it.name && !known;
-  const opts = foods().map((f) => `<option value="${esc(f.id)}" ${known?.id === f.id ? 'selected' : ''}>${esc(f.name)}</option>`).join('');
-  return `<div class="item-row card">
-    <div class="ir1"><select class="i-food"><option value="">Choose a food…</option>${opts}<option value="__other" ${other ? 'selected' : ''}>Other…</option></select>
-      <button type="button" class="x" aria-label="Remove">×</button></div>
-    <div class="ir2 i-known" ${other ? 'hidden' : ''}><div class="unit"><input type="number" class="i-amt" inputmode="decimal" step="any" min="0" placeholder="Amount" value="${other ? '' : esc(it.amount ?? '')}"><em class="i-unit">${esc(known?.unit || '')}</em></div><span class="i-kcal"></span></div>
-    <div class="ir2 i-other" ${other ? '' : 'hidden'}><input type="text" class="i-name" placeholder="Food" value="${other ? esc(it.name) : ''}">
-      <input type="text" class="i-oamt" placeholder="Amount" value="${other ? esc([it.amount, it.unit].filter(Boolean).join(' ')) : ''}">
-      <div class="unit"><input type="number" class="i-okcal" inputmode="decimal" step="any" min="0" placeholder="kcal" value="${other ? esc(it.kcal ? Math.round(it.kcal) : '') : ''}"><em>kcal</em></div></div>
-  </div>`;
-}
-
-function readItems(el) {
-  return $$('.item-row', el).map((r) => {
-    const id = $('.i-food', r).value;
-    if (id === '__other') {
-      const name = $('.i-name', r).value.trim(); if (!name) return null;
-      return { name, amount: $('.i-oamt', r).value.trim() || null, unit: null, kcal: +$('.i-okcal', r).value || 0 };
-    }
-    const f = foods().find((x) => x.id === id); if (!f) return null;
-    const amt = +$('.i-amt', r).value || 0;
-    return { food_id: f.id, name: f.name, amount: amt, unit: f.unit, kcal: Math.round(amt * f.kcal * 10) / 10 };
-  }).filter(Boolean);
-}
-
-function wireItems(el) {
-  const update = () => {
-    for (const r of $$('.item-row', el)) {
-      const id = $('.i-food', r).value, f = foods().find((x) => x.id === id);
-      $('.i-known', r).hidden = id === '__other';
-      $('.i-other', r).hidden = id !== '__other';
-      $('.i-unit', r).textContent = f?.unit || '';
-      $('.i-kcal', r).textContent = f ? `${kcalFmt((+$('.i-amt', r).value || 0) * f.kcal)}` : '';
-    }
-    const total = readItems(el).reduce((a, i) => a + i.kcal, 0);
-    $('#itemsTotal', el).textContent = `≈ ${kcalFmt(total)}`;
-  };
-  $('#items', el).addEventListener('input', update);
-  $('#items', el).addEventListener('change', update);
-  $('#items', el).addEventListener('click', (ev) => {
-    if (!ev.target.classList.contains('x')) return;
-    ev.target.closest('.item-row').remove();
-    if (!$('.item-row', el)) $('#items', el).insertAdjacentHTML('beforeend', itemRow());
-    update();
-  });
-  $('#addItem', el).onclick = () => { $('#items', el).insertAdjacentHTML('beforeend', itemRow()); update(); };
-  update();
-}
-
-function solidsBody(entry) {
-  const d = entry?.data || {};
-  const items = d.items?.length ? d.items : d.food ? [{ name: d.food, amount: d.amount, kcal: d.kcal }] : [{}];
-  return `<div class="field"><span>Foods</span><div id="items">${items.map(itemRow).join('')}</div>
-    <div class="items-foot"><button type="button" class="link" id="addItem">+ Add another food</button><b id="itemsTotal"></b></div>
-    <button type="button" class="link small-link" id="editFoods">Edit food list and calories</button></div>`;
-}
-
 function foodsSheet(onDone, editing) {
   const list = foods();
   const f = editing === 'new' ? { name: '', unit: 'tbsp', kcal: '' } : list.find((x) => x.id === editing);

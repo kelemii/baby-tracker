@@ -6,12 +6,13 @@ Companion app, so it works anywhere your Home Assistant does. It also publishes
 sensors to Home Assistant for dashboards and automations.
 
 **What you can log:** bottle feeds (amount and formula, breast milk or mixed), solids
-(one or more foods from your own food list, with calories), diapers (wet/dirty/both/dry plus colour), sleep and tummy time (live timers or past entries),
+(type any foods, or pick from recently eaten ones, with a rough portion and calories), diapers (wet/dirty/both/dry plus colour), sleep and tummy time (live timers or past entries),
 growth (weight/length/head), medicine, temperature, baths and notes, plus upcoming appointments.
 
 **What you can see:** how long since the last feed, diaper and sleep; today's totals and
 calories against an age-based target; the next appointment; a day plan with naps, feeds, meals, bath and bedtime; history
-grouped by day; a daily summary with a 7-day table; and a CSV export. Units can be oz or ml,
+grouped by day; a daily summary with 7- and 30-day averages and trend charts of feeds, diapers and
+calories; and a CSV export. Units can be oz or ml,
 lb or kg, in or cm, and °F or °C. You can track more than one baby, and each entry shows
 which Home Assistant user logged it.
 
@@ -150,11 +151,13 @@ entities:
 
 - **Bottles** use the calories per fl oz under **Settings → Nutrition**. The default is 20 kcal
   per fl oz for both formula and breast milk; check your formula's label.
-- **Solids** use the food list under **Settings → Nutrition → Solid foods**. It starts with
-  typical values for common first foods, and you can add, edit or delete foods. When you log
-  solids, pick one or more foods and an amount, or choose **Other…** to type a food and its
-  calories once. Calories for a solids entry are saved with it, so later edits to the food
-  list don't change past days.
+- **Solids**: type each food and tap the closest portion (1 tsp up to ½ cup / 4 oz; these are
+  estimates). Tick **Choose from recent foods** to pick from what was eaten in the last 30 days,
+  most eaten this week first, with how many times each was eaten this week. Calories fill in from
+  the last time the food was logged (scaled to the portion), or else from the food list under
+  **Settings → Nutrition → Solid foods**. If neither has calories, you're asked to add them, but
+  you don't have to. Calories for a solids entry are saved with it and count toward the day's
+  total, so later edits to the food list don't change past days.
 - **The daily target** uses the US Institute of Medicine (2005) estimated energy requirement
   for ages under 3: 89 × weight in kg − 100, plus 175 (0–2 months), 56 (3–5 months),
   22 (6–11 months) or 20 (12–35 months). It uses the latest weight logged in Growth, so log a
