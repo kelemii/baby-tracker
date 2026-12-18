@@ -1,0 +1,602 @@
+'use strict';
+/* Baby Tracker front end: plain JS, no build step. All URLs are relative so it
+   works under Home Assistant's ingress path prefix. */
+
+// ---------------------------------------------------------------- utilities
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const MIN = 60e3, HOUR = 3600e3, DAY = 86400e3;
+const OZ = 29.5735, LB = 453.592, IN = 2.54;
+
+async function api(method, path, body) {
+  const opts = { method, headers: {} };
+  if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
+  try {
+    const r = await fetch('api/' + path, opts);
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(data.error || r.statusText);
+    $('#sync').classList.remove('err');
+    return data;
+  } catch (e) {
+    $('#sync').classList.add('err');
+    throw e;
+  }
+}
+
+const startOfDay = (ms) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const addDays = (ms, n) => { const d = new Date(ms); d.setDate(d.getDate() + n); return d.getTime(); };
+const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const pad = (n) => String(n).padStart(2, '0');
+function toInput(ms) { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; }
+const fromInput = (v) => (v ? new Date(v).getTime() : null);
+
+function fmtDur(ms, secs = false) {
+  ms = Math.max(0, ms);
+  const h = Math.floor(ms / HOUR), m = Math.floor((ms % HOUR) / MIN), s = Math.floor((ms % MIN) / 1000);
+  if (secs) return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+  if (h) return `${h}h ${m}m`;
+  return ms > 0 && ms < MIN ? '<1m' : `${m}m`;
+}
+function ago(ms) {
+  const d = Date.now() - ms;
+  if (d < MIN) return 'just now';
+  return fmtDur(d) + ' ago';
+}
+function dayLabel(ms) {
+  const t = startOfDay(Date.now());
+  if (ms >= t) return 'Today';
+  if (ms >= addDays(t, -1)) return 'Yesterday';
+  return new Date(ms).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
+}
+function babyAge(birth) {
+  if (!birth) return '';
+  const b = new Date(birth + 'T00:00:00');
+  const days = Math.floor((startOfDay(Date.now()) - b.getTime()) / DAY);
+  if (days < 0) return `due in ${-days} days`;
+  if (days < 14) return `${days} day${days === 1 ? '' : 's'} old`;
+  if (days < 91) { const w = Math.floor(days / 7), d = days % 7; return `${w} weeks${d ? `, ${d} day${d === 1 ? '' : 's'}` : ''} old`; }
+  const now = new Date(); let months = (now.getFullYear() - b.getFullYear()) * 12 + now.getMonth() - b.getMonth();
+  if (now.getDate() < b.getDate()) months--;
+  if (months < 24) { const anchor = new Date(b); anchor.setMonth(b.getMonth() + months); const w = Math.floor((now - anchor) / (7 * DAY)); return `${months} months${w ? `, ${w} wk` : ''} old`; }
+  return `${Math.floor(months / 12)} years old`;
+}
+
+// units: stored canonically as ml, grams, cm, °C
+const P = () => S.prefs;
+const round1 = (n) => String(Math.round(n * 10) / 10);
+const volIn = (v) => (v === '' || v == null ? null : P().volume === 'oz' ? +v * OZ : +v);
+const volOut = (ml) => (ml == null ? '' : P().volume === 'oz' ? round1(ml / OZ) : String(Math.round(ml)));
+const vol = (ml) => (ml == null ? '' : `${volOut(ml)} ${P().volume}`);
+const lenIn = (v) => (v === '' || v == null ? null : P().length === 'in' ? +v * IN : +v);
+const lenOut = (cm) => (cm == null ? '' : P().length === 'in' ? round1(cm / IN) : round1(cm));
+const len = (cm) => (cm == null ? '' : `${lenOut(cm)} ${P().length}`);
+const tempIn = (v) => (v === '' || v == null ? null : P().temp === 'F' ? (+v - 32) * 5 / 9 : +v);
+const tempOut = (c) => (c == null ? '' : P().temp === 'F' ? round1(c * 9 / 5 + 32) : round1(c));
+function weight(g) {
+  if (g == null) return '';
+  if (P().weight === 'kg') return `${round1(g / 1000)} kg`;
+  const totalOz = g / LB * 16; let lb = Math.floor(totalOz / 16), oz = Math.round((totalOz - lb * 16) * 10) / 10;
+  if (oz >= 16) { lb++; oz = 0; }
+  return `${lb} lb ${oz} oz`;
+}
+
+// ---------------------------------------------------------------- state
+const S = {
+  babies: [], babyId: +localStorage.getItem('babyId') || null, prefs: { volume: 'oz', weight: 'lb', length: 'in', temp: 'F' },
+  active: [], last: {}, user: '', today: [],
+  tab: 'home', histDays: 7, histFilter: 'all', sumDay: startOfDay(Date.now()),
+};
+const baby = () => S.babies.find((b) => b.id === S.babyId);
+
+const TYPES = {
+  feed: { icon: '🍼', label: 'Feed' },
+  diaper: { icon: '🧷', label: 'Diaper' },
+  sleep: { icon: '😴', label: 'Sleep' },
+  growth: { icon: '📏', label: 'Growth' },
+  medicine: { icon: '💊', label: 'Medicine' },
+  temp: { icon: '🌡️', label: 'Temp' },
+  tummy: { icon: '🐢', label: 'Tummy time' },
+  bath: { icon: '🛁', label: 'Bath' },
+  note: { icon: '📝', label: 'Note' },
+};
+const TIMER_TYPES = new Set(['sleep', 'tummy']);
+const DIAPER = { wet: ['💧', 'Wet'], dirty: ['💩', 'Dirty'], mixed: ['💧💩', 'Both'], dry: ['✨', 'Dry'] };
+const POOP_COLORS = { yellow: '#e8c547', green: '#7a9a3a', brown: '#8a5a2b', black: '#2a2522', red: '#c0392b', white: '#ece8dc' };
+const CONTENTS = { formula: 'Formula', breastmilk: 'Breast milk', mixed: 'Mixed' };
+
+const activeOf = (type) => S.active.find((e) => e.type === type);
+
+function describe(e) {
+  const d = e.data || {};
+  const t = TYPES[e.type] || { icon: '•', label: e.type };
+  let title = t.label, det = '';
+  const dur = e.end != null ? e.end - e.start : Date.now() - e.start;
+  switch (e.type) {
+    case 'feed':
+      if (d.method === 'bottle') { title = 'Bottle'; det = [vol(d.amount), CONTENTS[d.contents]].filter(Boolean).join(' '); }
+      else { title = 'Solids'; det = [d.food, d.amount].filter(Boolean).join(' · '); }
+      break;
+    case 'diaper': det = DIAPER[d.kind]?.[1] || ''; if (d.color) det += ` · ${d.color}`; title = `Diaper`; break;
+    case 'sleep': case 'tummy': det = e.end == null ? `${fmtDur(dur)} · in progress` : fmtDur(dur); break;
+    case 'growth': det = [weight(d.weight), d.length && len(d.length), d.head && `head ${len(d.head)}`].filter(Boolean).join(' · '); break;
+    case 'medicine': title = d.name || 'Medicine'; det = d.dose || ''; break;
+    case 'temp': det = d.value != null ? `${tempOut(d.value)}°${P().temp}` : ''; break;
+  }
+  if (e.note) det = det ? `${det} · ${e.note}` : e.note;
+  const icon = e.type === 'diaper' && d.kind ? DIAPER[d.kind][0].slice(0, 2) : t.icon;
+  return { icon, title, det };
+}
+
+// ---------------------------------------------------------------- data loading
+async function loadState() {
+  const st = await api('GET', `state${S.babyId ? `?baby_id=${S.babyId}` : ''}`);
+  Object.assign(S, { babies: st.babies, prefs: st.prefs, active: st.active, last: st.last, user: st.user });
+  if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
+  if (S.babyId) S.today = await entries(startOfDay(Date.now()));
+  renderHeader();
+}
+const cache = new Map();
+async function entries(from, to) {
+  const list = await api('GET', `entries?baby_id=${S.babyId}&from=${from}${to ? `&to=${to}` : ''}`);
+  list.forEach((e) => cache.set(e.id, e));
+  return list;
+}
+
+async function refresh() {
+  try { await loadState(); render(); } catch (e) { console.error(e); }
+}
+
+async function save(entry) {
+  const body = { ...entry, baby_id: S.babyId };
+  const res = entry.id ? await api('PUT', `entries/${entry.id}`, body) : await api('POST', 'entries', body);
+  await refresh();
+  return res;
+}
+async function remove(entry, undo = true) {
+  await api('DELETE', `entries/${entry.id}`);
+  await refresh();
+  if (undo) toast(`${describe(entry).title} deleted`, 'Undo', async () => {
+    const { id, ...rest } = entry; await save(rest);
+  });
+}
+
+// ---------------------------------------------------------------- render
+function renderHeader() {
+  const b = baby();
+  $('#babyName').textContent = b ? b.name : 'Baby Tracker';
+  $('#babyAge').textContent = b ? babyAge(b.birth) : '';
+}
+
+function render() {
+  $$('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
+  if (!S.babies.length) return renderWelcome();
+  ({ home: renderHome, history: renderHistory, summary: renderSummary, settings: renderSettings })[S.tab]();
+}
+
+function renderWelcome() {
+  $('#view').innerHTML = `<div class="card" style="margin-top:30px;text-align:center;padding:30px 20px">
+    <div style="font-size:54px">👶</div>
+    <h3 style="margin:8px 0">Welcome!</h3>
+    <p class="muted">Add your baby to start tracking feeds, diapers, sleep and more.</p>
+    <button class="btn primary block" id="addBaby">Add baby</button></div>`;
+  $('#addBaby').onclick = () => babySheet();
+}
+
+function timerCard(e) {
+  const t = TYPES[e.type];
+  return `<div class="card timer" data-t="${e.type}">
+    <div class="info" data-open="${e.id}"><div class="ttl"><span class="pulse"></span>${t.label}</div>
+    <div class="sub">since ${fmtTime(e.start)}</div>
+    <div class="clock" data-tick="${e.id}"></div></div>
+    <button class="btn primary" data-stop="${e.id}">Stop</button></div>`;
+}
+
+function renderHome() {
+  const L = S.last, T = S.today;
+  const feedLast = L.feed, diaperLast = L.diaper, sleepLast = L.sleep;
+  const activeSleep = activeOf('sleep');
+  const since = (type, e, extra) => `<button class="card since" data-t="${type}" data-add="${type}">
+    <div class="lbl">${TYPES[type].icon} ${type === 'sleep' && activeSleep ? 'Asleep' : 'Last ' + TYPES[type].label.toLowerCase()}</div>
+    <div class="val">${e ? fmtDur(Date.now() - (type === 'sleep' && !activeSleep ? e.end : e.start)) : '—'}</div>
+    <div class="sub">${e ? extra : 'nothing yet'}</div></button>`;
+
+  const feeds = T.filter((e) => e.type === 'feed' && e.start >= startOfDay(Date.now()));
+  const diapers = T.filter((e) => e.type === 'diaper');
+  const sleepMs = sleepIn(T, startOfDay(Date.now()), Date.now());
+
+  $('#view').innerHTML = `
+    ${S.active.length ? `<h2>In progress</h2><div class="stack">${S.active.map(timerCard).join('')}</div>` : ''}
+    <h2>Log</h2>
+    <div class="actions">
+      ${['feed', 'diaper', 'sleep', 'growth', 'medicine', 'more'].map((t) => `<button class="action" data-t="${t}" data-add="${t}">
+        <span class="ic">${t === 'more' ? '➕' : TYPES[t].icon}</span>${t === 'more' ? 'More' : TYPES[t].label}</button>`).join('')}
+    </div>
+    <h2>Since last</h2>
+    <div class="since-grid">
+      ${since('feed', feedLast, feedLast ? `${fmtTime(feedLast.start)} · ${describe(feedLast).title}` : '')}
+      ${since('diaper', diaperLast, diaperLast ? `${fmtTime(diaperLast.start)} · ${describe(diaperLast).det}` : '')}
+      ${activeSleep ? since('sleep', activeSleep, `since ${fmtTime(activeSleep.start)}`) : since('sleep', sleepLast, sleepLast ? `woke ${fmtTime(sleepLast.end)}` : '')}
+    </div>
+    <h2>Today</h2>
+    <div class="card today-strip">
+      <div><b>${feeds.length}</b><span>feeds</span></div>
+      <div><b>${diapers.length}</b><span>diapers</span></div>
+      <div><b>${fmtDur(sleepMs)}</b><span>sleep</span></div>
+      <div><b>${vol(feeds.reduce((a, e) => a + (e.data.method === 'bottle' ? +e.data.amount || 0 : 0), 0)) || '0'}</b><span>bottle</span></div>
+    </div>
+`;
+  tick();
+}
+
+function sleepIn(list, from, to) {
+  return list.filter((e) => e.type === 'sleep').reduce((a, e) => {
+    const s = Math.max(e.start, from), en = Math.min(e.end ?? Date.now(), to);
+    return a + Math.max(0, en - s);
+  }, 0);
+}
+
+// live timers
+function tick() {
+  for (const el of $$('[data-tick]')) {
+    const e = S.active.find((x) => x.id === +el.dataset.tick);
+    if (!e) continue;
+    el.textContent = fmtDur(Date.now() - e.start, true);
+  }
+}
+setInterval(tick, 1000);
+
+// ---------------------------------------------------------------- history
+async function renderHistory() {
+  const filters = [['all', 'All'], ['feed', '🍼 Feeds'], ['diaper', '🧷 Diapers'], ['sleep', '😴 Sleep'], ['growth', '📏 Growth'], ['other', 'Other']];
+  $('#view').innerHTML = `<div class="chips" style="margin-top:8px">${filters.map(([k, l]) => `<button class="chip ${S.histFilter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div><div id="hist"><div class="empty">Loading…</div></div>`;
+  const from = addDays(startOfDay(Date.now()), -(S.histDays - 1));
+  let list = await entries(from);
+  const main = ['feed', 'diaper', 'sleep', 'growth'];
+  if (S.histFilter === 'other') list = list.filter((e) => !main.includes(e.type));
+  else if (S.histFilter !== 'all') list = list.filter((e) => e.type === S.histFilter);
+  const days = new Map();
+  for (const e of list) { const k = startOfDay(e.start); if (!days.has(k)) days.set(k, []); days.get(k).push(e); }
+  const html = [...days].map(([k, es]) => `<div class="day"><div class="day-h"><b>${dayLabel(k)}</b><span>${es.length} entr${es.length === 1 ? 'y' : 'ies'}</span></div>
+    <div class="card">${es.map(row).join('')}</div></div>`).join('');
+  $('#hist').innerHTML = (html || `<div class="empty">No entries in the last ${S.histDays} days.</div>`) +
+    `<div style="text-align:center;margin-top:14px"><button class="btn small" id="more">Show older</button></div>`;
+  $('#more').onclick = () => { S.histDays += 7; renderHistory(); };
+}
+function row(e) {
+  const d = describe(e);
+  const dur = e.end != null && e.end > e.start && ['sleep', 'tummy'].includes(e.type);
+  return `<button class="row" data-t="${e.type}" data-edit="${e.id}">
+    <span class="ic">${d.icon}</span>
+    <span class="main"><div class="ttl">${esc(d.title)}</div><div class="det">${esc(d.det)}</div></span>
+    <span class="when">${fmtTime(e.start)}${dur ? `<br>– ${fmtTime(e.end)}` : ''}${e.created_by ? `<br><small>${esc(e.created_by)}</small>` : ''}</span></button>`;
+}
+
+// ---------------------------------------------------------------- summary
+function daySummary(list, from, to) {
+  const inDay = list.filter((e) => e.start >= from && e.start < to);
+  const feeds = inDay.filter((e) => e.type === 'feed');
+  const bottles = feeds.filter((e) => e.data.method === 'bottle');
+  const diapers = inDay.filter((e) => e.type === 'diaper');
+  const sleeps = list.filter((e) => e.type === 'sleep' && e.start < to && (e.end ?? Date.now()) > from);
+  const sleepMs = sleepIn(list, from, to);
+  const longest = sleeps.reduce((m, e) => Math.max(m, (e.end ?? Date.now()) - e.start), 0);
+  return {
+    feeds: feeds.length,
+    bottleN: bottles.length, bottleMl: bottles.reduce((a, e) => a + (+e.data.amount || 0), 0),
+    solids: feeds.filter((e) => e.data.method === 'solids').length,
+    diapers: diapers.length, wet: diapers.filter((e) => ['wet', 'mixed'].includes(e.data.kind)).length,
+    dirty: diapers.filter((e) => ['dirty', 'mixed'].includes(e.data.kind)).length,
+    sleepMs, sleepN: sleeps.length, longest,
+    tummyMs: inDay.filter((e) => e.type === 'tummy').reduce((a, e) => a + ((e.end ?? Date.now()) - e.start), 0),
+  };
+}
+
+async function renderSummary() {
+  const day = S.sumDay, today = startOfDay(Date.now());
+  $('#view').innerHTML = `<div class="empty">Loading…</div>`;
+  const list = await entries(addDays(today, -8));
+  const dayList = day < addDays(today, -6) ? await entries(addDays(day, -1), addDays(day, 1)) : list;
+  const s = daySummary(dayList, day, addDays(day, 1));
+  const stat = (t, k, v, sub) => `<div class="card stat" data-t="${t}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
+  const week = [];
+  for (let i = 0; i < 7; i++) { const d = addDays(today, -i); week.push([d, daySummary(list, d, addDays(d, 1))]); }
+  $('#view').innerHTML = `
+    <div class="card daynav" style="margin-top:8px">
+      <button class="btn small" id="prevDay">‹</button><b>${dayLabel(day)}</b>
+      <button class="btn small" id="nextDay" ${day >= today ? 'disabled' : ''}>›</button></div>
+    <div class="stat-grid" style="margin-top:10px">
+      ${stat('feed', 'Feeds', s.feeds, [s.bottleN && `${s.bottleN} bottle`, s.solids && `${s.solids} solids`].filter(Boolean).join(' · ') || '—')}
+      ${stat('feed', 'Bottle total', vol(s.bottleMl) || '0', `${s.bottleN} bottle${s.bottleN === 1 ? '' : 's'}`)}
+      ${stat('diaper', 'Diapers', s.diapers, `${s.wet} wet · ${s.dirty} dirty`)}
+      ${stat('sleep', 'Sleep', fmtDur(s.sleepMs), `${s.sleepN} sleep${s.sleepN === 1 ? '' : 's'}`)}
+      ${stat('sleep', 'Longest sleep', fmtDur(s.longest), 'single stretch')}
+      ${stat('tummy', 'Tummy time', fmtDur(s.tummyMs), 'today')}
+    </div>
+    <h2>Last 7 days</h2>
+    <div class="card"><table class="week">
+      <tr><th>Day</th><th>Feeds</th><th>Bottle</th><th>Wet/Dirty</th><th>Sleep</th></tr>
+      ${week.map(([d, w]) => `<tr><td>${d === today ? 'Today' : new Date(d).toLocaleDateString([], { weekday: 'short', day: 'numeric' })}</td>
+        <td>${w.feeds}</td><td>${w.bottleMl ? vol(w.bottleMl) : '–'}</td><td>${w.wet}/${w.dirty}</td><td>${fmtDur(w.sleepMs)}</td></tr>`).join('')}
+    </table></div>`;
+  $('#prevDay').onclick = () => { S.sumDay = addDays(day, -1); renderSummary(); };
+  $('#nextDay').onclick = () => { S.sumDay = addDays(day, 1); renderSummary(); };
+}
+
+// ---------------------------------------------------------------- settings
+function renderSettings() {
+  const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<label><input type="radio" name="${key}" value="${v}" ${S.prefs[key] === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
+  $('#view').innerHTML = `
+    <h2>Babies</h2>
+    <div class="card">${S.babies.map((b) => `<div class="settings-row"><div><b>${esc(b.name)}</b><div class="muted">${b.birth ? `Born ${new Date(b.birth + 'T00:00').toLocaleDateString()}` : 'No birth date'}</div></div>
+      <button class="btn small" data-baby="${b.id}">Edit</button></div>`).join('')}
+      <div class="settings-row"><button class="link" id="addBaby">+ Add another baby</button></div></div>
+    <h2>Units</h2>
+    <div class="card" id="units">
+      <div class="settings-row"><span>Volume</span>${seg('volume', [['oz', 'oz'], ['ml', 'ml']])}</div>
+      <div class="settings-row"><span>Weight</span>${seg('weight', [['lb', 'lb'], ['kg', 'kg']])}</div>
+      <div class="settings-row"><span>Length</span>${seg('length', [['in', 'in'], ['cm', 'cm']])}</div>
+      <div class="settings-row"><span>Temperature</span>${seg('temp', [['F', '°F'], ['C', '°C']])}</div>
+    </div>
+    <h2>Data</h2>
+    <div class="card">
+      <div class="settings-row"><span>Export ${esc(baby()?.name || '')}'s log</span><a class="btn small" href="api/export.csv?baby_id=${S.babyId}" download>CSV</a></div>
+      <div class="settings-row"><span class="muted">Data is stored on your Home Assistant server and included in its backups.${S.user ? ` Signed in as ${esc(S.user)}.` : ''}</span></div>
+    </div>`;
+  $('#addBaby').onclick = () => babySheet();
+  $$('[data-baby]').forEach((b) => (b.onclick = () => babySheet(S.babies.find((x) => x.id === +b.dataset.baby))));
+  $('#units').onchange = async (ev) => {
+    S.prefs = await api('PUT', 'prefs', { [ev.target.name]: ev.target.value });
+    toast('Saved');
+  };
+}
+
+// ---------------------------------------------------------------- sheets (forms)
+function openSheet(html, mount) {
+  $('#sheet').innerHTML = html;
+  $('#sheetWrap').hidden = false;
+  document.body.style.overflow = 'hidden';
+  mount?.($('#sheet'));
+}
+function closeSheet() {
+  $('#sheetWrap').hidden = true;
+  document.body.style.overflow = '';
+}
+$('#sheetWrap').addEventListener('click', (e) => { if (e.target.dataset.close != null) closeSheet(); });
+
+const F = {
+  time: (name, label, ms) => `<label class="field"><span>${label}</span><input type="datetime-local" name="${name}" value="${ms ? toInput(ms) : ''}" required></label>`,
+  num: (name, label, val, unit = '', step = 'any') => `<label class="field"><span>${label}</span><div class="unit"><input type="number" inputmode="decimal" step="${step}" min="0" name="${name}" value="${esc(val ?? '')}">${unit ? `<em>${unit}</em>` : ''}</div></label>`,
+  text: (name, label, val, ph = '') => `<label class="field"><span>${label}</span><input type="text" name="${name}" value="${esc(val ?? '')}" placeholder="${esc(ph)}"></label>`,
+  note: (val) => `<label class="field"><span>Note</span><textarea name="note" placeholder="Optional">${esc(val ?? '')}</textarea></label>`,
+  seg: (name, opts, sel) => `<div class="seg">${Object.entries(opts).map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}" ${sel === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`,
+  pick: (name, opts, sel, cls = '') => `<div class="pick ${cls}">${Object.entries(opts).map(([v, [i, l]]) => `<label><input type="radio" name="${name}" value="${v}" ${sel === v ? 'checked' : ''}><span><i>${i}</i>${l}</span></label>`).join('')}</div>`,
+  foot: (entry, label = 'Save') => `<div class="sheet-foot">${entry?.id ? '<button type="button" class="btn danger" data-del>Delete</button>' : '<button type="button" class="btn" data-close>Cancel</button>'}<button class="btn primary" type="submit">${label}</button></div>`,
+};
+const title = (type, text) => `<h3><span>${TYPES[type].icon}</span>${text}</h3>`;
+
+// Wires a <form> inside the sheet: submit -> build(entry from FormData) -> save
+function formSheet(html, entry, build) {
+  openSheet(`<form novalidate>${html}</form>`, (el) => {
+    const form = $('form', el);
+    form.onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = Object.fromEntries(new FormData(form));
+      try {
+        const out = build(fd);
+        if (!out) return;
+        await save({ ...(entry?.id ? { id: entry.id } : {}), ...out });
+        closeSheet();
+        toast(`${TYPES[out.type || entry.type].label} saved`);
+      } catch (err) { toast(err.message); }
+    };
+    const del = $('[data-del]', el);
+    if (del) del.onclick = async () => { closeSheet(); await remove(entry); };
+    $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
+  });
+}
+function needTime(v, label = 'time') { const t = fromInput(v); if (!t) throw new Error(`Please set the ${label}`); return t; }
+
+// ----- feed
+function feedSheet(entry, method) {
+  method = method || entry?.data.method || localStorage.getItem('lastFeedMethod') || 'bottle';
+  if (!['bottle', 'solids'].includes(method)) method = 'bottle';
+  localStorage.setItem('lastFeedMethod', method);
+  const d = entry?.data || {};
+  const tabs = entry ? '' : F.seg('method', { bottle: 'Bottle', solids: 'Solids' }, method);
+  let body = '';
+  if (method === 'bottle') {
+    const presets = P().volume === 'oz' ? [2, 3, 4, 5, 6, 8] : [60, 90, 120, 150, 180, 240];
+    body = F.time('start', 'Time', entry?.start ?? Date.now()) +
+      F.seg('contents', CONTENTS, d.contents || localStorage.getItem('lastContents') || 'formula') +
+      F.num('amount', 'Amount', volOut(d.amount), P().volume) +
+      `<div class="quick">${presets.map((p) => `<button type="button" class="chip" data-amt="${p}">${p} ${P().volume}</button>`).join('')}</div>`;
+  } else {
+    body = F.time('start', 'Time', entry?.start ?? Date.now()) + F.text('food', 'Food', d.food, 'e.g. sweet potato') + F.text('amount', 'Amount / reaction', d.amount, 'e.g. 2 tbsp, loved it');
+  }
+  formSheet(title('feed', entry ? 'Edit feed' : 'Feed') + tabs + body + F.note(entry?.note) + F.foot(entry), entry, (fd) => {
+    const start = needTime(fd.start);
+    if (method === 'bottle') {
+      if (!fd.amount) throw new Error('Enter an amount');
+      localStorage.setItem('lastContents', fd.contents);
+      return { type: 'feed', start, end: start, data: { method, contents: fd.contents, amount: volIn(fd.amount) }, note: fd.note };
+    }
+    return { type: 'feed', start, end: start, data: { method, food: fd.food, amount: fd.amount }, note: fd.note };
+  });
+  const el = $('#sheet');
+  $$('input[name="method"]', el).forEach((r) => (r.onchange = () => feedSheet(null, r.value)));
+  $$('[data-amt]', el).forEach((b) => (b.onclick = () => { $('input[name="amount"]', el).value = b.dataset.amt; }));
+}
+
+// ----- timers (sleep / tummy)
+function timerSheet(type, entry) {
+  const act = entry ? (entry.end == null ? entry : null) : activeOf(type);
+  if (act) {
+    openSheet(`${title(type, TYPES[type].label)}
+      <div class="card" style="text-align:center;margin-bottom:14px"><div class="muted">In progress</div><div class="clock" style="font-size:40px;font-weight:800" data-tick="${act.id}"></div></div>
+      <label class="field"><span>Started</span><input type="datetime-local" id="tStart" value="${toInput(act.start)}"></label>
+      <div class="sheet-foot"><button class="btn danger" id="tDiscard">Discard</button><button class="btn primary" id="tStop">Stop</button></div>`, (el) => {
+      $('#tStart').onchange = async (ev) => { const s = fromInput(ev.target.value); if (s && s <= Date.now()) { await save({ id: act.id, start: s }); tick(); } };
+      $('#tStop').onclick = async () => { closeSheet(); await stopTimer(act); };
+      $('#tDiscard').onclick = async () => { closeSheet(); await remove(act); };
+      tick();
+    });
+    return;
+  }
+  const isEdit = !!entry;
+  formSheet(`${title(type, isEdit ? `Edit ${TYPES[type].label.toLowerCase()}` : TYPES[type].label)}
+    ${isEdit ? '' : `<button type="button" class="btn primary block" id="tGo" style="padding:18px;font-size:18px">▶ Start timer</button>
+      <div class="hint" style="margin:16px 0 10px">— or log a past ${TYPES[type].label.toLowerCase()} —</div>`}
+    <div class="two">${F.time('start', 'Start', entry?.start ?? Date.now() - HOUR)}${F.time('end', 'End', entry?.end ?? Date.now())}</div>
+    ${F.note(entry?.note)}${F.foot(entry)}`, entry, (fd) => {
+    const start = needTime(fd.start, 'start time'), end = needTime(fd.end, 'end time');
+    if (end < start) throw new Error('End must be after start');
+    return { type, start, end, data: {}, note: fd.note };
+  });
+  const go = $('#tGo');
+  if (go) go.onclick = async () => { closeSheet(); await save({ type, start: Date.now(), end: null, data: {} }); toast(`${TYPES[type].label} timer started`); };
+}
+async function stopTimer(e) {
+  await save({ id: e.id, end: Math.max(Date.now(), e.start) });
+  toast(`${TYPES[e.type].label} · ${fmtDur(Date.now() - e.start)}`);
+}
+
+// ----- simple event forms
+function diaperSheet(entry) {
+  const d = entry?.data || {};
+  const colors = Object.fromEntries(Object.entries(POOP_COLORS).map(([k, c]) => [k, [`<span class="swatch" style="background:${c}"></span>`, k]]));
+  formSheet(title('diaper', entry ? 'Edit diaper' : 'Diaper') + F.pick('kind', DIAPER, d.kind || 'wet') +
+    `<div class="field"><span>Color (optional)</span>${F.pick('color', colors, d.color, 'colors')}</div>` +
+    F.time('start', 'Time', entry?.start ?? Date.now()) + F.note(entry?.note) + F.foot(entry), entry, (fd) => {
+    const start = needTime(fd.start);
+    return { type: 'diaper', start, end: start, data: { kind: fd.kind, ...(fd.color ? { color: fd.color } : {}) }, note: fd.note };
+  });
+  // tapping a selected color again clears it
+  $$('input[name="color"]', $('#sheet')).forEach((r) => r.addEventListener('click', function () {
+    if (this.dataset.was === '1') { this.checked = false; this.dataset.was = ''; } else { $$('input[name="color"]').forEach((x) => (x.dataset.was = '')); this.dataset.was = '1'; }
+  }));
+  if (d.color) { const r = $(`input[name="color"][value="${d.color}"]`); if (r) r.dataset.was = '1'; }
+}
+
+function growthSheet(entry) {
+  const d = entry?.data || {};
+  let wField;
+  if (P().weight === 'kg') wField = F.num('kg', 'Weight', d.weight != null ? round1(d.weight / 1000) : '', 'kg');
+  else {
+    const tot = d.weight != null ? d.weight / LB * 16 : null;
+    wField = `<div class="two">${F.num('lb', 'Weight', tot != null ? Math.floor(tot / 16) : '', 'lb', '1')}${F.num('oz', '&nbsp;', tot != null ? round1(tot % 16) : '', 'oz')}</div>`;
+  }
+  formSheet(title('growth', entry ? 'Edit growth' : 'Growth') + F.time('start', 'Date', entry?.start ?? Date.now()) + wField +
+    `<div class="two">${F.num('length', 'Length', lenOut(d.length), P().length)}${F.num('head', 'Head circ.', lenOut(d.head), P().length)}</div>` +
+    F.note(entry?.note) + F.foot(entry), entry, (fd) => {
+    const start = needTime(fd.start, 'date');
+    let w = null;
+    if (P().weight === 'kg') w = fd.kg ? +fd.kg * 1000 : null;
+    else if (fd.lb || fd.oz) w = ((+fd.lb || 0) * 16 + (+fd.oz || 0)) / 16 * LB;
+    if (w == null && !fd.length && !fd.head) throw new Error('Enter at least one measurement');
+    return { type: 'growth', start, end: start, data: { weight: w, length: lenIn(fd.length), head: lenIn(fd.head) }, note: fd.note };
+  });
+}
+
+function otherSheet(type, entry) {
+  const d = entry?.data || {};
+  let body = '';
+  if (type === 'medicine') body = F.text('name', 'Medicine', d.name, 'e.g. Vitamin D') + F.text('dose', 'Dose', d.dose, 'e.g. 1 drop');
+  if (type === 'temp') body = F.num('value', 'Temperature', tempOut(d.value), '°' + P().temp);
+  formSheet(title(type, (entry ? 'Edit ' : '') + TYPES[type].label) + F.time('start', 'Time', entry?.start ?? Date.now()) + body +
+    F.note(entry?.note) + F.foot(entry), entry, (fd) => {
+    const start = needTime(fd.start);
+    let data = {};
+    if (type === 'medicine') { if (!fd.name) throw new Error('Enter the medicine name'); data = { name: fd.name, dose: fd.dose }; }
+    if (type === 'temp') { if (!fd.value) throw new Error('Enter a temperature'); data = { value: tempIn(fd.value) }; }
+    if (type === 'note' && !fd.note) throw new Error('Write a note');
+    return { type, start, end: start, data, note: fd.note };
+  });
+}
+
+function moreSheet() {
+  openSheet(`<h3>More</h3><div class="actions">${['tummy', 'temp', 'bath', 'note'].map((t) => `<button class="action" data-t="${t}" data-more="${t}"><span class="ic">${TYPES[t].icon}</span>${TYPES[t].label}</button>`).join('')}</div>
+    <div class="sheet-foot"><button class="btn block" data-close>Close</button></div>`, (el) => {
+    $$('[data-more]', el).forEach((b) => (b.onclick = () => openAdd(b.dataset.more)));
+    $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
+  });
+}
+
+function babySheet(b) {
+  openSheet(`<form><h3>${b ? 'Edit baby' : 'Add baby'}</h3>
+    ${F.text('name', 'Name', b?.name, "Baby's name")}
+    <label class="field"><span>Birth date (or due date)</span><input type="date" name="birth" value="${esc(b?.birth || '')}"></label>
+    <div class="sheet-foot">${b ? '<button type="button" class="btn danger" id="delBaby">Delete</button>' : '<button type="button" class="btn" data-close>Cancel</button>'}<button class="btn primary">Save</button></div></form>`, (el) => {
+    $$('[data-close]', el).forEach((x) => (x.onclick = closeSheet));
+    $('form', el).onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = Object.fromEntries(new FormData(ev.target));
+      if (!fd.name.trim()) return toast('Enter a name');
+      if (b) await api('PUT', `babies/${b.id}`, fd);
+      else { const nb = await api('POST', 'babies', fd); S.babyId = nb.id; localStorage.setItem('babyId', nb.id); }
+      closeSheet(); await refresh();
+    };
+    const del = $('#delBaby', el);
+    if (del) del.onclick = async () => {
+      if (!confirm(`Delete ${b.name} and ALL of their entries? This cannot be undone.`)) return;
+      await api('DELETE', `babies/${b.id}`);
+      if (S.babyId === b.id) { S.babyId = null; localStorage.removeItem('babyId'); }
+      closeSheet(); await refresh();
+    };
+  });
+}
+
+function babyPicker() {
+  if (S.babies.length < 2) return;
+  openSheet(`<h3>Switch baby</h3><div class="stack">${S.babies.map((b) => `<button class="btn block" data-pick="${b.id}" style="text-align:left">${b.id === S.babyId ? '✓ ' : ''}${esc(b.name)} <span class="muted">${babyAge(b.birth)}</span></button>`).join('')}</div>`, (el) => {
+    $$('[data-pick]', el).forEach((x) => (x.onclick = async () => { S.babyId = +x.dataset.pick; localStorage.setItem('babyId', S.babyId); closeSheet(); await refresh(); }));
+  });
+}
+
+function openAdd(type) {
+  if (type === 'feed') return feedSheet();
+  if (type === 'diaper') return diaperSheet();
+  if (TIMER_TYPES.has(type)) return timerSheet(type);
+  if (type === 'growth') return growthSheet();
+  if (type === 'more') return moreSheet();
+  return otherSheet(type);
+}
+function openEdit(e) {
+  if (e.type === 'feed') return feedSheet(e);
+  if (e.type === 'diaper') return diaperSheet(e);
+  if (TIMER_TYPES.has(e.type)) return timerSheet(e.type, e);
+  if (e.type === 'growth') return growthSheet(e);
+  return otherSheet(e.type, e);
+}
+
+// ---------------------------------------------------------------- toast
+let toastTimer;
+function toast(msg, action, fn) {
+  const t = $('#toast');
+  t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
+  t.hidden = false;
+  if (action) $('button', t).onclick = () => { t.hidden = true; fn(); };
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), action ? 5000 : 2200);
+}
+
+// ---------------------------------------------------------------- events
+document.addEventListener('click', async (ev) => {
+  const el = ev.target.closest('[data-add],[data-edit],[data-open],[data-stop],[data-filter],[data-tab]');
+  if (!el || el.closest('#sheet')) return;
+  if (el.dataset.tab) { S.tab = el.dataset.tab; window.scrollTo(0, 0); return render(); }
+  if (el.dataset.add) return openAdd(el.dataset.add);
+  if (el.dataset.filter) { S.histFilter = el.dataset.filter; return renderHistory(); }
+  if (el.dataset.stop) { const e = S.active.find((x) => x.id === +el.dataset.stop); if (e) return stopTimer(e); }
+  const id = +(el.dataset.edit || el.dataset.open);
+  let e = S.active.find((x) => x.id === id) || S.today.find((x) => x.id === id);
+  e = e || cache.get(id);
+  if (e) openEdit(e);
+});
+$('#babySwitch').onclick = babyPicker;
+
+// keep in sync with other caregivers
+document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#sheetWrap').hidden) refresh(); });
+setInterval(() => { if (!document.hidden && $('#sheetWrap').hidden && S.tab === 'home') refresh(); }, 20000);
+
+refresh();

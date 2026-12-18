@@ -1,0 +1,4 @@
+configuration:
+  sensors:
+    name: Home Assistant sensors
+    description: Publish last feed, diaper, sleep and daily totals as Home Assistant entities.
