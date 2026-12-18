@@ -151,7 +151,7 @@ table.week th:first-child, table.week td:first-child { text-align: left; }
 .sheet-wrap { position: fixed; inset: 0; z-index: 20; }
 .sheet-backdrop { position: absolute; inset: 0; background: rgba(10, 8, 14, .45); animation: fade .2s; }
 .sheet {
-  position: absolute; left: 0; right: 0; bottom: 0; max-height: 92vh; overflow-y: auto;
+  position: absolute; left: 0; right: 0; bottom: 0; max-height: 92vh; overflow-y: auto; overscroll-behavior: contain;
   background: var(--bg); border-radius: 24px 24px 0 0;
   padding: 8px 18px calc(18px + env(safe-area-inset-bottom));
   animation: up .25s cubic-bezier(.2, .9, .3, 1);

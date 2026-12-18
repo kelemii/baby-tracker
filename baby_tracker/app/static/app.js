@@ -386,6 +386,61 @@ function closeSheet() {
 }
 $('#sheetWrap').addEventListener('click', (e) => { if (e.target.dataset.close != null) closeSheet(); });
 
+// Swipe down to close: drag the sheet by its top, or from anywhere while its
+// content is scrolled to the top. A long or quick drag closes it; a short one
+// springs back.
+(() => {
+  const sheet = $('#sheet'), backdrop = $('.sheet-backdrop');
+  let y0 = null, dy = 0, dragging = false, samples = [];
+  const reset = () => { sheet.style.transform = ''; sheet.style.transition = ''; backdrop.style.opacity = ''; };
+  sheet.addEventListener('touchstart', (e) => {
+    y0 = null;
+    if (e.touches.length !== 1) return;
+    const nearTop = e.touches[0].clientY - sheet.getBoundingClientRect().top < 60;
+    // dragging on a text field selects text; scrolled content scrolls
+    if (!nearTop && (sheet.scrollTop > 0 || e.target.closest('input, textarea, select'))) return;
+    y0 = e.touches[0].clientY; dy = 0; dragging = false; samples = [[Date.now(), 0]];
+  }, { passive: true });
+  sheet.addEventListener('touchmove', (e) => {
+    if (y0 == null) return;
+    dy = e.touches[0].clientY - y0;
+    const now = Date.now();
+    samples.push([now, dy]);
+    while (samples.length > 2 && now - samples[0][0] > 100) samples.shift(); // keep the last ~100 ms
+    if (!dragging) {
+      if (dy < -6) { y0 = null; return; } // moving up: let the sheet scroll
+      if (dy < 6) return;
+      dragging = true;
+      sheet.style.transition = 'none';
+    }
+    e.preventDefault();
+    const d = Math.max(0, dy);
+    sheet.style.transform = `translateY(${d}px)`;
+    backdrop.style.opacity = String(Math.max(0.2, 1 - d / 400));
+  }, { passive: false });
+  const end = () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (!dragging) return;
+    dragging = false;
+    // speed of the end of the gesture, so a slow drag finished with a flick counts
+    const [t1, d1] = samples[0];
+    const quick = dy > 40 && (dy - d1) / Math.max(1, Date.now() - t1) > 0.5;
+    sheet.style.transition = 'transform .2s ease-out';
+    if (dy > 120 || quick) {
+      sheet.style.transform = 'translateY(100%)';
+      backdrop.style.transition = 'opacity .2s'; backdrop.style.opacity = '0';
+      setTimeout(() => { closeSheet(); reset(); backdrop.style.transition = ''; }, 200);
+    } else {
+      sheet.style.transform = '';
+      backdrop.style.opacity = '';
+      setTimeout(reset, 200);
+    }
+  };
+  sheet.addEventListener('touchend', end);
+  sheet.addEventListener('touchcancel', end);
+})();
+
 const F = {
   time: (name, label, ms) => `<label class="field"><span>${label}</span><input type="datetime-local" name="${name}" value="${ms ? toInput(ms) : ''}" required></label>`,
   num: (name, label, val, unit = '', step = 'any') => `<label class="field"><span>${label}</span><div class="unit"><input type="number" inputmode="decimal" step="${step}" min="0" name="${name}" value="${esc(val ?? '')}">${unit ? `<em>${unit}</em>` : ''}</div></label>`,

@@ -1,3 +1,6 @@
+## 1.5.2
+- Swipe a form down to close it: drag it by the top, or from anywhere when it's scrolled to the top. A short drag springs back.
+
 ## 1.5.1
 - Feed form: the selected options (Bottle/Solids, formula/breast milk/mixed) and the matching amount shortcut now get a blue outline, like the diaper picker.
 
