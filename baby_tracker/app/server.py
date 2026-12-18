@@ -172,9 +172,9 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def body(self):
+    def body(self, limit=1_000_000):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 1_000_000:
+        if n > limit:
             raise BadRequest("body too large")
         raw = self.rfile.read(n) if n else b"{}"
         try:
@@ -289,6 +289,44 @@ class Handler(BaseHTTPRequestHandler):
             (e["baby_id"], e["type"], e["start"], e.get("end"), e.get("data", "{}"),
              e.get("note"), self.user(), t, t))
         self.send_json(entry_dict(q("SELECT * FROM entries WHERE id=?", (new_id,), one=True)), 201)
+
+    def api_post_import(self, p):
+        """Bulk-add entries (already parsed by the browser). Skips exact duplicates,
+        so importing the same file twice is harmless."""
+        b = self.body(limit=50_000_000)
+        baby_id = as_int(b.get("baby_id"), "baby_id")
+        if not q("SELECT id FROM babies WHERE id=?", (baby_id,), one=True):
+            raise BadRequest("unknown baby")
+        items = b.get("entries")
+        if not isinstance(items, list) or len(items) > 100_000:
+            raise BadRequest("entries must be a list")
+        key = lambda t, start, data: (t, start, json.dumps(json.loads(data or "{}"), sort_keys=True))
+        seen = {key(r["type"], r["start"], r["data"]) for r in
+                q("SELECT type,start,data FROM entries WHERE baby_id=?", (baby_id,))}
+        rows, errors, dupes = [], [], 0
+        t = now_ms()
+        who = (self.user() + " (import)").strip()
+        for i, item in enumerate(items):
+            try:
+                e = clean_entry({**item, "baby_id": baby_id})
+            except BadRequest as err:
+                errors.append({"index": i, "error": str(err)})
+                continue
+            if e.get("end") is None and e["type"] not in ("sleep", "tummy"):
+                e["end"] = e["start"]
+            k = key(e["type"], e["start"], e.get("data", "{}"))
+            if k in seen:
+                dupes += 1
+                continue
+            seen.add(k)
+            rows.append((baby_id, e["type"], e["start"], e.get("end"), e.get("data", "{}"),
+                         e.get("note"), who, t, t))
+        with _lock:
+            _db.executemany(
+                "INSERT INTO entries (baby_id,type,start,end,data,note,created_by,created_at,updated_at) "
+                "VALUES (?,?,?,?,?,?,?,?,?)", rows)
+            _db.commit()
+        self.send_json({"added": len(rows), "duplicates": dupes, "errors": errors})
 
     def api_put_entries(self, p, entry_id):
         entry_id = as_int(entry_id, "id")

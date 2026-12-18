@@ -108,6 +108,44 @@ entities:
   - sensor.maya_sleep_today
 ```
 
+## Importing data
+
+**Settings → Import** reads a CSV file into any baby. It shows a preview first: how many
+entries of each kind, which rows it will skip, and any rows it can't read (by row number).
+Entries that are already there are skipped, so importing the same file twice is safe.
+
+It understands two formats:
+
+1. **The import template**, [`baby_tracker/app/static/import-template.csv`](baby_tracker/app/static/import-template.csv).
+   You can also download it from the Import screen. Each row is one event:
+
+   | Column | Meaning |
+   |---|---|
+   | `type` | `feed` (or `bottle`, `formula`, `solids`), `diaper`, `sleep` (or `nap`), `tummy`, `growth`, `medicine`, `temp`, `bath`, `note` |
+   | `start` | `2026-12-01 08:15`, `12/1/2026 8:15 AM`, or ISO with a time zone. Without a zone it is read as the phone's local time. You can also use separate `date` and `time` columns |
+   | `end` | For sleep and tummy time: a full date and time, or just a time such as `04:10` (taken as the next day if it is earlier than the start) |
+   | `duration_min` | Instead of `end` |
+   | `amount`, `unit` | Bottle amount (`oz`/`ml`), weight (`8 lb 4 oz`, or a number plus `lb`/`kg`/`g`), temperature (`F`/`C`), medicine dose |
+   | `subtype` | Bottle: `formula`, `breast milk` or `mixed`. Solids: `solids`. Diaper: `wet`, `dirty`, `mixed` (or `both`) or `dry` |
+   | `details` | Solid food eaten, diaper colour, or medicine name |
+   | `length`, `head` | Growth, e.g. `21 in` or `53 cm` |
+   | `note` | Free text |
+
+   Breastfeeding and pumping rows are skipped, but bottles of breast milk are kept.
+
+2. **This app's own Export CSV**, so you can restore a backup or move a baby's log to
+   another install.
+
+### Moving over from What to Expect
+
+The What to Expect app has no export feature, so there's no file to import directly.
+Two ways to get your history out:
+- **Screenshots:** scroll through the tracker history, take screenshots, and have them
+  turned into a CSV in the template format (Claude can do this), then import it.
+- **Data access request:** ask What to Expect for a copy of your data through
+  https://dsar.whattoexpect.com. What it sends back, and whether it includes the tracker
+  logs, is up to them.
+
 ## Data and backups
 
 Data lives in a SQLite file at `/data/baby_tracker.db` inside the add-on. Home Assistant

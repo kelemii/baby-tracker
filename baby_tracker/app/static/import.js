@@ -1,0 +1,227 @@
+'use strict';
+/* CSV import. Reads two formats, both converted to entries in the browser
+   (so times are read in the phone's own time zone) and sent to api/import:
+   1. The import template (import-template.csv): one row per event, local times.
+   2. This app's own "Export CSV" file, so an export can be restored. */
+
+function parseCSV(text) {
+  const rows = []; let row = [], cell = '', q = false;
+  text = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
+      else if (c === '"') q = false;
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); rows.push(row); row = []; cell = '';
+    } else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((c) => c.trim()));
+}
+
+// "2026-12-01 08:15", "2026-12-01T08:15:00", "12/1/2026 8:15 PM", or ISO with Z/offset
+function parseWhen(v) {
+  v = (v || '').trim();
+  if (!v) return null;
+  if (/[zZ]$|[+-]\d\d:?\d\d$/.test(v)) { const t = Date.parse(v); return isNaN(t) ? null : t; }
+  let m = v.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]\.?m\.?)?)?$/i);
+  let y, mo, d, h = 0, mi = 0, s = 0, ap;
+  if (m) [, y, mo, d, h = 0, mi = 0, s = 0, ap] = m;
+  else {
+    m = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})(?:,?\s+(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]\.?m\.?)?)?$/i);
+    if (!m) return null;
+    [, mo, d, y, h = 0, mi = 0, s = 0, ap] = m;
+    if (y.length === 2) y = '20' + y;
+  }
+  h = +h;
+  if (ap) { const pm = /^p/i.test(ap); if (h === 12) h = pm ? 12 : 0; else if (pm) h += 12; }
+  const t = new Date(+y, +mo - 1, +d, h, +mi, +s).getTime();
+  return isNaN(t) ? null : t;
+}
+
+const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isNaN(n) ? null : n; };
+
+function toMl(amount, unit) {
+  const n = num(amount); if (n == null) return null;
+  unit = (unit || P().volume).toLowerCase();
+  return unit.startsWith('oz') ? n * OZ : n;
+}
+function toGrams(amount, unit) {
+  const s = String(amount || '').toLowerCase();
+  const lbOz = s.match(/([\d.]+)\s*(?:lb|lbs|pounds?)\s*(?:([\d.]+)\s*(?:oz|ounces?))?/);
+  if (lbOz) return (+lbOz[1] * 16 + (+lbOz[2] || 0)) / 16 * LB;
+  const n = num(s); if (n == null) return null;
+  unit = (unit || s.replace(/[\d.\s]/g, '') || P().weight).toLowerCase();
+  if (unit.startsWith('kg')) return n * 1000;
+  if (unit === 'g' || unit.startsWith('gram')) return n;
+  if (unit.startsWith('oz')) return n / 16 * LB;
+  return n * LB; // lb
+}
+function toCm(v) {
+  const s = String(v || '').toLowerCase(); const n = num(s); if (n == null) return null;
+  if (s.includes('cm')) return n;
+  if (s.includes('in') || s.includes('"')) return n * IN;
+  return P().length === 'in' ? n * IN : n;
+}
+function toC(amount, unit) {
+  const n = num(amount); if (n == null) return null;
+  unit = (unit || '').toUpperCase().replace('°', '');
+  if (unit === 'C' || (!unit && (P().temp === 'C' || n < 50))) return n;
+  return (n - 32) * 5 / 9;
+}
+
+const TYPE_ALIASES = {
+  feed: 'feed', feeding: 'feed', bottle: 'feed', formula: 'feed', solids: 'feed', solid: 'feed', food: 'feed', meal: 'feed',
+  diaper: 'diaper', diapers: 'diaper', nappy: 'diaper', wet: 'diaper', dirty: 'diaper', poop: 'diaper', pee: 'diaper',
+  sleep: 'sleep', nap: 'sleep', growth: 'growth', weight: 'growth', height: 'growth', length: 'growth',
+  medicine: 'medicine', medication: 'medicine', meds: 'medicine', temp: 'temp', temperature: 'temp',
+  tummy: 'tummy', 'tummy time': 'tummy', bath: 'bath', note: 'note', notes: 'note', other: 'note',
+};
+// breastfeeding / pumping rows are skipped (a bottle of breast milk is kept)
+const SKIP_TYPE = /^(breast\s*-?\s*(feed(ing)?)?|nurs(e|ing)|pump(ing)?|lactation)$/i;
+const SKIP_SUB = /^(breast|breastfeed(ing)?|nurs(e|ing)|left|right|both sides|l|r)$/i;
+const DIAPER_KINDS = { wet: 'wet', pee: 'wet', dirty: 'dirty', poop: 'dirty', bm: 'dirty', mixed: 'mixed', both: 'mixed', 'wet + dirty': 'mixed', 'wet and dirty': 'mixed', dry: 'dry', clean: 'dry' };
+const CONTENT_ALIASES = { formula: 'formula', 'breast milk': 'breastmilk', breastmilk: 'breastmilk', 'expressed milk': 'breastmilk', mixed: 'mixed' };
+
+// Turn one template row (object keyed by lower-case header) into an entry
+function templateRow(r) {
+  const rawType = (r.type || '').trim().toLowerCase();
+  if (SKIP_TYPE.test(rawType) || (['feed', 'feeding'].includes(rawType) && SKIP_SUB.test((r.subtype || '').trim()))) return { skip: 'breastfeeding or pumping' };
+  const type = TYPE_ALIASES[rawType];
+  if (!type) throw new Error(`unknown type "${r.type}"`);
+  const start = parseWhen(r.start || [r.date, r.time].filter(Boolean).join(' '));
+  if (start == null) throw new Error(`can't read the start time "${r.start || r.date || ''}"`);
+  let end = parseWhen(r.end);
+  if (end == null && /^\d{1,2}:\d{2}/.test(r.end || '')) {
+    // time only: same day as start, or the next day for overnight sleeps ("23:30" → "01:15")
+    const d = new Date(start);
+    end = parseWhen(`${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()} ${r.end}`);
+    if (end != null && end < start) end += 86400e3;
+  }
+  const dur = num(r.duration_min);
+  if (end == null && dur != null) end = start + dur * 60e3;
+  if (end != null && end < start) throw new Error('end is before start');
+  const sub = (r.subtype || '').trim().toLowerCase();
+  const details = (r.details || '').trim();
+  const note = (r.note || '').trim() || null;
+  const e = { type, start, end: end ?? start, data: {}, note };
+
+  switch (type) {
+    case 'feed': {
+      const solids = ['solids', 'solid', 'food', 'meal'].includes(rawType) || ['solids', 'solid', 'food'].includes(sub);
+      if (solids) { e.data = { method: 'solids', food: details || sub || null, amount: r.amount ? `${r.amount} ${r.unit || ''}`.trim() : null }; break; }
+      const ml = toMl(r.amount, r.unit);
+      if (ml == null) throw new Error('bottle feed needs an amount');
+      e.data = { method: 'bottle', amount: Math.round(ml * 10) / 10, contents: CONTENT_ALIASES[sub] || CONTENT_ALIASES[details.toLowerCase()] || 'formula' };
+      break;
+    }
+    case 'diaper': {
+      const kind = DIAPER_KINDS[sub] || DIAPER_KINDS[rawType];
+      if (!kind) throw new Error(`diaper subtype should be wet, dirty, mixed or dry (got "${r.subtype}")`);
+      e.data = { kind };
+      if (details && POOP_COLORS[details.toLowerCase()]) e.data.color = details.toLowerCase();
+      else if (details) e.note = [details, note].filter(Boolean).join(' · ');
+      break;
+    }
+    case 'sleep': case 'tummy':
+      if (e.end === start) throw new Error(`${type} needs an end time or duration_min`);
+      break;
+    case 'growth': {
+      const w = r.amount ? toGrams(r.amount, r.unit) : null;
+      const len = toCm(r.length), head = toCm(r.head);
+      if (w == null && len == null && head == null) throw new Error('growth needs a weight, length or head');
+      e.data = { weight: w, length: len, head };
+      break;
+    }
+    case 'medicine':
+      if (!details) throw new Error('medicine needs a name in details');
+      e.data = { name: details, dose: [r.amount, r.unit].filter(Boolean).join(' ') || null };
+      break;
+    case 'temp': {
+      const c = toC(r.amount, r.unit);
+      if (c == null) throw new Error('temperature needs an amount');
+      e.data = { value: Math.round(c * 100) / 100 };
+      break;
+    }
+    case 'note':
+      if (!note && details) e.note = details;
+      if (!e.note) throw new Error('note is empty');
+      break;
+  }
+  return { entry: e };
+}
+
+// One row of this app's own export
+function exportRow(r) {
+  const type = r.type;
+  if (!TYPES[type]) return { skip: `type "${type}" is not used any more` };
+  let data = {};
+  try { data = JSON.parse(r.details || '{}'); } catch { throw new Error('details column is not valid JSON'); }
+  if (type === 'feed' && !['bottle', 'solids'].includes(data.method)) return { skip: 'breastfeeding' };
+  const start = parseWhen(r.start_utc); if (start == null) throw new Error('bad start_utc');
+  const end = parseWhen(r.end_utc);
+  return { entry: { type, start, end: end ?? start, data, note: r.note || null } };
+}
+
+function parseImport(text) {
+  const rows = parseCSV(text);
+  if (rows.length < 2) throw new Error('The file has no data rows.');
+  const head = rows[0].map((h) => h.trim().toLowerCase().replace(/\s+/g, '_'));
+  const native = head.includes('start_utc');
+  if (!native && !head.includes('type')) throw new Error('No "type" column found. Start from the import template.');
+  const out = { entries: [], skipped: {}, errors: [] };
+  rows.slice(1).forEach((cells, i) => {
+    const r = Object.fromEntries(head.map((h, j) => [h, (cells[j] ?? '').trim()]));
+    try {
+      const res = native ? exportRow(r) : templateRow(r);
+      if (res.skip) out.skipped[res.skip] = (out.skipped[res.skip] || 0) + 1;
+      else out.entries.push(res.entry);
+    } catch (err) { out.errors.push(`Row ${i + 2}: ${err.message}`); }
+  });
+  return out;
+}
+
+function importSheet() {
+  openSheet(`<h3>Import</h3>
+    <p class="muted" style="margin-top:-6px">Choose a CSV file: either one made from the
+      <a href="import-template.csv" download>import template</a>, or a file from this app's Export.
+      Times without a time zone are read as this phone's local time. Entries that are already there are skipped.</p>
+    <label class="field"><span>Import into</span><select id="impBaby">${S.babies.map((b) => `<option value="${b.id}" ${b.id === S.babyId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
+    <label class="field"><span>CSV file</span><input type="file" id="impFile" accept=".csv,text/csv,text/plain"></label>
+    <div id="impPreview"></div>
+    <div class="sheet-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="impGo" disabled>Import</button></div>`, (el) => {
+    let parsed = null;
+    $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
+    $('#impFile', el).onchange = async (ev) => {
+      const f = ev.target.files[0]; if (!f) return;
+      const prev = $('#impPreview', el);
+      try { parsed = parseImport(await f.text()); }
+      catch (err) { parsed = null; prev.innerHTML = `<div class="card" style="color:var(--danger)">${esc(err.message)}</div>`; $('#impGo', el).disabled = true; return; }
+      const counts = {};
+      parsed.entries.forEach((e) => { const k = e.type === 'feed' ? (e.data.method === 'solids' ? 'Solids' : 'Bottle feeds') : TYPES[e.type].label; counts[k] = (counts[k] || 0) + 1; });
+      const span = parsed.entries.length ? `${new Date(Math.min(...parsed.entries.map((e) => e.start))).toLocaleDateString()} – ${new Date(Math.max(...parsed.entries.map((e) => e.start))).toLocaleDateString()}` : '';
+      prev.innerHTML = `<div class="card stack" style="margin-bottom:12px">
+        <div><b>${parsed.entries.length} entries ready</b>${span ? ` <span class="muted">(${span})</span>` : ''}</div>
+        ${Object.keys(counts).length ? `<div class="muted">${Object.entries(counts).map(([k, v]) => `${v} ${esc(k.toLowerCase())}`).join(' · ')}</div>` : ''}
+        ${Object.entries(parsed.skipped).map(([k, v]) => `<div class="muted">Skipping ${v} (${esc(k)})</div>`).join('')}
+        ${parsed.errors.length ? `<div style="color:var(--danger)">${parsed.errors.length} row${parsed.errors.length === 1 ? '' : 's'} can't be read:</div>
+          <div class="muted" style="max-height:140px;overflow:auto">${parsed.errors.slice(0, 50).map(esc).join('<br>')}${parsed.errors.length > 50 ? '<br>…' : ''}</div>` : ''}
+      </div>`;
+      $('#impGo', el).disabled = !parsed.entries.length;
+    };
+    $('#impGo', el).onclick = async () => {
+      if (!parsed) return;
+      $('#impGo', el).disabled = true; $('#impGo', el).textContent = 'Importing…';
+      try {
+        const res = await api('POST', 'import', { baby_id: +$('#impBaby', el).value, entries: parsed.entries });
+        closeSheet(); await refresh();
+        toast(`Imported ${res.added}${res.duplicates ? ` · ${res.duplicates} already there` : ''}${res.errors.length ? ` · ${res.errors.length} rejected` : ''}`);
+      } catch (err) { toast(err.message); $('#impGo', el).disabled = false; $('#impGo', el).textContent = 'Import'; }
+    };
+  });
+}

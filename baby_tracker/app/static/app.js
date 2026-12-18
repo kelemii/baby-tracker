@@ -340,10 +340,12 @@ function renderSettings() {
     </div>
     <h2>Data</h2>
     <div class="card">
+      <div class="settings-row"><span>Import from a CSV file</span><button class="btn small" id="importBtn">Import</button></div>
       <div class="settings-row"><span>Export ${esc(baby()?.name || '')}'s log</span><a class="btn small" href="api/export.csv?baby_id=${S.babyId}" download>CSV</a></div>
       <div class="settings-row"><span class="muted">Data is stored on your Home Assistant server and included in its backups.${S.user ? ` Signed in as ${esc(S.user)}.` : ''}</span></div>
     </div>`;
   $('#addBaby').onclick = () => babySheet();
+  $('#importBtn').onclick = () => importSheet();
   $$('[data-baby]').forEach((b) => (b.onclick = () => babySheet(S.babies.find((x) => x.id === +b.dataset.baby))));
   $('#units').onchange = async (ev) => {
     S.prefs = await api('PUT', 'prefs', { [ev.target.name]: ev.target.value });
