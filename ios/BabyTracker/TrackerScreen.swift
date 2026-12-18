@@ -33,7 +33,7 @@ struct TrackerScreen: View {
                             reset: { model.forget() })
             }
         }
-        .onChange(of: scenePhase) { phase in
+        .onChange(of: scenePhase) { _, phase in
             // Coming back to the app after being offline: try again.
             if phase == .active, problem?.isOffline == true {
                 problem = nil

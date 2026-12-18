@@ -1,13 +1,19 @@
 import SwiftUI
+import WidgetKit
 
 @main
 struct BabyTrackerApp: App {
     @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // Anything logged in the app shows on the widget once you leave it.
+            if phase == .background { WidgetCenter.shared.reloadAllTimelines() }
         }
     }
 }

@@ -1,0 +1,11 @@
+// Settings shared by the app and its widget.
+//
+// Your own Apple team and bundle ID go in Signing.local.xcconfig next to this
+// file (not committed). Copy Signing.local.xcconfig.example to start.
+
+BT_BUNDLE_ID = com.example.babytracker
+DEVELOPMENT_TEAM =
+MARKETING_VERSION = 1.1
+CURRENT_PROJECT_VERSION = 2
+
+#include? "Signing.local.xcconfig"

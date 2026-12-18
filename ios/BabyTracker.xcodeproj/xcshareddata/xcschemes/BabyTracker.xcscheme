@@ -14,7 +14,7 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "4D4537928A9BEA9EB00E1767"
+               BlueprintIdentifier = "C624FEF4E72E36233353CE3B"
                BuildableName = "BabyTracker.app"
                BlueprintName = "BabyTracker"
                ReferencedContainer = "container:BabyTracker.xcodeproj">
@@ -30,7 +30,7 @@
       <MacroExpansion>
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "4D4537928A9BEA9EB00E1767"
+            BlueprintIdentifier = "C624FEF4E72E36233353CE3B"
             BuildableName = "BabyTracker.app"
             BlueprintName = "BabyTracker"
             ReferencedContainer = "container:BabyTracker.xcodeproj">
@@ -53,7 +53,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "4D4537928A9BEA9EB00E1767"
+            BlueprintIdentifier = "C624FEF4E72E36233353CE3B"
             BuildableName = "BabyTracker.app"
             BlueprintName = "BabyTracker"
             ReferencedContainer = "container:BabyTracker.xcodeproj">
@@ -70,7 +70,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "4D4537928A9BEA9EB00E1767"
+            BlueprintIdentifier = "C624FEF4E72E36233353CE3B"
             BuildableName = "BabyTracker.app"
             BlueprintName = "BabyTracker"
             ReferencedContainer = "container:BabyTracker.xcodeproj">

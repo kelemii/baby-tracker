@@ -6,3 +6,4 @@ data/
 ios/build/
 ios/build.log
 xcuserdata/
+ios/Config/Signing.local.xcconfig

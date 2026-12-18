@@ -1,5 +1,6 @@
 import Foundation
 import WebKit
+import WidgetKit
 
 @MainActor
 final class AppModel: ObservableObject {
@@ -20,6 +21,7 @@ final class AppModel: ObservableObject {
             await clearWebData()
             ConfigStore.save(candidate)
             config = candidate
+            WidgetCenter.shared.reloadAllTimelines()
         } catch {
             alert = error.localizedDescription
         }
@@ -29,6 +31,7 @@ final class AppModel: ObservableObject {
     func forget() {
         ConfigStore.clear()
         config = nil
+        WidgetCenter.shared.reloadAllTimelines()
         Task { await clearWebData() }
     }
 
@@ -66,16 +69,5 @@ enum Connection {
         case 429: throw Failure("Too many failed attempts from this network. Try again in an hour.")
         case let code: throw Failure("The server answered with an unexpected error (\(code)).")
         }
-    }
-}
-
-final class PinningDelegate: NSObject, URLSessionDelegate {
-    let config: ServerConfig
-    init(config: ServerConfig) { self.config = config }
-
-    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
-                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-        let (disposition, credential) = Trust.evaluate(challenge, config: config)
-        completionHandler(disposition, credential)
     }
 }

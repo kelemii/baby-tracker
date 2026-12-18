@@ -37,25 +37,33 @@ struct ServerConfig: Equatable {
     var homeURL: URL { URL(string: url.absoluteString + "/")! }
 }
 
-/// Keeps the config in the Keychain (this device only, never in backups).
+/// Keeps the config in the Keychain (this device only, never in backups), in a
+/// keychain group shared by the app and its widget.
 enum ConfigStore {
+    /// "<team prefix>.<bundle id>.shared", filled in at build time (Info.plist).
+    private static let accessGroup = Bundle.main.object(forInfoDictionaryKey: "BTKeychainGroup") as? String
+
     private static let base: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
         kSecAttrService as String: "baby-tracker",
         kSecAttrAccount as String: "server",
     ]
 
+    private static var shared: [String: Any] {
+        var q = base
+        if let accessGroup { q[kSecAttrAccessGroup as String] = accessGroup }
+        return q
+    }
+
     static func load() -> ServerConfig? {
-        var query = base
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data,
-              let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: String],
-              let address = dict["url"], let url = URL(string: address),
-              let token = dict["token"] else { return nil }
-        return ServerConfig(url: url, token: token, pin: dict["pin"])
+        if let data = read(shared) { return decode(data) }
+        // Setups saved by version 1.0 of the app, before the widget existed,
+        // live in the app's own keychain group: move them to the shared one.
+        if accessGroup != nil, let data = read(base), let config = decode(data) {
+            save(config)
+            return config
+        }
+        return nil
     }
 
     static func save(_ config: ServerConfig) {
@@ -63,14 +71,34 @@ enum ConfigStore {
         if let pin = config.pin { dict["pin"] = pin }
         guard let data = try? JSONSerialization.data(withJSONObject: dict) else { return }
         clear()
-        var attrs = base
+        var attrs = shared
         attrs[kSecValueData as String] = data
         attrs[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(attrs as CFDictionary, nil)
+        if SecItemAdd(attrs as CFDictionary, nil) == errSecMissingEntitlement {
+            // unsigned simulator builds have no keychain groups
+            attrs.removeValue(forKey: kSecAttrAccessGroup as String)
+            SecItemAdd(attrs as CFDictionary, nil)
+        }
     }
 
     static func clear() {
-        SecItemDelete(base as CFDictionary)
+        SecItemDelete(base as CFDictionary) // no group: removes it from every group we can see
+    }
+
+    private static func read(_ query: [String: Any]) -> Data? {
+        var q = query
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess else { return nil }
+        return item as? Data
+    }
+
+    private static func decode(_ data: Data) -> ServerConfig? {
+        guard let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: String],
+              let address = dict["url"], let url = URL(string: address),
+              let token = dict["token"] else { return nil }
+        return ServerConfig(url: url, token: token, pin: dict["pin"])
     }
 }
 
@@ -98,5 +126,17 @@ enum Trust {
             }
         }
         return (.performDefaultHandling, nil)
+    }
+}
+
+/// URLSession delegate applying the same certificate rules.
+final class PinningDelegate: NSObject, URLSessionDelegate {
+    let config: ServerConfig
+    init(config: ServerConfig) { self.config = config }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let (disposition, credential) = Trust.evaluate(challenge, config: config)
+        completionHandler(disposition, credential)
     }
 }

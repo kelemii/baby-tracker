@@ -10,8 +10,10 @@ the phone's sign-in link. It shows the same tracker as in Home Assistant, plus:
 * Pull down to refresh; refreshes when you come back to the app.
 * "Can't reach the tracker" screen with Retry (e.g. VPN off).
 * CSV export opens the share sheet (save to Files, AirDrop, etc.).
+* A **widget** for the Home Screen and Lock Screen showing time since the last
+  feed and diaper change (and how long the baby has been awake or asleep).
 
-Requires iOS 16 or newer.
+Requires iOS 17 or newer.
 
 ## 1. Server side first
 
@@ -22,12 +24,13 @@ Follow [`docs/NETWORK.md`](../docs/NETWORK.md) (VPN, and turning on the add-on's
 
 1. Install **Xcode** from the Mac App Store (15 or newer).
 2. Open `ios/BabyTracker.xcodeproj`.
-3. Click the **BabyTracker** project → target **BabyTracker** → **Signing &
-   Capabilities**:
-   * **Team:** your Apple ID (add it under Xcode → Settings → Accounts if it
-     isn't listed). A free Apple ID works.
-   * **Bundle Identifier:** change `com.example.babytracker` to something unique,
-     e.g. `com.yourname.babytracker`.
+3. Set your signing in a small local file (not committed), so it applies to
+   both the app and the widget: copy `Config/Signing.local.xcconfig.example` to
+   `Config/Signing.local.xcconfig` and fill in
+   * `DEVELOPMENT_TEAM`: your team ID. Add your Apple ID under Xcode → Settings
+     → Accounts if it isn't there; a free Apple ID works.
+   * `BT_BUNDLE_ID`: something unique, e.g. `com.yourname.babytracker`. The
+     widget uses the same ID plus `.widget`.
 4. Plug in your iPhone (or pair it over Wi-Fi via Window → Devices and
    Simulators), pick it as the run destination at the top, and press **Run (⌘R)**.
 5. First time only, on the iPhone:
@@ -57,6 +60,21 @@ a small fix.
 
 The setup link is shown once and works like a password. To sign a phone out,
 press **Remove** next to it in the same screen.
+
+## The widget
+
+Long-press the Home Screen (or Lock Screen → Customize) → **+** / **Add
+Widgets** → **Baby Tracker** → **Since last**. It comes in small and medium
+Home Screen sizes and two Lock Screen styles.
+
+* The widget fetches from your Pi itself with the app's setup, about every
+  15 minutes (iOS decides exactly when), and immediately when you leave the
+  app. The "time since" keeps counting every minute in between.
+* Away from home it needs the VPN like the app does; WireGuard On-Demand
+  covers it. If the Pi can't be reached it keeps showing the last known times,
+  with a small no-Wi-Fi symbol.
+* It shows the first baby. Entries logged on another phone appear at the
+  next refresh.
 
 ## Regenerating the Xcode project
 

@@ -7,83 +7,164 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		081F703834994B3DECFA3439 /* TrackerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7534AA4407445176A2FB61F4 /* TrackerScreen.swift */; };
-		1297E888D9607711ECC668EF /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0FC0C8ACB4E18AD4BF954DC /* AppModel.swift */; };
-		168A8783BB173B01C215440E /* ServerConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2928CC32877635E50EBD242 /* ServerConfig.swift */; };
-		6D3C8809FC52FBDF13A26A74 /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFC144131A3F4DB72A9082AE /* SetupView.swift */; };
-		6F90F7268ED3456451818EEB /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 22299DAE8747BA10C6546B9F /* Foundation.framework */; };
-		AA84580A4DA0B942EFC853AC /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 5D6B7AD7D9B39EA3E2116CC0 /* Assets.xcassets */; };
-		EDEEA36CF000A629870CD4D5 /* BabyTrackerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 060FD69E70B73046993B112F /* BabyTrackerApp.swift */; };
+		0B6C48DB727E12E065C12E5C /* TrackerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19126EDBEB3C34D2A8E39AE5 /* TrackerScreen.swift */; };
+		17631E69A600CD3AB6C071F6 /* Snapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBEDE21EEEF2A991315E9EF2 /* Snapshot.swift */; };
+		2738A3C6946C1A5EFD991D16 /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BD182C37B8B39D881BBFD7D2 /* SetupView.swift */; };
+		4B7D00EFCEF6D772F2AF177C /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 8CBF13FED62CF91A5A5ECA2F /* Assets.xcassets */; };
+		588658CA54F17B566119B81E /* BabyTrackerWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F103CB6ED9A32FA8444DF5A /* BabyTrackerWidget.swift */; };
+		7BED5A642B77E7AEF12F6EFE /* ServerConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 724F75132F78EB1BEE161D4E /* ServerConfig.swift */; };
+		949B508A1A7A9794FA5B68F0 /* BabyTrackerWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = D0566F6EFAA26E1B45188CC6 /* BabyTrackerWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		96CAE0294D2B76988B6A0EDF /* ServerConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 724F75132F78EB1BEE161D4E /* ServerConfig.swift */; };
+		980521E282E1D6E18A2792B1 /* BabyTrackerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 245FE5A79D848ED5D7D7F9FE /* BabyTrackerApp.swift */; };
+		A7789905BC5FDE22CD5F4F9D /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6138CC2C7894168EF2AC15DB /* Foundation.framework */; };
+		A7816FC9858D1AF149FB1CFA /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 6138CC2C7894168EF2AC15DB /* Foundation.framework */; };
+		D3B217CE98A0A19BEBA28FE8 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 109B98C54EAB69437D3D63C6 /* AppModel.swift */; };
+		EE2692440D5DF8EC9362CEE0 /* Snapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = EBEDE21EEEF2A991315E9EF2 /* Snapshot.swift */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		8998C1E83B21AA3F833A0B25 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 06B28DA656C677F731D8A906 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 5553753BCF4A93FF10FEE845;
+			remoteInfo = BabyTrackerWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B6E12F7EBD50F6924D86ED12 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				949B508A1A7A9794FA5B68F0 /* BabyTrackerWidget.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
-		060FD69E70B73046993B112F /* BabyTrackerApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BabyTrackerApp.swift; sourceTree = "<group>"; };
-		22299DAE8747BA10C6546B9F /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
-		5D6B7AD7D9B39EA3E2116CC0 /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
-		7534AA4407445176A2FB61F4 /* TrackerScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TrackerScreen.swift; sourceTree = "<group>"; };
-		B0FC0C8ACB4E18AD4BF954DC /* AppModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
-		BFC144131A3F4DB72A9082AE /* SetupView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
-		D2928CC32877635E50EBD242 /* ServerConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ServerConfig.swift; sourceTree = "<group>"; };
-		EEC757D193153B062A3FE62A /* BabyTracker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BabyTracker.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		F8E1A8ABAD557E0095DD8ACF /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		109B98C54EAB69437D3D63C6 /* AppModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
+		19126EDBEB3C34D2A8E39AE5 /* TrackerScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TrackerScreen.swift; sourceTree = "<group>"; };
+		245FE5A79D848ED5D7D7F9FE /* BabyTrackerApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BabyTrackerApp.swift; sourceTree = "<group>"; };
+		2ECA597876BB6746AA206EF8 /* Signing.local.xcconfig.example */ = {isa = PBXFileReference; includeInIndex = 1; path = Signing.local.xcconfig.example; sourceTree = "<group>"; };
+		394E50C4AB25B05B4CF0ED00 /* BabyTracker.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = BabyTracker.entitlements; sourceTree = "<group>"; };
+		39C08C330867F122FBECF2AC /* Base.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
+		3F103CB6ED9A32FA8444DF5A /* BabyTrackerWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BabyTrackerWidget.swift; sourceTree = "<group>"; };
+		55933FE48019D388E4DF3C6B /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		6138CC2C7894168EF2AC15DB /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
+		724F75132F78EB1BEE161D4E /* ServerConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ServerConfig.swift; sourceTree = "<group>"; };
+		7FDD85561E8155B6AFAC2332 /* BabyTrackerWidget.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = BabyTrackerWidget.entitlements; sourceTree = "<group>"; };
+		8CBF13FED62CF91A5A5ECA2F /* Assets.xcassets */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		A79B9D20BF44C7FD03308367 /* BabyTracker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BabyTracker.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		BD182C37B8B39D881BBFD7D2 /* SetupView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
+		D0566F6EFAA26E1B45188CC6 /* BabyTrackerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BabyTrackerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		EBEDE21EEEF2A991315E9EF2 /* Snapshot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Snapshot.swift; sourceTree = "<group>"; };
+		F2A11311A4903E6145DC4754 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		FC6842AB0D1CE9DB038032FD /* Frameworks */ = {
+		1A9F357DC531D5A42E3A164B /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				6F90F7268ED3456451818EEB /* Foundation.framework in Frameworks */,
+				A7789905BC5FDE22CD5F4F9D /* Foundation.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		FB3EB4E8665BE842BAE2A770 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A7816FC9858D1AF149FB1CFA /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		0BCF2B2734BC6E0369AA51B0 = {
+		083981F3CD420DE9890983ED /* BabyTrackerWidget */ = {
 			isa = PBXGroup;
 			children = (
-				75088472CE1993E05656D5C7 /* Products */,
-				14355A9CF4C17EA4A98EAA9C /* Frameworks */,
-				6A25553D56430D1E4AFF8FCB /* BabyTracker */,
+				3F103CB6ED9A32FA8444DF5A /* BabyTrackerWidget.swift */,
+				55933FE48019D388E4DF3C6B /* Info.plist */,
+				7FDD85561E8155B6AFAC2332 /* BabyTrackerWidget.entitlements */,
 			);
+			name = BabyTrackerWidget;
+			path = BabyTrackerWidget;
 			sourceTree = "<group>";
 		};
-		14355A9CF4C17EA4A98EAA9C /* Frameworks */ = {
+		22A6C229FE1326B96289F7A7 /* BabyTracker */ = {
 			isa = PBXGroup;
 			children = (
-				415E0B81B299A92DF19BA553 /* iOS */,
-			);
-			name = Frameworks;
-			sourceTree = "<group>";
-		};
-		415E0B81B299A92DF19BA553 /* iOS */ = {
-			isa = PBXGroup;
-			children = (
-				22299DAE8747BA10C6546B9F /* Foundation.framework */,
-			);
-			name = iOS;
-			sourceTree = "<group>";
-		};
-		6A25553D56430D1E4AFF8FCB /* BabyTracker */ = {
-			isa = PBXGroup;
-			children = (
-				B0FC0C8ACB4E18AD4BF954DC /* AppModel.swift */,
-				060FD69E70B73046993B112F /* BabyTrackerApp.swift */,
-				D2928CC32877635E50EBD242 /* ServerConfig.swift */,
-				BFC144131A3F4DB72A9082AE /* SetupView.swift */,
-				7534AA4407445176A2FB61F4 /* TrackerScreen.swift */,
-				5D6B7AD7D9B39EA3E2116CC0 /* Assets.xcassets */,
-				F8E1A8ABAD557E0095DD8ACF /* Info.plist */,
+				109B98C54EAB69437D3D63C6 /* AppModel.swift */,
+				245FE5A79D848ED5D7D7F9FE /* BabyTrackerApp.swift */,
+				BD182C37B8B39D881BBFD7D2 /* SetupView.swift */,
+				19126EDBEB3C34D2A8E39AE5 /* TrackerScreen.swift */,
+				8CBF13FED62CF91A5A5ECA2F /* Assets.xcassets */,
+				F2A11311A4903E6145DC4754 /* Info.plist */,
+				394E50C4AB25B05B4CF0ED00 /* BabyTracker.entitlements */,
 			);
 			name = BabyTracker;
 			path = BabyTracker;
 			sourceTree = "<group>";
 		};
-		75088472CE1993E05656D5C7 /* Products */ = {
+		3403679EBD2DC4362CFFE86E /* iOS */ = {
 			isa = PBXGroup;
 			children = (
-				EEC757D193153B062A3FE62A /* BabyTracker.app */,
+				6138CC2C7894168EF2AC15DB /* Foundation.framework */,
+			);
+			name = iOS;
+			sourceTree = "<group>";
+		};
+		612188F00601AA3D9A7BD3F6 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				3403679EBD2DC4362CFFE86E /* iOS */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
+		91457D8F5548B2EB3BFDD2B7 /* Shared */ = {
+			isa = PBXGroup;
+			children = (
+				724F75132F78EB1BEE161D4E /* ServerConfig.swift */,
+				EBEDE21EEEF2A991315E9EF2 /* Snapshot.swift */,
+			);
+			name = Shared;
+			path = Shared;
+			sourceTree = "<group>";
+		};
+		AB2C016AE505EE950C609037 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				39C08C330867F122FBECF2AC /* Base.xcconfig */,
+				2ECA597876BB6746AA206EF8 /* Signing.local.xcconfig.example */,
+			);
+			name = Config;
+			path = Config;
+			sourceTree = "<group>";
+		};
+		D7C0EAF59B036A2FD0FC0381 = {
+			isa = PBXGroup;
+			children = (
+				F722BEC48A4FA9976A41259A /* Products */,
+				612188F00601AA3D9A7BD3F6 /* Frameworks */,
+				AB2C016AE505EE950C609037 /* Config */,
+				91457D8F5548B2EB3BFDD2B7 /* Shared */,
+				22A6C229FE1326B96289F7A7 /* BabyTracker */,
+				083981F3CD420DE9890983ED /* BabyTrackerWidget */,
+			);
+			sourceTree = "<group>";
+		};
+		F722BEC48A4FA9976A41259A /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A79B9D20BF44C7FD03308367 /* BabyTracker.app */,
+				D0566F6EFAA26E1B45188CC6 /* BabyTrackerWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -91,33 +172,52 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		4D4537928A9BEA9EB00E1767 /* BabyTracker */ = {
+		5553753BCF4A93FF10FEE845 /* BabyTrackerWidget */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = E923FF6B264CFA970A45699A /* Build configuration list for PBXNativeTarget "BabyTracker" */;
+			buildConfigurationList = FD2CE1EC8E5AED200ED77C45 /* Build configuration list for PBXNativeTarget "BabyTrackerWidget" */;
 			buildPhases = (
-				C46EDF06CBA1B3F1461E3387 /* Sources */,
-				FC6842AB0D1CE9DB038032FD /* Frameworks */,
-				2305FC2EBA576B4CD155C43C /* Resources */,
+				9CB3D1955CC62A7FE22F25E9 /* Sources */,
+				FB3EB4E8665BE842BAE2A770 /* Frameworks */,
+				F07AFF4D89AE48AC7F24F37C /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 			);
+			name = BabyTrackerWidget;
+			productName = BabyTrackerWidget;
+			productReference = D0566F6EFAA26E1B45188CC6 /* BabyTrackerWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		C624FEF4E72E36233353CE3B /* BabyTracker */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B84EBEF87DE2CB59EF221821 /* Build configuration list for PBXNativeTarget "BabyTracker" */;
+			buildPhases = (
+				3EFEC2B48554CA44490CAA4E /* Sources */,
+				1A9F357DC531D5A42E3A164B /* Frameworks */,
+				953B6B254304A9C5A40F14A0 /* Resources */,
+				B6E12F7EBD50F6924D86ED12 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				1A5D7DE7124B1FE37A99B758 /* PBXTargetDependency */,
+			);
 			name = BabyTracker;
 			productName = BabyTracker;
-			productReference = EEC757D193153B062A3FE62A /* BabyTracker.app */;
+			productReference = A79B9D20BF44C7FD03308367 /* BabyTracker.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		9DA452AF9D473B0EE4A47C44 /* Project object */ = {
+		06B28DA656C677F731D8A906 /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				LastSwiftUpdateCheck = 1600;
 				LastUpgradeCheck = 1600;
 			};
-			buildConfigurationList = C62EB9B12EBE727CFD4F14A0 /* Build configuration list for PBXProject "BabyTracker" */;
+			buildConfigurationList = E24FEC3A8693345A11E36E75 /* Build configuration list for PBXProject "BabyTracker" */;
 			compatibilityVersion = "Xcode 3.2";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -125,101 +225,74 @@
 				en,
 				Base,
 			);
-			mainGroup = 0BCF2B2734BC6E0369AA51B0;
+			mainGroup = D7C0EAF59B036A2FD0FC0381;
 			minimizedProjectReferenceProxies = 0;
 			preferredProjectObjectVersion = 100;
-			productRefGroup = 75088472CE1993E05656D5C7 /* Products */;
+			productRefGroup = F722BEC48A4FA9976A41259A /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				4D4537928A9BEA9EB00E1767 /* BabyTracker */,
+				C624FEF4E72E36233353CE3B /* BabyTracker */,
+				5553753BCF4A93FF10FEE845 /* BabyTrackerWidget */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		2305FC2EBA576B4CD155C43C /* Resources */ = {
+		953B6B254304A9C5A40F14A0 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				AA84580A4DA0B942EFC853AC /* Assets.xcassets in Resources */,
+				4B7D00EFCEF6D772F2AF177C /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		F07AFF4D89AE48AC7F24F37C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
-		C46EDF06CBA1B3F1461E3387 /* Sources */ = {
+		3EFEC2B48554CA44490CAA4E /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				1297E888D9607711ECC668EF /* AppModel.swift in Sources */,
-				EDEEA36CF000A629870CD4D5 /* BabyTrackerApp.swift in Sources */,
-				168A8783BB173B01C215440E /* ServerConfig.swift in Sources */,
-				6D3C8809FC52FBDF13A26A74 /* SetupView.swift in Sources */,
-				081F703834994B3DECFA3439 /* TrackerScreen.swift in Sources */,
+				D3B217CE98A0A19BEBA28FE8 /* AppModel.swift in Sources */,
+				980521E282E1D6E18A2792B1 /* BabyTrackerApp.swift in Sources */,
+				2738A3C6946C1A5EFD991D16 /* SetupView.swift in Sources */,
+				0B6C48DB727E12E065C12E5C /* TrackerScreen.swift in Sources */,
+				7BED5A642B77E7AEF12F6EFE /* ServerConfig.swift in Sources */,
+				17631E69A600CD3AB6C071F6 /* Snapshot.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9CB3D1955CC62A7FE22F25E9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				588658CA54F17B566119B81E /* BabyTrackerWidget.swift in Sources */,
+				96CAE0294D2B76988B6A0EDF /* ServerConfig.swift in Sources */,
+				EE2692440D5DF8EC9362CEE0 /* Snapshot.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		1A5D7DE7124B1FE37A99B758 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = BabyTrackerWidget;
+			target = 5553753BCF4A93FF10FEE845 /* BabyTrackerWidget */;
+			targetProxy = 8998C1E83B21AA3F833A0B25 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
-		090A726DD4FAAB2DA22DAB40 /* Release */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
-				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = BabyTracker/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Baby Tracker";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.babytracker;
-				PRODUCT_NAME = "Baby Tracker";
-				SDKROOT = iphoneos;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
-				VALIDATE_PRODUCT = YES;
-			};
-			name = Release;
-		};
-		582E0763FD501D7361461386 /* Debug */ = {
-			isa = XCBuildConfiguration;
-			buildSettings = {
-				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
-				CLANG_ENABLE_OBJC_WEAK = NO;
-				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
-				ENABLE_PREVIEWS = YES;
-				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_FILE = BabyTracker/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Baby Tracker";
-				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
-				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
-				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
-				IPHONEOS_DEPLOYMENT_TARGET = 16.0;
-				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
-				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.example.babytracker;
-				PRODUCT_NAME = "Baby Tracker";
-				SDKROOT = iphoneos;
-				SWIFT_VERSION = 5.0;
-				TARGETED_DEVICE_FAMILY = 1;
-			};
-			name = Debug;
-		};
-		748A975A62A6502392823CF9 /* Release */ = {
+		14C9371301B837EBA9238321 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -273,7 +346,7 @@
 			};
 			name = Release;
 		};
-		967641A3DA73D168E676DD85 /* Debug */ = {
+		31616AE9A11A27EF1979CC69 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -334,28 +407,135 @@
 			};
 			name = Debug;
 		};
+		60494A89ED3047B3093DDD9C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 39C08C330867F122FBECF2AC /* Base.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = BabyTracker/BabyTracker.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BabyTracker/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Baby Tracker";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BT_BUNDLE_ID)";
+				PRODUCT_NAME = "Baby Tracker";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		67E408110F9B5C9669359DCE /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 39C08C330867F122FBECF2AC /* Base.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = BabyTracker/BabyTracker.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BabyTracker/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Baby Tracker";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BT_BUNDLE_ID)";
+				PRODUCT_NAME = "Baby Tracker";
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		C7EACCA432986A049B291090 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 39C08C330867F122FBECF2AC /* Base.xcconfig */;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = BabyTrackerWidget/BabyTrackerWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BabyTrackerWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Baby Tracker";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BT_BUNDLE_ID).widget";
+				PRODUCT_NAME = BabyTrackerWidget;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		E92CA0C4842669D6281444D2 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 39C08C330867F122FBECF2AC /* Base.xcconfig */;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_ENTITLEMENTS = BabyTrackerWidget/BabyTrackerWidget.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = BabyTrackerWidget/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Baby Tracker";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(BT_BUNDLE_ID).widget";
+				PRODUCT_NAME = BabyTrackerWidget;
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		C62EB9B12EBE727CFD4F14A0 /* Build configuration list for PBXProject "BabyTracker" */ = {
+		B84EBEF87DE2CB59EF221821 /* Build configuration list for PBXNativeTarget "BabyTracker" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				967641A3DA73D168E676DD85 /* Debug */,
-				748A975A62A6502392823CF9 /* Release */,
+				67E408110F9B5C9669359DCE /* Release */,
+				60494A89ED3047B3093DDD9C /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		E923FF6B264CFA970A45699A /* Build configuration list for PBXNativeTarget "BabyTracker" */ = {
+		E24FEC3A8693345A11E36E75 /* Build configuration list for PBXProject "BabyTracker" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				090A726DD4FAAB2DA22DAB40 /* Release */,
-				582E0763FD501D7361461386 /* Debug */,
+				31616AE9A11A27EF1979CC69 /* Debug */,
+				14C9371301B837EBA9238321 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		FD2CE1EC8E5AED200ED77C45 /* Build configuration list for PBXNativeTarget "BabyTrackerWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E92CA0C4842669D6281444D2 /* Release */,
+				C7EACCA432986A049B291090 /* Debug */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
 	};
-	rootObject = 9DA452AF9D473B0EE4A47C44 /* Project object */;
+	rootObject = 06B28DA656C677F731D8A906 /* Project object */;
 }
