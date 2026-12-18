@@ -18,7 +18,7 @@ which Home Assistant user logged it.
 
 1. In Home Assistant go to **Settings → Add-ons → Add-on Store**.
 2. Open the **⋮** menu (top right), pick **Repositories**, and add
-   `https://github.com/YOUR_GITHUB_USER/baby-tracker`.
+   `https://github.com/kelemii/baby-tracker`.
 3. **Baby Tracker** now appears in the store. Open it and click **Install**. The Pi builds
    the image, which takes a minute or two.
 4. Click **Start**, and turn on **Show in sidebar**.
