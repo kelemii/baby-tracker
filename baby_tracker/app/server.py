@@ -348,6 +348,9 @@ class Handler(BaseHTTPRequestHandler):
                 last[t] = entry_dict(q(
                     "SELECT * FROM entries WHERE baby_id=? AND type=? AND end IS NOT NULL "
                     "ORDER BY start DESC LIMIT 1", (baby_id, t), one=True))
+            last["bottle"] = entry_dict(q(
+                "SELECT * FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL "
+                "AND json_extract(data,'$.method')='bottle' ORDER BY start DESC LIMIT 1", (baby_id,), one=True))
             last["weight"] = entry_dict(q(
                 "SELECT * FROM entries WHERE baby_id=? AND type='growth' "
                 "AND json_extract(data,'$.weight') IS NOT NULL ORDER BY start DESC LIMIT 1",
@@ -522,7 +525,7 @@ class Handler(BaseHTTPRequestHandler):
         cur = json.loads(r["settings"] or "{}")
         b = self.body()
         ranges = {"wake_window": (10, 600), "nap_min": (10, 300), "feed_interval": (60, 480),
-                  "naps": (0, 6), "solid_meals": (0, 4)}
+                  "naps": (0, 6), "solid_meals": (0, 4), "rinse_after": (5, 720)}
         for k, v in b.items():
             if v is None or v == "":
                 cur.pop(k, None)
@@ -535,6 +538,11 @@ class Handler(BaseHTTPRequestHandler):
                 v = as_int(v, k)
                 if not lo <= v <= hi:
                     raise BadRequest(f"{k} must be between {lo} and {hi}")
+                cur[k] = v
+            elif k == "rinsed_at":  # bottles marked as rinsed (ms)
+                v = as_int(v, k)
+                if not 0 < v <= now_ms() + 60000:
+                    raise BadRequest("rinsed_at must not be in the future")
                 cur[k] = v
             elif k == "wake_today":
                 if not (isinstance(v, dict) and TIME_RE.match(str(v.get("time")))

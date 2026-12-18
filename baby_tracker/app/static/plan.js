@@ -95,7 +95,7 @@ const AGE_PLAN = [
 function planDefaults(b) {
   const m = ageMonths(b?.birth) ?? 2;
   const r = AGE_PLAN.find((x) => m < x[0]);
-  return { wake_window: r[1], nap_min: r[2], naps: r[3], feed_interval: r[4], solid_meals: r[5], bedtime: '19:30', bath: '18:30' };
+  return { wake_window: r[1], nap_min: r[2], naps: r[3], feed_interval: r[4], solid_meals: r[5], bedtime: '19:30', bath: '18:30', rinse_after: 75 };
 }
 function planConfig(b) {
   const d = planDefaults(b), s = b?.settings || {};
@@ -250,8 +250,8 @@ function planSettingsSheet() {
     <div class="two">${tf('bedtime', 'Bedtime')}${tf('bath', 'Bath time')}</div>
     <div class="two">${nf('wake_window', 'Awake between naps', 'min')}${nf('nap_min', 'Nap length', 'min')}</div>
     <div class="two">${nf('naps', 'Naps per day', 'naps')}${nf('feed_interval', 'Feed every', 'min')}</div>
-    ${nf('solid_meals', 'Solid meals per day', 'meals')}
-    <p class="muted">Leave a box empty to use the default for ${esc(b.name)}'s age. Bath time also sets when the Home Assistant bath reminder turns on.</p>
+    <div class="two">${nf('solid_meals', 'Solid meals per day', 'meals')}${nf('rinse_after', 'Rinse bottles after', 'min')}</div>
+    <p class="muted">Leave a box empty to use the default for ${esc(b.name)}'s age. Bath time also sets when the Home Assistant bath reminder turns on, and the rinse time sets when the bottle-rinse reminder turns on after a bottle.</p>
     <div class="sheet-foot"><button type="button" class="btn" id="psReset">Reset all</button><button class="btn primary">Save</button></div></form>`, (el) => {
     const form = $('form', el);
     const send = async (body) => {
@@ -267,4 +267,29 @@ function planSettingsSheet() {
     };
     $('#psReset', el).onclick = () => send(Object.fromEntries(Object.keys(d).map((k) => [k, null])));
   });
+}
+
+// ---------------------------------------------------------------- bottle rinse reminder
+// Due `rinse_after` minutes (default 75) after the last bottle, until marked rinsed
+// or another bottle is logged. Matches binary_sensor.<name>_rinse_bottles.
+function rinseDue() {
+  const b = baby(), bot = S.last.bottle;
+  if (!b || !bot) return null;
+  const s = b.settings || {};
+  const due = bot.start + (+s.rinse_after || planDefaults(b).rinse_after) * MIN;
+  if (Date.now() < due || (s.rinsed_at && s.rinsed_at >= bot.start)) return null;
+  return due;
+}
+function rinseCard() {
+  const due = rinseDue();
+  if (!due) return '';
+  return `<div class="card rinse-card"><span class="ic">🧽</span>
+    <span class="main"><span class="ttl">Rinse the bottles</span>
+      <span class="det">Due since ${fmtTime(due)} · ${fmtDur(Date.now() - due)} ago</span></span>
+    <button type="button" class="btn small primary" id="rinsedBtn">Done</button></div>`;
+}
+async function markRinsed() {
+  const b = baby();
+  try { b.settings = await api('PUT', `schedule/${b.id}`, { rinsed_at: Date.now() }); render(); toast('Bottles rinsed'); }
+  catch (err) { toast(err.message); }
 }

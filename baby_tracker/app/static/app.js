@@ -217,6 +217,7 @@ function renderHome() {
 
   $('#view').innerHTML = `
     ${S.active.length ? `<h2>In progress</h2><div class="stack">${S.active.map(timerCard).join('')}</div>` : ''}
+    ${rinseCard()}
     ${nextApptCard()}
     <h2>Log</h2>
     <div class="actions">
@@ -238,6 +239,7 @@ function renderHome() {
     </div>
     ${kcalCard(kcalIn(T, startOfDay(Date.now()), Infinity))}
 `;
+  if ($('#rinsedBtn')) $('#rinsedBtn').onclick = markRinsed;
   tick();
 }
 
