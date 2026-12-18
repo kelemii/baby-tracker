@@ -285,3 +285,13 @@ table.week th:first-child, table.week td:first-child { text-align: left; }
 .list-card .row:last-child { border-bottom: 0; }
 .past-list { opacity: .65; }
 .prow.appt .ttl { font-weight: 700; }
+
+/* phone app pairing */
+.steps { padding-left: 1.3em; line-height: 1.5; }
+.steps li { margin: 6px 0; }
+.warn { color: var(--danger); font-size: 13px; }
+.sheet .btn.block + .btn.block { margin-top: 8px; }
+.setup-link { width: 100%; box-sizing: border-box; margin-top: 10px; font: 12px ui-monospace, Menlo, monospace; word-break: break-all;
+  padding: 10px; border-radius: 10px; border: 1px solid var(--line, #ccc); background: transparent; color: inherit; resize: none; }
+a.btn { text-decoration: none; text-align: center; box-sizing: border-box; }
+a.btn.block { display: block; }

@@ -2,8 +2,12 @@
 """Baby Tracker backend.
 
 A dependency-free (stdlib only) HTTP server + SQLite store, designed to run as a
-Home Assistant add-on behind Ingress. Home Assistant handles authentication and
-remote access; this server only ever talks to the Supervisor's ingress proxy.
+Home Assistant add-on behind Ingress. Home Assistant handles authentication on
+the ingress port, which only accepts the Supervisor's ingress proxy.
+
+Optionally a second, "direct" listener (HTTPS only) serves the same app to the
+iPhone app without going through Home Assistant. Every request on it needs a
+per-phone token, created from the ingress UI; see direct.py.
 """
 import csv
 import io
@@ -18,6 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from sensors import Sensors
+import direct
 
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 PORT = int(os.environ.get("PORT", "8099"))
@@ -91,6 +96,15 @@ _db.executescript(
         updated_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS ix_appt_baby_start ON appointments(baby_id, start);
+    CREATE TABLE IF NOT EXISTS devices (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        created_by TEXT,
+        created_at INTEGER,
+        last_used INTEGER,
+        last_ip TEXT
+    );
     """
 )
 if "settings" not in [r[1] for r in _db.execute("PRAGMA table_info(babies)")]:
@@ -195,7 +209,9 @@ def clean_entry(body, partial=False):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "BabyTracker/1.0"
+    server_version = "BabyTracker"
+    sys_version = ""
+    direct = False  # True on the direct (phone app) listener
 
     def log_message(self, fmt, *args):  # quieter logs
         if os.environ.get("DEBUG"):
@@ -299,6 +315,26 @@ class Handler(BaseHTTPRequestHandler):
     def api_get_health(self, p):
         self.send_json({"ok": True})
 
+    # ---------- phone app pairing (ingress only; blocked on the direct port) ----------
+    def api_get_devices(self, p):
+        rows = q("SELECT id, name, created_by, created_at, last_used, last_ip FROM devices ORDER BY id")
+        self.send_json({"direct": direct.INFO, "devices": [dict(r) for r in rows]})
+
+    def api_post_devices(self, p):
+        b = self.body(4096)
+        name = str(b.get("name") or "").strip()[:40]
+        if not name:
+            raise BadRequest("name is required")
+        token = direct.new_token()
+        dev_id = x("INSERT INTO devices (name, token_hash, created_by, created_at) VALUES (?,?,?,?)",
+                   (name, direct.token_hash(token), self.user(), now_ms()))
+        # The token is only ever returned here, once; the database keeps a hash.
+        self.send_json({"id": dev_id, "name": name, "token": token, "direct": direct.INFO}, 201)
+
+    def api_delete_devices(self, p, dev_id):
+        x("DELETE FROM devices WHERE id=?", (as_int(dev_id, "id"),))
+        self.send_json({"ok": True})
+
     def api_get_state(self, p):
         babies = [baby_dict(r) for r in q("SELECT * FROM babies ORDER BY id")]
         baby_id = as_int(p.get("baby_id"), "baby_id", True) if p.get("baby_id") else None
@@ -322,7 +358,7 @@ class Handler(BaseHTTPRequestHandler):
             "appointments": [dict(r) for r in q(
                 "SELECT * FROM appointments WHERE baby_id=? AND start>=? ORDER BY start LIMIT 50",
                 (baby_id, now_ms() - 3600000))] if baby_id is not None else [],
-            "active": active, "last": last, "user": self.user(), "now": now_ms(),
+            "active": active, "last": last, "user": self.user(), "direct": self.direct, "now": now_ms(),
         })
 
     def api_get_entries(self, p):
@@ -579,6 +615,9 @@ SENSORS = Sensors(q, get_prefs, enabled=load_options().get("sensors", True))
 
 def main():
     SENSORS.start()
+    opts = load_options()
+    if opts.get("direct_access") or os.environ.get("DIRECT_ACCESS") == "1":
+        direct.start(Handler, q, x, opts, DATA_DIR)
     srv = ThreadingHTTPServer(("0.0.0.0", PORT), Handler)
     srv.daemon_threads = True
     print(f"Baby Tracker listening on :{PORT}, data in {DB_PATH}", flush=True)

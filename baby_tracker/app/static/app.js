@@ -135,7 +135,7 @@ function describe(e) {
 // ---------------------------------------------------------------- data loading
 async function loadState() {
   const st = await api('GET', `state${S.babyId ? `?baby_id=${S.babyId}` : ''}`);
-  Object.assign(S, { babies: st.babies, prefs: st.prefs, foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, user: st.user });
+  Object.assign(S, { babies: st.babies, prefs: st.prefs, foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, user: st.user, direct: !!st.direct });
   if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
   if (S.babyId) S.today = await entries(startOfDay(Date.now()));
   renderHeader();
@@ -350,6 +350,7 @@ function renderSettings() {
       <div class="settings-row"><span>Breast milk<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="breastmilk_kcal_oz" value="${S.prefs.breastmilk_kcal_oz ?? 20}"></div>
       <div class="settings-row"><span>Solid foods<div class="muted">${S.foods.length} foods with calories</div></span><button class="btn small" id="foodsBtn">Edit</button></div>
     </div>
+    ${phoneSection()}
     <h2>Data</h2>
     <div class="card">
       <div class="settings-row"><span>Import from a CSV file</span><button class="btn small" id="importBtn">Import</button></div>
@@ -359,6 +360,7 @@ function renderSettings() {
   $('#addBaby').onclick = () => babySheet();
   $('#importBtn').onclick = () => importSheet();
   $('#foodsBtn').onclick = () => foodsSheet();
+  $('#phoneBtn')?.addEventListener('click', phoneSheet);
   $('#nutrition').onchange = async (ev) => {
     if (!ev.target.name) return;
     try { S.prefs = await api('PUT', 'prefs', { [ev.target.name]: ev.target.value }); toast('Saved'); }

@@ -2,3 +2,17 @@ configuration:
   sensors:
     name: Home Assistant sensors
     description: Publish last feed, diaper, sleep and daily totals as Home Assistant entities.
+  direct_access:
+    name: Phone app access
+    description: >-
+      Serve the tracker over HTTPS on its own port for the iPhone app, without
+      Home Assistant. Every request needs a phone token created in the tracker's
+      Settings. Also set a port under Network below.
+  direct_certfile:
+    name: Certificate file (optional)
+    description: >-
+      A certificate in /ssl, e.g. fullchain.pem. Leave empty to use a
+      self-signed certificate, which the iPhone app pins when you pair it.
+  direct_keyfile:
+    name: Private key file (optional)
+    description: The matching key in /ssl, e.g. privkey.pem.

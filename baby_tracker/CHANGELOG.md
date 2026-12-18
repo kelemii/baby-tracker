@@ -1,3 +1,9 @@
+## 1.5.0
+- iPhone app (in `ios/`): a native app that opens straight into the tracker, without going through Home Assistant.
+- New optional **Phone app access** (`direct_access`): an HTTPS-only port for the app. It needs per-phone tokens, uses a pinned self-signed certificate (or your own from `/ssl`), locks out IPs after repeated failed attempts and limits connections.
+- New **Settings → Phone app** screen (inside Home Assistant only) to add and remove phones.
+- New network guide for UniFi / UDM Pro: `docs/NETWORK.md`.
+
 ## 1.4.0
 - Appointments: add, edit and delete future appointments (More → Appointments). The Home screen shows the next one, today's appear in the day plan, and `sensor.<name>_next_appointment` reports it to Home Assistant.
 

@@ -1,0 +1,81 @@
+import Foundation
+import WebKit
+
+@MainActor
+final class AppModel: ObservableObject {
+    @Published var config: ServerConfig? = ConfigStore.load()
+    @Published var checking = false
+    @Published var alert: String?
+
+    /// Validates a setup link, checks the server accepts it, then saves it.
+    func pair(with text: String) async {
+        guard let candidate = ServerConfig(pairingLink: text) else {
+            alert = "That isn't a Baby Tracker setup link. In Home Assistant open Baby → Settings → Phone app and create a new one."
+            return
+        }
+        checking = true
+        defer { checking = false }
+        do {
+            try await Connection.check(candidate)
+            await clearWebData()
+            ConfigStore.save(candidate)
+            config = candidate
+        } catch {
+            alert = error.localizedDescription
+        }
+    }
+
+    /// Forget this server (sign out on this phone).
+    func forget() {
+        ConfigStore.clear()
+        config = nil
+        Task { await clearWebData() }
+    }
+
+    private func clearWebData() async {
+        let store = WKWebsiteDataStore.default()
+        await store.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+    }
+}
+
+enum Connection {
+    struct Failure: LocalizedError {
+        let errorDescription: String?
+        init(_ message: String) { errorDescription = message }
+    }
+
+    /// One authenticated request to the server, with the same certificate rules
+    /// as the web view.
+    static func check(_ config: ServerConfig) async throws {
+        let delegate = PinningDelegate(config: config)
+        let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
+        defer { session.finishTasksAndInvalidate() }
+
+        var request = URLRequest(url: config.url.appendingPathComponent("api/health"), timeoutInterval: 15)
+        request.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
+
+        let response: URLResponse
+        do {
+            response = try await session.data(for: request).1
+        } catch {
+            throw Failure("Couldn't reach \(config.url.host ?? "the server"). If you're away from home, check the VPN is connected.\n\n\(error.localizedDescription)")
+        }
+        switch (response as? HTTPURLResponse)?.statusCode ?? 0 {
+        case 200: return
+        case 401: throw Failure("The server didn't accept this setup link. It may have been removed; create a new one in Home Assistant.")
+        case 429: throw Failure("Too many failed attempts from this network. Try again in an hour.")
+        case let code: throw Failure("The server answered with an unexpected error (\(code)).")
+        }
+    }
+}
+
+final class PinningDelegate: NSObject, URLSessionDelegate {
+    let config: ServerConfig
+    init(config: ServerConfig) { self.config = config }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let (disposition, credential) = Trust.evaluate(challenge, config: config)
+        completionHandler(disposition, credential)
+    }
+}

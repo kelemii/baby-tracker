@@ -37,7 +37,17 @@ Your data is kept.
 
 ## Using it on your phone away from home
 
-The add-on uses Home Assistant **Ingress**. It opens no ports of its own. Home Assistant
+There are two ways in:
+
+* **The iPhone app** (in [`ios/`](ios/README.md)): a real app that connects
+  straight to the add-on over HTTPS, without going through Home Assistant. Turn on
+  the add-on's **Phone app access** option, pair the phone from **Settings → Phone
+  app**, and reach the Pi over a VPN. [`docs/NETWORK.md`](docs/NETWORK.md) walks
+  through setting that up securely on a UniFi Dream Machine (WireGuard with
+  On-Demand, a separate VLAN, and what not to expose).
+* **Through Home Assistant** (Ingress), as below.
+
+By default the add-on opens no ports of its own. Home Assistant
 handles the login, and the add-on only answers requests that come through Home Assistant.
 So you need remote access to Home Assistant itself: **Home Assistant Cloud (Nabu Casa)**,
 or your own setup such as DuckDNS or a Cloudflare tunnel. Then open **Baby** from the

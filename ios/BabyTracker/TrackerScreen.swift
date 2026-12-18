@@ -1,0 +1,348 @@
+import SwiftUI
+import UIKit
+import WebKit
+
+enum WebProblem: Equatable {
+    case offline(String)
+    case unauthorized
+    case blocked
+
+    var isOffline: Bool {
+        if case .offline = self { return true }
+        return false
+    }
+}
+
+/// The tracker itself: the add-on's web UI in a full-screen web view, plus a
+/// native screen for when it can't be reached.
+struct TrackerScreen: View {
+    let config: ServerConfig
+    @EnvironmentObject var model: AppModel
+    @State private var problem: WebProblem?
+    @State private var reloadToken = 0
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        ZStack {
+            Color(.systemBackground).ignoresSafeArea()
+            TrackerWebView(config: config, problem: $problem, reloadToken: reloadToken)
+                .ignoresSafeArea()
+            if let problem {
+                ProblemView(problem: problem,
+                            retry: { self.problem = nil; reloadToken += 1 },
+                            reset: { model.forget() })
+            }
+        }
+        .onChange(of: scenePhase) { phase in
+            // Coming back to the app after being offline: try again.
+            if phase == .active, problem?.isOffline == true {
+                problem = nil
+                reloadToken += 1
+            }
+        }
+    }
+}
+
+struct ProblemView: View {
+    let problem: WebProblem
+    let retry: () -> Void
+    let reset: () -> Void
+    @State private var confirmReset = false
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: icon)
+                .font(.system(size: 48))
+                .foregroundStyle(.secondary)
+            Text(title).font(.title2.bold())
+            Text(message)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.secondary)
+            Button("Try again", action: retry)
+                .buttonStyle(.borderedProminent)
+                .padding(.top, 8)
+            Button("Set up again…") { confirmReset = true }
+                .padding(.top, 4)
+        }
+        .padding(32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(.systemBackground))
+        .confirmationDialog("Forget this server on this phone?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Forget and set up again", role: .destructive, action: reset)
+        } message: {
+            Text("You'll need a new setup link from Home Assistant.")
+        }
+    }
+
+    private var icon: String {
+        switch problem {
+        case .offline: return "wifi.exclamationmark"
+        case .unauthorized: return "person.crop.circle.badge.xmark"
+        case .blocked: return "hand.raised"
+        }
+    }
+    private var title: String {
+        switch problem {
+        case .offline: return "Can't reach the tracker"
+        case .unauthorized: return "This phone was signed out"
+        case .blocked: return "Temporarily blocked"
+        }
+    }
+    private var message: String {
+        switch problem {
+        case .offline(let detail):
+            return "If you're away from home, check the VPN is connected.\n\n\(detail)"
+        case .unauthorized:
+            return "This phone's access was removed in Home Assistant. Create a new setup link there and open it on this phone."
+        case .blocked:
+            return "Too many failed sign-in attempts came from this network. Try again in an hour."
+        }
+    }
+}
+
+struct TrackerWebView: UIViewRepresentable {
+    let config: ServerConfig
+    @Binding var problem: WebProblem?
+    let reloadToken: Int
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        let web = WKWebView(frame: .zero, configuration: configuration)
+        web.navigationDelegate = context.coordinator
+        web.uiDelegate = context.coordinator
+        web.isOpaque = false
+        web.backgroundColor = .systemBackground
+        web.scrollView.backgroundColor = .systemBackground
+        web.allowsLinkPreview = false
+        let refresh = UIRefreshControl()
+        refresh.addTarget(context.coordinator, action: #selector(Coordinator.pulledToRefresh(_:)), for: .valueChanged)
+        web.scrollView.refreshControl = refresh
+        context.coordinator.web = web
+        context.coordinator.load()
+        return web
+    }
+
+    func updateUIView(_ web: WKWebView, context: Context) {
+        context.coordinator.parent = self
+        if context.coordinator.loadedToken != reloadToken {
+            context.coordinator.load()
+        }
+    }
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+        var parent: TrackerWebView
+        weak var web: WKWebView?
+        var loadedToken = -1
+        private var downloadURL: URL?
+        private var foregroundObserver: NSObjectProtocol?
+
+        init(_ parent: TrackerWebView) {
+            self.parent = parent
+            super.init()
+            foregroundObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+            ) { [weak self] _ in self?.refreshPage() }
+        }
+
+        deinit {
+            if let foregroundObserver { NotificationCenter.default.removeObserver(foregroundObserver) }
+        }
+
+        private var config: ServerConfig { parent.config }
+
+        // MARK: loading
+
+        func load() {
+            guard let web else { return }
+            loadedToken = parent.reloadToken
+            let config = self.config
+            var request = URLRequest(url: config.homeURL)
+            // The server answers this with a sign-in cookie for the page's own
+            // requests; the cookie set here covers the very first load too.
+            request.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
+            let properties: [HTTPCookiePropertyKey: Any] = [
+                .name: "bt_token",
+                .value: config.token,
+                .domain: config.url.host ?? "",
+                .path: "/",
+                .secure: "TRUE",
+                .expires: Date().addingTimeInterval(365 * 24 * 3600),
+                .sameSitePolicy: HTTPCookieStringPolicy.sameSiteLax.rawValue,
+                HTTPCookiePropertyKey("HttpOnly"): "TRUE",
+            ]
+            if let cookie = HTTPCookie(properties: properties) {
+                web.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) { [weak web] in
+                    web?.load(request)
+                }
+            } else {
+                web.load(request)
+            }
+        }
+
+        /// Ask the page to fetch fresh data (it also refreshes itself every 20 s).
+        func refreshPage(done: (() -> Void)? = nil) {
+            guard let web, parent.problem == nil else { done?(); return }
+            web.evaluateJavaScript("typeof refresh === 'function' ? (refresh(), true) : false") { [weak web] result, _ in
+                if (result as? Bool) != true { web?.reload() }
+                done?()
+            }
+        }
+
+        @objc func pulledToRefresh(_ sender: UIRefreshControl) {
+            refreshPage {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { sender.endRefreshing() }
+            }
+        }
+
+        // MARK: navigation
+
+        func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
+                     completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            let (disposition, credential) = Trust.evaluate(challenge, config: config)
+            completionHandler(disposition, credential)
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            if action.shouldPerformDownload {
+                decisionHandler(.download)
+                return
+            }
+            guard let url = action.request.url else {
+                decisionHandler(.allow)
+                return
+            }
+            let sameServer = url.scheme == "https"
+                && url.host?.lowercased() == config.url.host?.lowercased()
+                && url.port == config.url.port
+            if !sameServer, ["http", "https", "mailto", "tel", "maps"].contains(url.scheme ?? "") {
+                // Links to anything else (e.g. a clinic's address) open outside the app.
+                UIApplication.shared.open(url)
+                decisionHandler(.cancel)
+                return
+            }
+            decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                     decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+            if let http = response.response as? HTTPURLResponse {
+                if response.isForMainFrame, http.statusCode == 401 {
+                    parent.problem = .unauthorized
+                    decisionHandler(.cancel)
+                    return
+                }
+                if response.isForMainFrame, http.statusCode == 429 {
+                    parent.problem = .blocked
+                    decisionHandler(.cancel)
+                    return
+                }
+                let disposition = http.value(forHTTPHeaderField: "Content-Disposition")?.lowercased() ?? ""
+                if disposition.hasPrefix("attachment") || !response.canShowMIMEType {
+                    decisionHandler(.download) // e.g. the CSV export
+                    return
+                }
+            }
+            decisionHandler(.allow)
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            report(error)
+        }
+
+        func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            report(error)
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            webView.reload()
+        }
+
+        private func report(_ error: Error) {
+            let e = error as NSError
+            if e.domain == NSURLErrorDomain, e.code == NSURLErrorCancelled { return }
+            if e.domain == "WebKitErrorDomain", e.code == 102 { return } // "frame load interrupted": a download or cancelled load
+            if parent.problem == nil {
+                parent.problem = .offline(error.localizedDescription)
+            }
+        }
+
+        // MARK: downloads (CSV export) -> share sheet
+
+        func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+            download.delegate = self
+        }
+
+        func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+            download.delegate = self
+        }
+
+        func download(_ download: WKDownload, decideDestinationUsing response: URLResponse,
+                      suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let destination = dir.appendingPathComponent(suggestedFilename)
+            downloadURL = destination
+            completionHandler(destination)
+        }
+
+        func download(_ download: WKDownload, didReceive challenge: URLAuthenticationChallenge,
+                      completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+            let (disposition, credential) = Trust.evaluate(challenge, config: config)
+            completionHandler(disposition, credential)
+        }
+
+        func downloadDidFinish(_ download: WKDownload) {
+            guard let url = downloadURL, let web else { return }
+            let sheet = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+            sheet.popoverPresentationController?.sourceView = web
+            present(sheet, from: web)
+        }
+
+        func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+            guard let web else { return }
+            let alert = UIAlertController(title: "Download failed", message: error.localizedDescription, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            present(alert, from: web)
+        }
+
+        // MARK: alert() / confirm() / prompt() from the page
+
+        func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
+            if !present(alert, from: webView) { completionHandler() }
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(false) })
+            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(true) })
+            if !present(alert, from: webView) { completionHandler(false) }
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+                     defaultText: String?, initiatedByFrame frame: WKFrameInfo,
+                     completionHandler: @escaping (String?) -> Void) {
+            let alert = UIAlertController(title: nil, message: prompt, preferredStyle: .alert)
+            alert.addTextField { $0.text = defaultText }
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(nil) })
+            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(alert.textFields?.first?.text) })
+            if !present(alert, from: webView) { completionHandler(nil) }
+        }
+
+        /// Presents over whatever is on screen. Returns false if it couldn't.
+        @discardableResult
+        private func present(_ controller: UIViewController, from view: UIView) -> Bool {
+            guard var top = view.window?.rootViewController else { return false }
+            while let next = top.presentedViewController { top = next }
+            top.present(controller, animated: true)
+            return true
+        }
+    }
+}

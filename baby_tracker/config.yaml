@@ -1,5 +1,5 @@
 name: Baby Tracker
-version: "1.4.0"
+version: "1.5.0"
 slug: baby_tracker
 description: Track feeds, diapers, sleep and growth from your phone.
 url: https://github.com/kelemii/baby-tracker
@@ -16,7 +16,19 @@ panel_title: Baby
 panel_admin: false
 homeassistant_api: true
 backup: cold
+map:
+  - ssl
+ports:
+  8443/tcp: null
+ports_description:
+  8443/tcp: Phone app (HTTPS, only used when direct_access is on)
 options:
   sensors: true
+  direct_access: false
+  direct_certfile: ""
+  direct_keyfile: ""
 schema:
   sensors: bool
+  direct_access: bool
+  direct_certfile: str?
+  direct_keyfile: str?

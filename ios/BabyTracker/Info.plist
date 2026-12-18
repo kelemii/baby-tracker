@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- babytracker://pair?... setup links from Home Assistant open this app -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Baby Tracker setup link</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>babytracker</string>
+			</array>
+		</dict>
+	</array>
+	<!-- The app only ever talks to your own server, over HTTPS, and checks its
+	     certificate itself (pinned self-signed cert, or a normally trusted one).
+	     ATS is relaxed only so a self-signed cert on a domain name can be pinned;
+	     plain http is refused by the app's own code. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsArbitraryLoads</key>
+		<true/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Baby Tracker connects to your Home Assistant Raspberry Pi on your network.</string>
+</dict>
+</plist>

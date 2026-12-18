@@ -1,0 +1,85 @@
+'use strict';
+/* Phone app pairing: create / revoke per-phone tokens for the iPhone app's
+   direct connection. Only available inside Home Assistant (ingress); the
+   direct port refuses these endpoints. Uses helpers from app.js. */
+
+function phoneSection() {
+  if (S.direct) return '';
+  return `<h2>Phone app</h2>
+    <div class="card"><div class="settings-row"><span>iPhone app<div class="muted">Connect the Baby Tracker app without Home Assistant</div></span>
+      <button class="btn small" id="phoneBtn">Manage</button></div></div>`;
+}
+
+async function phoneSheet() {
+  openSheet(`<h3>📱 Phone app</h3><div class="empty">Loading…</div>`);
+  let data;
+  try { data = await api('GET', 'devices'); }
+  catch (err) { toast(err.message); return closeSheet(); }
+  const d = data.direct;
+  if (!d.enabled) {
+    return openSheet(`<h3>📱 Phone app</h3>
+      <p class="muted">The iPhone app connects straight to this add-on over HTTPS on its own port, so it is off until you turn it on:</p>
+      <ol class="steps">
+        <li>In Home Assistant open <b>Settings → Add-ons → Baby Tracker → Configuration</b>.</li>
+        <li>Turn on <b>direct_access</b>.</li>
+        <li>Under <b>Network</b>, enter a port for "Phone app (HTTPS)", for example <b>8443</b>.</li>
+        <li>Save and restart the add-on, then come back here.</li>
+      </ol>
+      ${d.error ? `<p class="warn">The listener could not start: ${esc(d.error)}</p>` : ''}
+      <p class="muted">Read the network guide in the project's docs before opening this port to the internet.</p>
+      <div class="sheet-foot"><button class="btn block" data-close>Close</button></div>`, (el) => $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet)));
+  }
+  const url = localStorage.getItem('directUrl') || `https://${location.hostname}:${d.port}`;
+  openSheet(`<h3>📱 Phone app</h3>
+    <h2>Paired phones</h2>
+    <div class="card list-card">${data.devices.map((v) => `<div class="settings-row"><div><b>${esc(v.name)}</b>
+      <div class="muted">${v.last_used ? `Last used ${ago(v.last_used)}` : 'Not used yet'}${v.created_by ? ` · added by ${esc(v.created_by)}` : ''}</div></div>
+      <button class="btn small danger" data-revoke="${v.id}">Remove</button></div>`).join('') || '<div class="empty">No phones yet.</div>'}</div>
+    <h2>Add a phone</h2>
+    <form id="pairForm" novalidate>
+      <label class="field"><span>Phone name</span><input name="name" maxlength="40" placeholder="e.g. Mom's iPhone" required></label>
+      <label class="field"><span>Address the phone will use</span><input name="url" type="url" inputmode="url" autocapitalize="off" value="${esc(url)}"></label>
+      <p class="muted">Use the Pi's address as your phone reaches it (over the VPN, this is its local IP) and the port you set in the add-on's Network settings.</p>
+      <div class="sheet-foot"><button type="button" class="btn" data-close>Close</button><button class="btn primary">Create setup link</button></div>
+    </form>`, (el) => {
+    $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
+    $$('[data-revoke]', el).forEach((b) => (b.onclick = async () => {
+      const v = data.devices.find((x) => x.id === +b.dataset.revoke);
+      if (!confirm(`Remove ${v.name}? It will be signed out straight away.`)) return;
+      try { await api('DELETE', `devices/${v.id}`); toast('Removed'); phoneSheet(); } catch (err) { toast(err.message); }
+    }));
+    $('#pairForm', el).onsubmit = async (ev) => {
+      ev.preventDefault();
+      const f = new FormData(ev.target);
+      const name = f.get('name').trim();
+      let addr = f.get('url').trim().replace(/\/+$/, '');
+      if (!name) return toast('Give the phone a name');
+      if (!/^https:\/\/[^/\s]+$/i.test(addr)) return toast('Address should look like https://192.168.1.10:8443');
+      try {
+        const dev = await api('POST', 'devices', { name });
+        localStorage.setItem('directUrl', addr);
+        pairResult(dev, addr);
+      } catch (err) { toast(err.message); }
+    };
+  });
+}
+
+function pairResult(dev, addr) {
+  const pin = dev.direct.self_signed ? dev.direct.pin : '';
+  const link = `babytracker://pair?url=${encodeURIComponent(addr)}&token=${encodeURIComponent(dev.token)}${pin ? `&pin=${pin}` : ''}`;
+  openSheet(`<h3>📱 ${esc(dev.name)}</h3>
+    <p>On that iPhone, with the Baby Tracker app installed, either tap the button below (if you're on that phone now) or copy the setup link and paste it into the app.</p>
+    <a class="btn primary block" href="${esc(link)}">Open in Baby Tracker app</a>
+    <button class="btn block" id="copyLink">Copy setup link</button>
+    <textarea class="setup-link" readonly rows="4">${esc(link)}</textarea>
+    <p class="warn">This link is shown only once. It works like a password: anyone who has it can use the tracker until you remove the phone here.</p>
+    <div class="sheet-foot"><button class="btn block" data-done>Done</button></div>`, (el) => {
+    $('[data-done]', el).onclick = () => phoneSheet();
+    $('#copyLink', el).onclick = async () => {
+      const ta = $('.setup-link', el);
+      try { await navigator.clipboard.writeText(link); }
+      catch { ta.select(); document.execCommand('copy'); }
+      toast('Copied');
+    };
+  });
+}
