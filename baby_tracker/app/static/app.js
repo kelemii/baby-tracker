@@ -17,6 +17,7 @@ async function api(method, path, body) {
     const data = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(data.error || r.statusText);
     $('#sync').classList.remove('err');
+    if (method !== 'GET') nativeChanged();
     return data;
   } catch (e) {
     $('#sync').classList.add('err');
@@ -138,6 +139,7 @@ async function loadState() {
   Object.assign(S, { babies: st.babies, prefs: st.prefs, foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, user: st.user, direct: !!st.direct });
   if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
   if (S.babyId) S.today = await entries(startOfDay(Date.now()));
+  if (S.nativeBaby !== S.babyId) { S.nativeBaby = S.babyId; nativeChanged(); } // the app times reminders for this baby
   renderHeader();
 }
 const cache = new Map();
@@ -359,6 +361,7 @@ function renderSettings() {
       <div class="settings-row"><span>Solid foods<div class="muted">${S.foods.length} foods with calories</div></span><button class="btn small" id="foodsBtn">Edit</button></div>
     </div>
     ${phoneSection()}
+    ${notifySection()}
     <h2>Data</h2>
     <div class="card">
       <div class="settings-row"><span>Import from a CSV file</span><button class="btn small" id="importBtn">Import</button></div>
@@ -369,6 +372,7 @@ function renderSettings() {
   $('#importBtn').onclick = () => importSheet();
   $('#foodsBtn').onclick = () => foodsSheet();
   $('#phoneBtn')?.addEventListener('click', phoneSheet);
+  wireNotify();
   $('#nutrition').onchange = async (ev) => {
     if (!ev.target.name) return;
     try { S.prefs = await api('PUT', 'prefs', { [ev.target.name]: ev.target.value }); toast('Saved'); }

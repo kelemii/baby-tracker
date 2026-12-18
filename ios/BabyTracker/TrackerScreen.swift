@@ -110,6 +110,10 @@ struct TrackerWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
+        // window.webkit.messageHandlers.bt: the page tells the app what changed
+        // (to reschedule reminders) and reads/sets the reminder switches.
+        configuration.userContentController.addScriptMessageHandler(
+            ScriptBridge(host: config.url.host), contentWorld: .page, name: "bt")
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
@@ -344,5 +348,55 @@ struct TrackerWebView: UIViewRepresentable {
             top.present(controller, animated: true)
             return true
         }
+    }
+}
+
+/// Messages from the page (only from the paired server's own pages).
+final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
+    private let host: String?
+
+    init(host: String?) { self.host = host?.lowercased() }
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard message.frameInfo.isMainFrame,
+              message.frameInfo.securityOrigin.protocol == "https",
+              message.frameInfo.securityOrigin.host.lowercased() == host,
+              let body = message.body as? [String: Any],
+              let type = body["type"] as? String else {
+            replyHandler(nil, "not allowed")
+            return
+        }
+        Task { @MainActor in
+            switch type {
+            case "changed":
+                Reminders.update(from: body)
+                await Reminders.refresh()
+                replyHandler(true, nil)
+            case "getNotify":
+                replyHandler(await Self.status(), nil)
+            case "setNotify":
+                Reminders.update(from: body)
+                if let key = body["key"] as? String, let kind = Reminders.Kind(rawValue: key) {
+                    Reminders.set(kind, on: body["on"] as? Bool ?? false)
+                }
+                await Reminders.requestPermissionIfNeeded()
+                await Reminders.refresh()
+                replyHandler(await Self.status(), nil)
+            case "openSettings":
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    _ = await UIApplication.shared.open(url)
+                }
+                replyHandler(true, nil)
+            default:
+                replyHandler(nil, "unknown message")
+            }
+        }
+    }
+
+    private static func status() async -> [String: Any] {
+        var out: [String: Any] = ["permission": await Reminders.permission()]
+        for kind in Reminders.Kind.allCases { out[kind.rawValue] = Reminders.isOn(kind) }
+        return out
     }
 }

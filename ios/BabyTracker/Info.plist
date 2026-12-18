@@ -28,6 +28,16 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<!-- background refresh keeps reminder notifications in step with entries
+	     logged on other phones (see BabyTracker/Reminders.swift) -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>$(BT_BUNDLE_ID).refresh</string>
+	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Baby Tracker connects to your Home Assistant Raspberry Pi on your network.</string>
 </dict>

@@ -83,3 +83,58 @@ function pairResult(dev, addr) {
     };
   });
 }
+
+// ---------------------------------------------------------------- iPhone app bridge
+// Inside the iPhone app, window.webkit.messageHandlers.bt talks to the app,
+// which schedules this phone's reminder notifications. In a browser or in
+// Home Assistant none of this shows.
+const native = () => window.webkit?.messageHandlers?.bt;
+function nativeSend(msg) {
+  const n = native();
+  if (!n) return Promise.resolve(null);
+  try { return Promise.resolve(n.postMessage(msg)).catch(() => null); } catch { return Promise.resolve(null); }
+}
+// something was logged or changed: let the app reschedule its reminders
+let nativeTimer;
+function nativeChanged() {
+  if (!native()) return;
+  clearTimeout(nativeTimer);
+  nativeTimer = setTimeout(() => nativeSend({ type: 'changed', ...nativeConfig() }), 400);
+}
+
+// what the app needs to time reminders without the page open (plan settings resolved
+// to this baby's age defaults)
+function nativeConfig() {
+  const b = baby();
+  if (!b) return { baby: null };
+  const c = planConfig(b);
+  return { baby: b.id, name: b.name, rinse_after: +c.rinse_after, bath: c.bath, feed_interval: +c.feed_interval };
+}
+
+function notifySection() {
+  if (!native()) return '';
+  return `<h2>Notifications on this phone</h2>
+    <div class="card" id="notify"><div class="settings-row"><span class="muted">Loading…</span></div></div>`;
+}
+
+async function wireNotify() {
+  const box = $('#notify');
+  if (!box) return;
+  const st = await nativeSend({ type: 'getNotify' });
+  if (!st || !box.isConnected) return;
+  const row = (key, title, sub) => `<label class="settings-row"><span>${title}<div class="muted">${sub}</div></span>
+    <input type="checkbox" class="switch" data-n="${key}" ${st[key] ? 'checked' : ''}></label>`;
+  const c = planConfig(baby());
+  box.innerHTML = `${row('rinse', 'Rinse the bottle', `${hm(c.rinse_after)} after each bottle`)}
+    ${row('bath', 'Bath time', `Every day at ${fmtTime(atTime(startOfDay(Date.now()), c.bath))} unless a bath is logged`)}
+    ${row('feed', 'Next feed', `${hm(c.feed_interval)} after the last bottle (Plan settings)`)}
+    ${st.permission === 'denied' ? `<div class="settings-row"><span class="warn">Notifications are turned off for Baby Tracker in iPhone Settings.</span>
+      <button class="btn small" id="nSettings">Open</button></div>` : ''}
+    <div class="settings-row"><span class="muted">Sent by this phone for ${esc(baby()?.name || 'this baby')}. They follow what's logged here; something logged on another phone is picked up the next time this app refreshes, which iPhone does every so often in the background.</span></div>`;
+  $$('[data-n]', box).forEach((i) => (i.onchange = async () => {
+    const res = await nativeSend({ type: 'setNotify', key: i.dataset.n, on: i.checked, ...nativeConfig() });
+    if (res && res.permission === 'denied' && i.checked) toast('Allow notifications for Baby Tracker in iPhone Settings');
+    wireNotify();
+  }));
+  $('#nSettings')?.addEventListener('click', () => nativeSend({ type: 'openSettings' }));
+}

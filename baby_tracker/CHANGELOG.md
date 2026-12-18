@@ -1,3 +1,7 @@
+## 1.8.0
+- The iPhone app (version 1.2) can now send its own reminders: rinse the bottle, bath time and, if you turn it on, next feed. Turn them on or off in the app under Settings → Notifications on this phone.
+- The iPhone app's Home Screen widget is now part of the main version.
+
 ## 1.7.2
 - Plan: logged feeds, solids, naps and baths now match the plan even when they happen well before or after the planned time. A logged item moves to the time it really happened, shows what was planned and what was logged, and a nap shows its real end (or "now" while asleep). Anything logged that doesn't fit a planned item shows as an extra row. The rest of the day's plan doesn't change.
 

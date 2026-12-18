@@ -69,20 +69,27 @@ extension Snapshot {
 }
 
 enum TrackerAPI {
-    /// Fetches the current state with the phone's token, using the same
-    /// certificate pinning as the app.
-    static func snapshot(_ config: ServerConfig) async throws -> Snapshot {
+    /// Fetches GET /api/state with the phone's token, using the same
+    /// certificate pinning as the app. Without a baby ID the server picks the
+    /// first baby.
+    static func state(_ config: ServerConfig, babyID: Int? = nil) async throws -> [String: Any] {
         let delegate = PinningDelegate(config: config)
         let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)
         defer { session.finishTasksAndInvalidate() }
-        var request = URLRequest(url: config.url.appendingPathComponent("api/state"), timeoutInterval: 20)
+        var url = config.url.appendingPathComponent("api/state")
+        if let babyID { url.append(queryItems: [URLQueryItem(name: "baby_id", value: String(babyID))]) }
+        var request = URLRequest(url: url, timeoutInterval: 20)
         request.setValue("Bearer \(config.token)", forHTTPHeaderField: "Authorization")
         let (data, response) = try await session.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200,
               let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw URLError(.badServerResponse)
         }
-        return Snapshot(state: root)
+        return root
+    }
+
+    static func snapshot(_ config: ServerConfig) async throws -> Snapshot {
+        Snapshot(state: try await state(config))
     }
 }
 

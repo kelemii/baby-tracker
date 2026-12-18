@@ -22,6 +22,8 @@ final class AppModel: ObservableObject {
             ConfigStore.save(candidate)
             config = candidate
             WidgetCenter.shared.reloadAllTimelines()
+            await Reminders.requestPermissionIfNeeded()
+            await Reminders.refresh()
         } catch {
             alert = error.localizedDescription
         }
@@ -32,7 +34,10 @@ final class AppModel: ObservableObject {
         ConfigStore.clear()
         config = nil
         WidgetCenter.shared.reloadAllTimelines()
-        Task { await clearWebData() }
+        Task {
+            await Reminders.removeAll()
+            await clearWebData()
+        }
     }
 
     private func clearWebData() async {

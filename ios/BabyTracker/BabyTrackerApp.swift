@@ -1,4 +1,7 @@
+import BackgroundTasks
 import SwiftUI
+import UIKit
+import UserNotifications
 import WidgetKit
 
 @main
@@ -6,15 +9,52 @@ struct BabyTrackerApp: App {
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
 
+    /// Background refresh that keeps reminder notifications up to date with
+    /// things logged on other phones (iOS decides how often it runs).
+    static let refreshTask = (Bundle.main.bundleIdentifier ?? "babytracker") + ".refresh"
+
+    init() {
+        UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(model)
         }
         .onChange(of: scenePhase) { _, phase in
-            // Anything logged in the app shows on the widget once you leave it.
-            if phase == .background { WidgetCenter.shared.reloadAllTimelines() }
+            switch phase {
+            case .active:
+                Task {
+                    if model.config != nil { await Reminders.requestPermissionIfNeeded() }
+                    await Reminders.refresh()
+                }
+            case .background:
+                // Anything logged in the app shows on the widget once you leave it.
+                WidgetCenter.shared.reloadAllTimelines()
+                Self.scheduleRefresh()
+                let app = UIApplication.shared
+                var task = UIBackgroundTaskIdentifier.invalid
+                task = app.beginBackgroundTask { app.endBackgroundTask(task) }
+                Task {
+                    await Reminders.refresh()
+                    app.endBackgroundTask(task)
+                }
+            default:
+                break
+            }
         }
+        .backgroundTask(.appRefresh(Self.refreshTask)) {
+            Self.scheduleRefresh()
+            await Reminders.refresh()
+            WidgetCenter.shared.reloadAllTimelines()
+        }
+    }
+
+    static func scheduleRefresh() {
+        let request = BGAppRefreshTaskRequest(identifier: refreshTask)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 20 * 60)
+        try? BGTaskScheduler.shared.submit(request)
     }
 }
 

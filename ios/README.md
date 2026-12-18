@@ -76,6 +76,23 @@ Home Screen sizes and two Lock Screen styles.
 * It shows the first baby. Entries logged on another phone appear at the
   next refresh.
 
+## Notifications
+
+The app sends its own reminders (local notifications, so no Apple push service
+or paid developer account is needed). iOS asks once whether to allow them.
+Turn each one on or off in the app under **Settings → Notifications on this
+phone**:
+
+* **Rinse the bottle**: 1 h 15 min after each bottle (Plan settings → Rinse
+  bottle after), unless you tap Done on the Home screen card first.
+* **Bath time**: every day at bath time, skipped on days a bath is logged.
+* **Next feed** (off by default): the Plan's feed interval after the last bottle.
+
+The phone schedules them from what it last saw. Anything logged in the app is
+picked up straight away; something logged on another phone or in Home
+Assistant is picked up when this app next opens or gets a background refresh
+from iOS, so for those use the Home Assistant sensors instead.
+
 ## Regenerating the Xcode project
 
 The project file is generated; if you add Swift files:

@@ -344,7 +344,7 @@ class Handler(BaseHTTPRequestHandler):
         if baby_id is not None:
             active = [entry_dict(r) for r in q(
                 "SELECT * FROM entries WHERE baby_id=? AND end IS NULL ORDER BY start", (baby_id,))]
-            for t in ("feed", "diaper", "sleep"):
+            for t in ("feed", "diaper", "sleep", "bath"):
                 last[t] = entry_dict(q(
                     "SELECT * FROM entries WHERE baby_id=? AND type=? AND end IS NOT NULL "
                     "ORDER BY start DESC LIMIT 1", (baby_id, t), one=True))
