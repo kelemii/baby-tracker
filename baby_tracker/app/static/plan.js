@@ -250,7 +250,7 @@ function planSettingsSheet() {
     <div class="two">${tf('bedtime', 'Bedtime')}${tf('bath', 'Bath time')}</div>
     <div class="two">${nf('wake_window', 'Awake between naps', 'min')}${nf('nap_min', 'Nap length', 'min')}</div>
     <div class="two">${nf('naps', 'Naps per day', 'naps')}${nf('feed_interval', 'Feed every', 'min')}</div>
-    <div class="two">${nf('solid_meals', 'Solid meals per day', 'meals')}${nf('rinse_after', 'Rinse bottles after', 'min')}</div>
+    <div class="two">${nf('solid_meals', 'Solid meals per day', 'meals')}${nf('rinse_after', 'Rinse bottle after', 'min')}</div>
     <p class="muted">Leave a box empty to use the default for ${esc(b.name)}'s age. Bath time also sets when the Home Assistant bath reminder turns on, and the rinse time sets when the bottle-rinse reminder turns on after a bottle.</p>
     <div class="sheet-foot"><button type="button" class="btn" id="psReset">Reset all</button><button class="btn primary">Save</button></div></form>`, (el) => {
     const form = $('form', el);
@@ -271,7 +271,7 @@ function planSettingsSheet() {
 
 // ---------------------------------------------------------------- bottle rinse reminder
 // Due `rinse_after` minutes (default 75) after the last bottle, until marked rinsed
-// or another bottle is logged. Matches binary_sensor.<name>_rinse_bottles.
+// or another bottle is logged. Matches binary_sensor.<name>_rinse_bottle.
 function rinseDue() {
   const b = baby(), bot = S.last.bottle;
   if (!b || !bot) return null;
@@ -284,12 +284,12 @@ function rinseCard() {
   const due = rinseDue();
   if (!due) return '';
   return `<div class="card rinse-card"><span class="ic">🧽</span>
-    <span class="main"><span class="ttl">Rinse the bottles</span>
+    <span class="main"><span class="ttl">Rinse the bottle</span>
       <span class="det">Due since ${fmtTime(due)} · ${fmtDur(Date.now() - due)} ago</span></span>
     <button type="button" class="btn small primary" id="rinsedBtn">Done</button></div>`;
 }
 async function markRinsed() {
   const b = baby();
-  try { b.settings = await api('PUT', `schedule/${b.id}`, { rinsed_at: Date.now() }); render(); toast('Bottles rinsed'); }
+  try { b.settings = await api('PUT', `schedule/${b.id}`, { rinsed_at: Date.now() }); render(); toast('Bottle rinsed'); }
   catch (err) { toast(err.message); }
 }

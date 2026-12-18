@@ -1,3 +1,6 @@
+## 1.7.1
+- The rinse reminder now says "bottle" instead of "bottles": the sensor is `binary_sensor.<name>_rinse_bottle` (was `_rinse_bottles`), and the Home card reads **Rinse the bottle**. Update any automation that uses the old name.
+
 ## 1.7.0
 - Bottle-rinse reminder: new `binary_sensor.<name>_rinse_bottles` turns on 1 h 15 min after the last bottle feed. A **Rinse the bottles** card appears on the Home screen at the same time; tap **Done** to turn the reminder off. Logging another bottle restarts the countdown. Change the delay on the Plan tab → Plan settings → Rinse bottles after.
 
