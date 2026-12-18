@@ -295,3 +295,10 @@ table.week th:first-child, table.week td:first-child { text-align: left; }
   padding: 10px; border-radius: 10px; border: 1px solid var(--line, #ccc); background: transparent; color: inherit; resize: none; }
 a.btn { text-decoration: none; text-align: center; box-sizing: border-box; }
 a.btn.block { display: block; }
+
+/* selected options in forms: accent outline, like the diaper picker */
+.sheet .seg input:checked + span {
+  background: color-mix(in srgb, var(--accent) 10%, var(--card));
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.sheet .chip.sel { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--card)); }

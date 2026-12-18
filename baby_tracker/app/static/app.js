@@ -460,6 +460,8 @@ function feedSheet(entry, method) {
       if (!input || !form.isConnected) return; // the sheet has moved on
       const amt = volIn(input.value), contents = $('input[name="contents"]:checked', form)?.value;
       $('#bKcal', form).textContent = amt ? `≈ ${kcalFmt(bottleKcal({ method: 'bottle', amount: amt, contents }))}` : '';
+      // outline the amount shortcut that matches what's entered
+      $$('[data-amt]', form).forEach((b) => b.classList.toggle('sel', input.value !== '' && +b.dataset.amt === +input.value));
     };
     form.addEventListener('input', upd); form.addEventListener('change', upd); form.addEventListener('click', () => setTimeout(upd));
     upd();

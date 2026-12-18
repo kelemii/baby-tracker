@@ -1,3 +1,6 @@
+## 1.5.1
+- Feed form: the selected options (Bottle/Solids, formula/breast milk/mixed) and the matching amount shortcut now get a blue outline, like the diaper picker.
+
 ## 1.5.0
 - iPhone app (in `ios/`): a native app that opens straight into the tracker, without going through Home Assistant.
 - New optional **Phone app access** (`direct_access`): an HTTPS-only port for the app. It needs per-phone tokens, uses a pinned self-signed certificate (or your own from `/ssl`), locks out IPs after repeated failed attempts and limits connections.
