@@ -36,5 +36,5 @@ When `sensors` is on (the default), each baby gets entities such as
 `sensor.<name>_calories_today`, `sensor.<name>_last_bath`,
 `sensor.<name>_next_appointment` and
 `binary_sensor.<name>_bath_time` (on from bath time, 18:30 by default, until a bath is logged) and
-`binary_sensor.<name>_rinse_bottles` (on 1 h 15 min after the last bottle, until you tap Done in the app or log another bottle). They update after
+`binary_sensor.<name>_rinse_bottle` (on 1 h 15 min after the last bottle, until you tap Done in the app or log another bottle). They update after
 every change and once a minute. See the repository README for automation examples.

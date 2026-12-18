@@ -78,7 +78,7 @@ for "Maya" they are:
 | `sensor.maya_sleep_today` | Hours slept since midnight |
 | `sensor.maya_calories_today` | Estimated calories since midnight. Attributes: `target`, `percent_of_target`, `bottle`, `solids` |
 | `binary_sensor.maya_bath_time` | Turns `on` at bath time each day (18:30 unless you change it on the Plan tab) and back `off` once a bath is logged that day. If a bath is already logged earlier that day, it stays `off`. Attributes: `bath_time`, `bathed_today`, `last_bath` |
-| `binary_sensor.maya_rinse_bottles` | Turns `on` 1 h 15 min after the last bottle feed (change the delay on the Plan tab → Plan settings), as a reminder to rinse the bottles. It goes back `off` when you tap **Done** on the Home screen card, or when the next bottle is logged (which starts the countdown again). Solids don't affect it. Attributes: `due_at`, `last_bottle`, `rinse_after_minutes`, `rinsed`, `rinsed_at` |
+| `binary_sensor.maya_rinse_bottle` | Turns `on` 1 h 15 min after the last bottle feed (change the delay on the Plan tab → Plan settings), as a reminder to rinse the bottle. It goes back `off` when you tap **Done** on the Home screen card, or when the next bottle is logged (which starts the countdown again). Solids don't affect it. Attributes: `due_at`, `last_bottle`, `rinse_after_minutes`, `rinsed`, `rinsed_at` |
 | `sensor.maya_last_bath` | Time of the last bath |
 | `sensor.maya_next_appointment` | Time of the next appointment. Attributes: `title`, `location`, `notes`, `days_until` |
 
@@ -135,15 +135,15 @@ automation:
 
 ```yaml
 automation:
-  - alias: "Rinse the bottles"
+  - alias: "Rinse the bottle"
     triggers:
       - trigger: state
-        entity_id: binary_sensor.maya_rinse_bottles
+        entity_id: binary_sensor.maya_rinse_bottle
         to: "on"
     actions:
       - action: notify.mobile_app_your_phone
         data:
-          title: "Rinse the bottles"
+          title: "Rinse the bottle"
           message: "It's been 1 h 15 min since Maya's last bottle."
 ```
 
@@ -162,7 +162,7 @@ entities:
   - sensor.maya_sleep_today
   - sensor.maya_calories_today
   - binary_sensor.maya_bath_time
-  - binary_sensor.maya_rinse_bottles
+  - binary_sensor.maya_rinse_bottle
 ```
 
 ## Calories
