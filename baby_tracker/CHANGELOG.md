@@ -1,3 +1,6 @@
+## 1.7.0
+- Bottle-rinse reminder: new `binary_sensor.<name>_rinse_bottles` turns on 1 h 15 min after the last bottle feed. A **Rinse the bottles** card appears on the Home screen at the same time; tap **Done** to turn the reminder off. Logging another bottle restarts the countdown. Change the delay on the Plan tab → Plan settings → Rinse bottles after.
+
 ## 1.6.0
 - Bottle and Solids are now separate buttons. The log buttons are four to a row.
 - Solids: type the food instead of choosing it from a list. Tick **Choose from recent foods** to pick from foods eaten in the last 30 days, most eaten this week first, with a count for each. Pick a rough portion (1 tsp up to ½ cup / 4 oz). Calories fill in from the last time the food was logged, or from the food list; if there are none you're asked for them, but they're optional. They count toward the day's calories.

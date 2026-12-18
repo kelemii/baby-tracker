@@ -21,6 +21,7 @@ except ImportError:  # pragma: no cover
 SUPERVISOR_URL = os.environ.get("SUPERVISOR_URL", "http://supervisor")
 TOKEN = os.environ.get("SUPERVISOR_TOKEN")
 INTERVAL = 60
+RINSE_AFTER_MIN = 75  # default minutes after a bottle before the rinse reminder
 # Talk to the Supervisor directly, never through an HTTP(S)_PROXY from the environment.
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 ML_PER_OZ = 29.5735
@@ -247,6 +248,21 @@ class Sensors:
                 base, friendly_name=f"{name} bath time", icon="mdi:bathtub",
                 bath_time=bath_hhmm, bathed_today=bool(bathed),
                 last_bath=iso(lb and lb["start"], self.tz)))
+            # bottle rinse: on from `rinse_after` minutes (default 75) after the last bottle
+            # until the bottles are marked rinsed in the app or another bottle is logged
+            rinse_after = int(settings.get("rinse_after") or RINSE_AFTER_MIN)
+            lbot = self.query("SELECT start FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL "
+                              "AND json_extract(data,'$.method')='bottle' ORDER BY start DESC LIMIT 1", (b["id"],))
+            bottle_at = lbot[0]["start"] if lbot else None
+            due_ms = bottle_at + rinse_after * 60000 if bottle_at is not None else None
+            rinsed_at = settings.get("rinsed_at")
+            rinsed = bool(bottle_at is not None and rinsed_at and rinsed_at >= bottle_at)
+            out[f"binary_sensor.{slug}_rinse_bottles"] = (
+                "on" if due_ms is not None and now_ms >= due_ms and not rinsed else "off", dict(
+                    base, friendly_name=f"{name} rinse bottles", icon="mdi:baby-bottle",
+                    due_at=iso(due_ms, self.tz), last_bottle=iso(bottle_at, self.tz),
+                    rinse_after_minutes=rinse_after, rinsed=rinsed,
+                    rinsed_at=iso(rinsed_at, self.tz) if rinsed_at else None))
             # next appointment (one that started within the last hour still counts)
             nxt = self.query("SELECT * FROM appointments WHERE baby_id=? AND start>=? ORDER BY start LIMIT 1",
                              (b["id"], now_ms - 3600000))
