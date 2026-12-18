@@ -3,3 +3,6 @@ __pycache__/
 data/
 *.db
 *.zip
+ios/build/
+ios/build.log
+xcuserdata/
