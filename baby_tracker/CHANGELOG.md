@@ -1,3 +1,6 @@
+## 1.7.2
+- Plan: logged feeds, solids, naps and baths now match the plan even when they happen well before or after the planned time. A logged item moves to the time it really happened, shows what was planned and what was logged, and a nap shows its real end (or "now" while asleep). Anything logged that doesn't fit a planned item shows as an extra row. The rest of the day's plan doesn't change.
+
 ## 1.7.1
 - The rinse reminder now says "bottle" instead of "bottles": the sensor is `binary_sensor.<name>_rinse_bottle` (was `_rinse_bottles`), and the Home card reads **Rinse the bottle**. Update any automation that uses the old name.
 

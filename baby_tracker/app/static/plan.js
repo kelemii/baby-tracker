@@ -145,20 +145,34 @@ function buildPlan(c, W, day) {
   return items.sort((a, b) => a.t - b.t);
 }
 
-function matchPlan(items, list) {
-  const used = new Set();
-  const is = {
-    feed: (e) => e.type === 'feed' && e.data.method === 'bottle',
-    solids: (e) => e.type === 'feed' && e.data.method === 'solids',
-    nap: (e) => e.type === 'sleep', bath: (e) => e.type === 'bath',
-  };
-  for (const it of items) {
-    if (!is[it.kind]) continue;
-    const win = (it.kind === 'bath' ? 90 : 45) * MIN;
-    const hit = list.filter((e) => is[it.kind](e) && !used.has(e.id) && Math.abs(e.start - it.t) <= win)
-      .sort((a, b) => Math.abs(a.start - it.t) - Math.abs(b.start - it.t))[0];
-    if (hit) { it.done = hit; used.add(hit.id); }
+// Link what was logged to the plan. Each logged entry goes to the nearest planned
+// item of its kind, if it's closer to that item than halfway to the next one of the
+// same kind (at least 45 min, at most 3 h either side). Logged entries that match
+// nothing come back as extra rows so the plan still shows them.
+const PLAN_KINDS = {
+  feed: { is: (e) => e.type === 'feed' && e.data.method === 'bottle', icon: '🍼', extra: 'Extra feed' },
+  solids: { is: (e) => e.type === 'feed' && e.data.method === 'solids', icon: '🥣', extra: 'Extra solids' },
+  nap: { is: (e) => e.type === 'sleep', icon: '😴', extra: 'Extra nap' },
+  bath: { is: (e) => e.type === 'bath', icon: '🛁', extra: 'Bath' },
+};
+function matchPlan(items, list, W) {
+  const extras = [];
+  for (const [kind, k] of Object.entries(PLAN_KINDS)) {
+    const plan = items.filter((it) => it.kind === kind).sort((a, b) => a.t - b.t);
+    const logs = list.filter((e) => k.is(e) && e.start >= W - 30 * MIN);
+    const win = plan.map((it, i) => {
+      const gaps = [plan[i + 1] && plan[i + 1].t - it.t, plan[i - 1] && it.t - plan[i - 1].t].filter((g) => g > 0);
+      const half = gaps.length ? Math.min(...gaps) / 2 : 90 * MIN;
+      return Math.min(3 * HOUR, Math.max(45 * MIN, half));
+    });
+    const pairs = [];
+    plan.forEach((it, i) => logs.forEach((e) => { const d = Math.abs(e.start - it.t); if (d <= win[i]) pairs.push([d, it, e]); }));
+    pairs.sort((a, b) => a[0] - b[0]);
+    const used = new Set();
+    for (const [, it, e] of pairs) if (!it.done && !used.has(e.id)) { it.done = e; used.add(e.id); }
+    for (const e of logs) if (!used.has(e.id)) extras.push({ t: e.start, kind, icon: k.icon, label: k.extra, done: e, extra: true });
   }
+  return extras;
 }
 
 const rel = (t) => { const d = t - Date.now(); return Math.abs(d) < MIN ? 'now' : d > 0 ? `in ${fmtDur(d)}` : `${fmtDur(-d)} ago`; };
@@ -201,10 +215,13 @@ function renderPlan() {
     $('#adjust').onclick = planSettingsSheet;
     return;
   }
-  const items = buildPlan(c, start.t, day);
-  matchPlan(items, list);
+  const planned = buildPlan(c, start.t, day);
+  const extras = matchPlan(planned, list, start.t);
   const now = Date.now();
-  const next = items.find((it) => !it.done && it.t >= now - 15 * MIN && it.kind !== 'wake');
+  const next = planned.find((it) => !it.done && it.t >= now - 15 * MIN && it.kind !== 'wake');
+  // logged items move to the time they actually happened
+  const at = (it) => (it.done ? it.done.start : it.t);
+  const items = [...planned, ...extras].sort((a, b) => at(a) - at(b));
   const add = { feed: 'feed', solids: 'solids', nap: 'sleep', bath: 'bath' };
   $('#view').innerHTML = `
     <div class="card daystart" style="margin-top:8px"><div><div class="muted">Day started</div><b>${fmtTime(start.t)}</b> <span class="muted">· ${start.how}</span></div>
@@ -213,11 +230,16 @@ function renderPlan() {
     <h2>Today's plan</h2>
     <div class="card plan">${items.map((it) => {
       const cls = it.done || it.kind === 'wake' ? 'done' : it === next ? 'next' : it.t < now ? 'past' : '';
-      const status = it.kind === 'wake' ? '' : it.done ? `✓ logged ${fmtTime(it.done.start)}` : it === next ? 'Next' : it.t < now ? 'not logged' : '';
+      const status = it.kind === 'wake' ? '' : it.done ? (it.done.end == null ? '● now' : '✓ logged') : it === next ? 'Next' : it.t < now ? 'not logged' : '';
       const act = it.appt ? `data-appt-open="${it.appt}"` : add[it.kind] && !it.done ? `data-add="${add[it.kind]}"` : it.done ? `data-edit="${it.done.id}"` : '';
+      const d = it.done;
+      // logged: show the real time (and real nap end), plus what was planned and what was logged
+      const t1 = d ? d.start : it.t;
+      const t2 = d ? (it.kind === 'nap' ? (d.end == null ? 'now' : fmtTime(d.end)) : null) : it.end && fmtTime(it.end);
+      const sub = d ? [!it.extra && Math.abs(d.start - it.t) >= MIN && `planned ${fmtTime(it.t)}`, esc(describe(d).det)].filter(Boolean).join(' · ') : it.sub;
       return `<button class="prow ${cls} ${it.kind === 'appt' ? 'appt' : ''}" ${act}>
-        <span class="pt">${fmtTime(it.t)}${it.end ? `<br><small>– ${fmtTime(it.end)}</small>` : ''}</span><span class="ic">${it.icon}</span>
-        <span class="main"><span class="ttl">${it.label}</span>${it.sub ? `<small>${it.sub}</small>` : ''}</span><span class="st">${status}</span></button>`;
+        <span class="pt">${fmtTime(t1)}${t2 ? `<br><small>– ${t2}</small>` : ''}</span><span class="ic">${it.icon}</span>
+        <span class="main"><span class="ttl">${it.label}</span>${sub ? `<small>${sub}</small>` : ''}</span><span class="st">${status}</span></button>`;
     }).join('')}</div>
     <p class="muted" style="margin:12px 4px">${basis}</p>
     <button class="btn block" id="adjust">Adjust plan settings</button>`;
