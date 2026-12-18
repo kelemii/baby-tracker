@@ -84,7 +84,7 @@ function weight(g) {
 // ---------------------------------------------------------------- state
 const S = {
   babies: [], babyId: +localStorage.getItem('babyId') || null, prefs: { volume: 'oz', weight: 'lb', length: 'in', temp: 'F' },
-  active: [], last: {}, user: '', today: [], foods: [],
+  active: [], last: {}, user: '', today: [], foods: [], appointments: [],
   tab: 'home', histDays: 7, histFilter: 'all', sumDay: startOfDay(Date.now()),
 };
 const baby = () => S.babies.find((b) => b.id === S.babyId);
@@ -135,7 +135,7 @@ function describe(e) {
 // ---------------------------------------------------------------- data loading
 async function loadState() {
   const st = await api('GET', `state${S.babyId ? `?baby_id=${S.babyId}` : ''}`);
-  Object.assign(S, { babies: st.babies, prefs: st.prefs, foods: st.foods, active: st.active, last: st.last, user: st.user });
+  Object.assign(S, { babies: st.babies, prefs: st.prefs, foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, user: st.user });
   if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
   if (S.babyId) S.today = await entries(startOfDay(Date.now()));
   renderHeader();
@@ -211,6 +211,7 @@ function renderHome() {
 
   $('#view').innerHTML = `
     ${S.active.length ? `<h2>In progress</h2><div class="stack">${S.active.map(timerCard).join('')}</div>` : ''}
+    ${nextApptCard()}
     <h2>Log</h2>
     <div class="actions">
       ${['feed', 'diaper', 'sleep', 'growth', 'medicine', 'more'].map((t) => `<button class="action" data-t="${t}" data-add="${t}">
@@ -552,7 +553,8 @@ function otherSheet(type, entry) {
 }
 
 function moreSheet() {
-  openSheet(`<h3>More</h3><div class="actions">${['tummy', 'temp', 'bath', 'note'].map((t) => `<button class="action" data-t="${t}" data-more="${t}"><span class="ic">${TYPES[t].icon}</span>${TYPES[t].label}</button>`).join('')}</div>
+  openSheet(`<h3>More</h3><div class="actions">${['tummy', 'temp', 'bath', 'note'].map((t) => `<button class="action" data-t="${t}" data-more="${t}"><span class="ic">${TYPES[t].icon}</span>${TYPES[t].label}</button>`).join('')}
+    <button class="action" data-appts><span class="ic">🩺</span>Appointments</button></div>
     <div class="sheet-foot"><button class="btn block" data-close>Close</button></div>`, (el) => {
     $$('[data-more]', el).forEach((b) => (b.onclick = () => openAdd(b.dataset.more)));
     $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));

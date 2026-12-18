@@ -247,6 +247,16 @@ class Sensors:
                 base, friendly_name=f"{name} bath time", icon="mdi:bathtub",
                 bath_time=bath_hhmm, bathed_today=bool(bathed),
                 last_bath=iso(lb and lb["start"], self.tz)))
+            # next appointment (one that started within the last hour still counts)
+            nxt = self.query("SELECT * FROM appointments WHERE baby_id=? AND start>=? ORDER BY start LIMIT 1",
+                             (b["id"], now_ms - 3600000))
+            na = dict(base, friendly_name=f"{name} next appointment", device_class="timestamp", icon="mdi:stethoscope")
+            if nxt:
+                n = nxt[0]
+                appt_day = datetime.fromtimestamp(n["start"] / 1000, self.tz).date()
+                na.update(title=n["title"], location=n["location"], notes=n["notes"],
+                          days_until=(appt_day - local_now.date()).days)
+            out[f"sensor.{slug}_next_appointment"] = (iso(nxt and nxt[0]["start"], self.tz), na)
             out[f"sensor.{slug}_last_bath"] = (iso(lb and lb["start"], self.tz), dict(
                 base, friendly_name=f"{name} last bath", device_class="timestamp", icon="mdi:bathtub-outline"))
         return out

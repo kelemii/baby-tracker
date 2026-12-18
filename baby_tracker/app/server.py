@@ -79,6 +79,18 @@ _db.executescript(
     );
     CREATE INDEX IF NOT EXISTS ix_entries_baby_start ON entries(baby_id, start);
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS appointments (
+        id INTEGER PRIMARY KEY,
+        baby_id INTEGER NOT NULL REFERENCES babies(id) ON DELETE CASCADE,
+        start INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        location TEXT,
+        notes TEXT,
+        created_by TEXT,
+        created_at INTEGER,
+        updated_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS ix_appt_baby_start ON appointments(baby_id, start);
     """
 )
 if "settings" not in [r[1] for r in _db.execute("PRAGMA table_info(babies)")]:
@@ -306,6 +318,10 @@ class Handler(BaseHTTPRequestHandler):
                 (baby_id,), one=True))
         self.send_json({
             "babies": babies, "baby_id": baby_id, "prefs": get_prefs(), "foods": get_foods(),
+            # upcoming appointments (one that started within the last hour still counts)
+            "appointments": [dict(r) for r in q(
+                "SELECT * FROM appointments WHERE baby_id=? AND start>=? ORDER BY start LIMIT 50",
+                (baby_id, now_ms() - 3600000))] if baby_id is not None else [],
             "active": active, "last": last, "user": self.user(), "now": now_ms(),
         })
 
@@ -418,6 +434,7 @@ class Handler(BaseHTTPRequestHandler):
     def api_delete_babies(self, p, baby_id):
         baby_id = as_int(baby_id, "id")
         x("DELETE FROM entries WHERE baby_id=?", (baby_id,))
+        x("DELETE FROM appointments WHERE baby_id=?", (baby_id,))
         x("DELETE FROM babies WHERE id=?", (baby_id,))
         self.send_json({"ok": True})
 
@@ -492,6 +509,47 @@ class Handler(BaseHTTPRequestHandler):
                 raise BadRequest(f"unknown setting {k}")
         x("UPDATE babies SET settings=? WHERE id=?", (json.dumps(cur), baby_id))
         self.send_json(cur)
+
+    # ---------- appointments ----------
+    def _appt_fields(self, b):
+        title = str(b.get("title") or "").strip()[:100]
+        if not title:
+            raise BadRequest("title is required")
+        out = {"title": title, "start": as_int(b.get("start"), "start")}
+        for k, n in (("location", 200), ("notes", 2000)):
+            v = str(b.get(k) or "").strip()[:n]
+            out[k] = v or None
+        return out
+
+    def api_get_appointments(self, p):
+        baby_id = as_int(p.get("baby_id"), "baby_id")
+        self.send_json([dict(r) for r in q(
+            "SELECT * FROM appointments WHERE baby_id=? ORDER BY start", (baby_id,))])
+
+    def api_post_appointments(self, p):
+        b = self.body()
+        baby_id = as_int(b.get("baby_id"), "baby_id")
+        if not q("SELECT id FROM babies WHERE id=?", (baby_id,), one=True):
+            raise BadRequest("unknown baby")
+        a = self._appt_fields(b)
+        t = now_ms()
+        new_id = x("INSERT INTO appointments (baby_id,start,title,location,notes,created_by,created_at,updated_at) "
+                   "VALUES (?,?,?,?,?,?,?,?)",
+                   (baby_id, a["start"], a["title"], a["location"], a["notes"], self.user(), t, t))
+        self.send_json(dict(q("SELECT * FROM appointments WHERE id=?", (new_id,), one=True)), 201)
+
+    def api_put_appointments(self, p, appt_id):
+        appt_id = as_int(appt_id, "id")
+        a = self._appt_fields(self.body())
+        if not q("SELECT id FROM appointments WHERE id=?", (appt_id,), one=True):
+            return self.send_json({"error": "not found"}, 404)
+        x("UPDATE appointments SET start=?, title=?, location=?, notes=?, updated_at=? WHERE id=?",
+          (a["start"], a["title"], a["location"], a["notes"], now_ms(), appt_id))
+        self.send_json(dict(q("SELECT * FROM appointments WHERE id=?", (appt_id,), one=True)))
+
+    def api_delete_appointments(self, p, appt_id):
+        x("DELETE FROM appointments WHERE id=?", (as_int(appt_id, "id"),))
+        self.send_json({"ok": True})
 
     def api_get_export_csv(self, p):
         baby_id = as_int(p.get("baby_id"), "baby_id")

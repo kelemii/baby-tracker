@@ -271,3 +271,17 @@ table.week th:first-child, table.week td:first-child { text-align: left; }
 .i-other { flex-wrap: wrap; }
 .i-other .i-name { flex: 1 1 100%; }
 .i-other .i-oamt, .i-other .unit { flex: 1 1 0; min-width: 0; }
+
+/* ---------- appointments ---------- */
+.appt-card { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 0; border-left: 5px solid var(--growth); }
+.appt-card.soon { border-left-color: var(--diaper); }
+.appt-card .ic { font-size: 26px; }
+.appt-card .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.appt-card .ttl { font-weight: 700; }
+.appt-card .det { font-size: 13px; color: var(--muted); }
+.appt-card .when { font-size: 13px; font-weight: 600; text-align: right; color: var(--growth); }
+.appt-card.soon .when { color: var(--diaper); }
+.list-card { padding: 2px 14px; }
+.list-card .row:last-child { border-bottom: 0; }
+.past-list { opacity: .65; }
+.prow.appt .ttl { font-weight: 700; }

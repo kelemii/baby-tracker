@@ -197,6 +197,9 @@ function buildPlan(c, W, day) {
   for (const i of pick) if (mealTimes[i] > W && mealTimes[i] < B - 60 * MIN) items.push({ t: mealTimes[i], kind: 'solids', icon: '🥣', label: mealNames[i] });
   const bath = atTime(day, c.bath);
   if (bath > W && bath < B) items.push({ t: bath, kind: 'bath', icon: '🛁', label: 'Bath' });
+  for (const a of S.appointments || []) {
+    if (a.start >= day && a.start < day + DAY) items.push({ t: a.start, kind: 'appt', icon: '🩺', label: esc(a.title), sub: esc(a.location || ''), appt: a.id });
+  }
   items.push({ t: B, kind: 'bed', icon: '🌙', label: 'Bedtime' });
   return items.sort((a, b) => a.t - b.t);
 }
@@ -270,7 +273,8 @@ function renderPlan() {
     <div class="card plan">${items.map((it) => {
       const cls = it.done || it.kind === 'wake' ? 'done' : it === next ? 'next' : it.t < now ? 'past' : '';
       const status = it.kind === 'wake' ? '' : it.done ? `✓ logged ${fmtTime(it.done.start)}` : it === next ? 'Next' : it.t < now ? 'not logged' : '';
-      return `<button class="prow ${cls}" ${add[it.kind] && !it.done ? `data-add="${add[it.kind]}"` : it.done ? `data-edit="${it.done.id}"` : ''}>
+      const act = it.appt ? `data-appt-open="${it.appt}"` : add[it.kind] && !it.done ? `data-add="${add[it.kind]}"` : it.done ? `data-edit="${it.done.id}"` : '';
+      return `<button class="prow ${cls} ${it.kind === 'appt' ? 'appt' : ''}" ${act}>
         <span class="pt">${fmtTime(it.t)}${it.end ? `<br><small>– ${fmtTime(it.end)}</small>` : ''}</span><span class="ic">${it.icon}</span>
         <span class="main"><span class="ttl">${it.label}</span>${it.sub ? `<small>${it.sub}</small>` : ''}</span><span class="st">${status}</span></button>`;
     }).join('')}</div>

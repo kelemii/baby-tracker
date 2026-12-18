@@ -1,3 +1,6 @@
+## 1.4.0
+- Appointments: add, edit and delete future appointments (More → Appointments). The Home screen shows the next one, today's appear in the day plan, and `sensor.<name>_next_appointment` reports it to Home Assistant.
+
 ## 1.3.0
 - Solids: log one or more foods from an editable food list, with calories.
 - Calories: estimated for every bottle and solids entry, with today's total compared to an age- and weight-based target on the Home screen, in the Summary and as `sensor.<name>_calories_today`.

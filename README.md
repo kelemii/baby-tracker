@@ -7,10 +7,10 @@ sensors to Home Assistant for dashboards and automations.
 
 **What you can log:** bottle feeds (amount and formula, breast milk or mixed), solids
 (one or more foods from your own food list, with calories), diapers (wet/dirty/both/dry plus colour), sleep and tummy time (live timers or past entries),
-growth (weight/length/head), medicine, temperature, baths and notes.
+growth (weight/length/head), medicine, temperature, baths and notes, plus upcoming appointments.
 
 **What you can see:** how long since the last feed, diaper and sleep; today's totals and
-calories against an age-based target; a day plan with naps, feeds, meals, bath and bedtime; history
+calories against an age-based target; the next appointment; a day plan with naps, feeds, meals, bath and bedtime; history
 grouped by day; a daily summary with a 7-day table; and a CSV export. Units can be oz or ml,
 lb or kg, in or cm, and °F or °C. You can track more than one baby, and each entry shows
 which Home Assistant user logged it.
@@ -68,6 +68,7 @@ for "Maya" they are:
 | `sensor.maya_calories_today` | Estimated calories since midnight. Attributes: `target`, `percent_of_target`, `bottle`, `solids` |
 | `binary_sensor.maya_bath_time` | Turns `on` at bath time each day (18:30 unless you change it on the Plan tab) and back `off` once a bath is logged that day. If a bath is already logged earlier that day, it stays `off`. Attributes: `bath_time`, `bathed_today`, `last_bath` |
 | `sensor.maya_last_bath` | Time of the last bath |
+| `sensor.maya_next_appointment` | Time of the next appointment. Attributes: `title`, `location`, `notes`, `days_until` |
 
 They update straight after every change and at the start of every minute. "Today" uses your Home
 Assistant time zone.
@@ -165,6 +166,15 @@ bedtime.
   age default.
 - Entries you log are matched to the plan and ticked off. **Up next** shows when the next
   feed and nap are due, counted from what actually happened. Tap a plan item to log it.
+
+## Appointments
+
+Add appointments from **More → Appointments**, or by tapping the **Next appointment** card on
+the Home screen. Each has a title (quick picks such as Checkup and Vaccines), a date and time,
+where or with whom, and notes. The Home screen shows the next upcoming one; the card turns
+amber when it's less than 2 days away. An appointment still counts as "next" until an hour
+after its start time. Appointments on today's date also appear in the day plan. The list keeps
+past appointments too.
 
 ## Importing data
 
