@@ -1,0 +1,236 @@
+'use strict';
+/* Solids: type each food, pick a rough portion, and the calories fill in from
+   the last time it was eaten (or the food calorie list). "Choose from recent
+   foods" lists what was eaten in the last 30 days, most eaten this week first.
+   Uses helpers from app.js and plan.js. */
+
+// Typical portions (estimates). tsp = size in teaspoons, used to scale calories.
+const PORTIONS = [
+  { amount: '1', unit: 'tsp', tsp: 1, label: '1 tsp' },
+  { amount: '2', unit: 'tsp', tsp: 2, label: '2 tsp' },
+  { amount: '1', unit: 'tbsp', tsp: 3, label: '1 tbsp', oz: '½ oz' },
+  { amount: '2', unit: 'tbsp', tsp: 6, label: '2 tbsp', oz: '1 oz' },
+  { amount: '3', unit: 'tbsp', tsp: 9, label: '3 tbsp', oz: '1½ oz' },
+  { amount: '1/4', unit: 'cup', tsp: 12, label: '¼ cup', oz: '2 oz' },
+  { amount: '1/3', unit: 'cup', tsp: 16, label: '⅓ cup', oz: '2⅔ oz' },
+  { amount: '1/2', unit: 'cup', tsp: 24, label: '½ cup', oz: '4 oz' },
+];
+const UNIT_TSP = { tsp: 1, tbsp: 3, oz: 6, cup: 48 };
+const portionKey = (amount, unit) => `${amount ?? ''} ${unit ?? ''}`.trim();
+
+function parseAmount(a) {
+  if (a == null || a === '') return null;
+  if (typeof a === 'number') return a;
+  const m = String(a).trim().match(/^(\d+)\s*\/\s*(\d+)$/);
+  if (m) return +m[1] / +m[2];
+  const n = parseFloat(a);
+  return Number.isFinite(n) ? n : null;
+}
+// size of a logged item in teaspoons, if its unit converts
+function itemTsp(it) {
+  if (it.tsp) return +it.tsp;
+  const n = parseAmount(it.amount), per = UNIT_TSP[String(it.unit || '').toLowerCase()];
+  return n && per ? n * per : null;
+}
+const foodKey = (name) => String(name || '').trim().toLowerCase();
+
+// ---------------------------------------------------------------- history
+let recentFoods = null; // { key: { name, week, last, item, perTsp, kcal } }, newest data first
+
+async function loadRecentFoods() {
+  const now = Date.now(), weekAgo = now - 7 * DAY;
+  const list = await entries(now - 30 * DAY);
+  const out = {};
+  // newest first, so the first time we see a food is the latest
+  for (const e of [...list].sort((a, b) => b.start - a.start)) {
+    if (e.type !== 'feed' || e.data.method !== 'solids') continue;
+    const items = e.data.items?.length ? e.data.items : e.data.food ? [{ name: e.data.food, amount: e.data.amount, kcal: e.data.kcal }] : [];
+    for (const it of items) {
+      const k = foodKey(it.name);
+      if (!k) continue;
+      const f = out[k] ||= { name: String(it.name).trim(), week: 0, last: e.start, item: it, perTsp: null, kcal: null };
+      if (e.start >= weekAgo) f.week++;
+      // the latest calories we know for it
+      if (f.kcal == null && +it.kcal > 0) {
+        f.kcal = +it.kcal; f.kcalItem = it;
+        const t = itemTsp(it);
+        if (t) f.perTsp = +it.kcal / t;
+      }
+    }
+  }
+  recentFoods = out;
+  return out;
+}
+
+// calories for a food at a portion: from history, else from the food calorie list
+function kcalFor(name, portion) {
+  const k = foodKey(name);
+  if (!k) return null;
+  const h = recentFoods?.[k];
+  const t = portion ? itemTsp(portion) : null;
+  if (h?.perTsp && t) return { kcal: Math.round(h.perTsp * t), from: 'last time' };
+  if (h?.kcal != null && portionKey(h.kcalItem.amount, h.kcalItem.unit) === portionKey(portion?.amount, portion?.unit))
+    return { kcal: Math.round(h.kcal), from: 'last time' };
+  const f = (S.foods || []).find((x) => foodKey(x.name) === k);
+  if (f && UNIT_TSP[f.unit] && t) return { kcal: Math.round((f.kcal / UNIT_TSP[f.unit]) * t), from: 'food list' };
+  if (f && f.unit === portion?.unit && parseAmount(portion?.amount)) return { kcal: Math.round(f.kcal * parseAmount(portion.amount)), from: 'food list' };
+  return null;
+}
+
+// ---------------------------------------------------------------- form
+function portionChips(it) {
+  const key = portionKey(it.amount, it.unit);
+  const known = PORTIONS.some((p) => portionKey(p.amount, p.unit) === key);
+  const chips = PORTIONS.map((p) => `<button type="button" class="chip ${portionKey(p.amount, p.unit) === key ? 'sel' : ''}"
+      data-portion="${esc(portionKey(p.amount, p.unit))}">${p.label}${p.oz ? `<small> · ${p.oz}</small>` : ''}</button>`);
+  // an older entry with some other amount keeps it as a chip of its own
+  if (key && !known) chips.unshift(`<button type="button" class="chip sel" data-portion="${esc(key)}">${esc(key)}</button>`);
+  return chips.join('');
+}
+
+function solidRow(it = {}) {
+  const hasKcal = it.kcal != null && it.kcal !== '' && +it.kcal > 0;
+  return `<div class="item-row card" data-auto="${hasKcal ? 0 : 1}">
+    <div class="ir1"><input type="text" class="i-name" list="foodNames" placeholder="Food, e.g. banana" value="${esc(it.name || '')}" autocomplete="off">
+      <button type="button" class="x" aria-label="Remove">×</button></div>
+    <div class="chips i-portions">${portionChips(it)}</div>
+    <div class="ir2"><div class="unit i-kcalbox"><input type="number" class="i-kcal" inputmode="decimal" step="any" min="0" placeholder="Calories" value="${hasKcal ? esc(Math.round(it.kcal)) : ''}"><em>kcal</em></div></div>
+    <div class="i-hint"></div>
+  </div>`;
+}
+
+function solidsBody(entry) {
+  const d = entry?.data || {};
+  const items = d.items?.length ? d.items : d.food ? [{ name: d.food, amount: d.amount, kcal: d.kcal }] : [{}];
+  const showRecent = localStorage.getItem('showRecentFoods') === '1';
+  return `<label class="check"><input type="checkbox" id="recentToggle" ${showRecent ? 'checked' : ''}><span>Choose from recent foods</span></label>
+    <div id="recentList" class="card list-card recent-list" ${showRecent ? '' : 'hidden'}><div class="empty">Loading…</div></div>
+    <div class="field"><span>Foods</span><div id="items">${items.map(solidRow).join('')}</div>
+      <div class="items-foot"><button type="button" class="link" id="addItem">+ Add another food</button><b id="itemsTotal"></b></div>
+      <p class="muted">Amounts and calories are estimates; pick the closest portion.</p></div>
+    <datalist id="foodNames"></datalist>`;
+}
+
+function selectedPortion(row) {
+  const sel = $('.i-portions .chip.sel', row);
+  if (!sel) return null;
+  const key = sel.dataset.portion;
+  const p = PORTIONS.find((x) => portionKey(x.amount, x.unit) === key);
+  if (p) return { amount: p.amount, unit: p.unit, tsp: p.tsp };
+  const [amount, ...rest] = key.split(' ');
+  return { amount, unit: rest.join(' ') || null };
+}
+
+function readSolidItems(el) {
+  return $$('.item-row', el).map((r) => {
+    const name = $('.i-name', r).value.trim();
+    if (!name) return null;
+    const p = selectedPortion(r) || {};
+    const k = $('.i-kcal', r).value;
+    return { name, amount: p.amount ?? null, unit: p.unit ?? null, ...(p.tsp ? { tsp: p.tsp } : {}), kcal: k === '' ? null : Math.max(0, +k) };
+  }).filter(Boolean);
+}
+
+function wireSolids(el) {
+  const items = $('#items', el), recent = $('#recentList', el);
+
+  // fill in (or suggest) calories for one row
+  const fill = (row) => {
+    const name = $('.i-name', row).value.trim(), kcalIn = $('.i-kcal', row), hint = $('.i-hint', row);
+    hint.className = 'i-hint'; hint.textContent = '';
+    if (!name) { if (row.dataset.auto === '1') kcalIn.value = ''; return; }
+    const guess = kcalFor(name, selectedPortion(row));
+    if (row.dataset.auto === '1') {
+      kcalIn.value = guess ? guess.kcal : '';
+      if (guess) hint.textContent = `Calories from ${guess.from}${selectedPortion(row) ? '' : '; pick a portion to scale them'}.`;
+    }
+    if (kcalIn.value === '' && !selectedPortion(row) && (recentFoods?.[foodKey(name)]?.kcal != null || (S.foods || []).some((f) => foodKey(f.name) === foodKey(name)))) {
+      hint.textContent = 'Pick a portion to fill in the calories.';
+    } else if (kcalIn.value === '') {
+      const seen = recentFoods?.[foodKey(name)];
+      hint.classList.add('nudge');
+      hint.textContent = seen ? `No calories saved for ${seen.name} yet. Add them if you know (optional).` : 'Add calories if you know them (optional).';
+    }
+  };
+  const update = () => {
+    const total = readSolidItems(el).reduce((a, i) => a + (i.kcal || 0), 0);
+    $('#itemsTotal', el).textContent = `≈ ${kcalFmt(total)}`;
+    // outline the recent foods already in the list
+    const names = new Set(readSolidItems(el).map((i) => foodKey(i.name)));
+    $$('[data-recent]', recent).forEach((b) => b.classList.toggle('sel', names.has(b.dataset.recent)));
+  };
+  const renderRecent = () => {
+    const foods = Object.entries(recentFoods || {}).sort(([, a], [, b]) => b.week - a.week || b.last - a.last);
+    recent.innerHTML = foods.length ? foods.map(([k, f]) => `<button type="button" class="row recent" data-recent="${esc(k)}">
+        <span class="main"><span class="ttl">${esc(f.name)}</span>
+          <span class="det">${f.kcal != null ? `${esc(portionKey(f.kcalItem.amount, f.kcalItem.unit) || 'last time')} · ${Math.round(f.kcal)} kcal` : 'no calories saved'}</span></span>
+        <span class="when"><b>${f.week}×</b> this week</span></button>`).join('')
+      : '<div class="empty">No solids logged in the last 30 days yet. Type a food below.</div>';
+    $('#foodNames', el).innerHTML = [...new Set([...foods.map(([, f]) => f.name), ...(S.foods || []).map((f) => f.name)])]
+      .map((n) => `<option value="${esc(n)}"></option>`).join('');
+    update();
+  };
+
+  items.addEventListener('click', (ev) => {
+    const chip = ev.target.closest('[data-portion]');
+    if (chip) {
+      const row = chip.closest('.item-row'), was = chip.classList.contains('sel');
+      $$('.chip', chip.parentElement).forEach((c) => c.classList.remove('sel'));
+      if (!was) chip.classList.add('sel'); // tap again to clear
+      fill(row); update();
+      return;
+    }
+    if (ev.target.classList.contains('x')) {
+      ev.target.closest('.item-row').remove();
+      if (!$('.item-row', items)) items.insertAdjacentHTML('beforeend', solidRow());
+      update();
+    }
+  });
+  items.addEventListener('input', (ev) => {
+    const row = ev.target.closest('.item-row');
+    if (!row) return;
+    if (ev.target.classList.contains('i-kcal')) {
+      row.dataset.auto = ev.target.value === '' ? '1' : '0'; // typed calories stay put
+      if (ev.target.value === '') fill(row); else { const h = $('.i-hint', row); h.className = 'i-hint'; h.textContent = ''; }
+    } else if (ev.target.classList.contains('i-name')) {
+      fill(row);
+    }
+    update();
+  });
+  $('#addItem', el).onclick = () => { items.insertAdjacentHTML('beforeend', solidRow()); update(); $$('.i-name', items).pop().focus(); };
+
+  $('#recentToggle', el).onchange = (ev) => {
+    recent.hidden = !ev.target.checked;
+    localStorage.setItem('showRecentFoods', ev.target.checked ? '1' : '0');
+  };
+  recent.addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-recent]');
+    if (!b) return;
+    const f = recentFoods[b.dataset.recent];
+    const rows = $$('.item-row', items);
+    const existing = rows.find((r) => foodKey($('.i-name', r).value) === b.dataset.recent);
+    if (existing) { // tapping a picked food again takes it back out
+      existing.remove();
+      if (!$('.item-row', items)) items.insertAdjacentHTML('beforeend', solidRow());
+      update();
+      return;
+    }
+    // fill the first empty row, or add one; start from the portion used last time
+    let row = rows.find((r) => !$('.i-name', r).value.trim());
+    if (!row) { items.insertAdjacentHTML('beforeend', solidRow()); row = $$('.item-row', items).pop(); }
+    const last = f.item;
+    row.outerHTML = solidRow({ name: f.name, amount: last.amount, unit: last.unit });
+    row = $$('.item-row', items).find((r) => foodKey($('.i-name', r).value) === b.dataset.recent);
+    fill(row); update();
+  });
+
+  // fill the hints for rows already there (editing), then load the history
+  $$('.item-row', items).forEach((r) => { if ($('.i-name', r).value.trim()) fill(r); });
+  update();
+  loadRecentFoods().then(() => {
+    if (!el.contains(items)) return; // sheet closed meanwhile
+    renderRecent();
+    $$('.item-row', items).forEach((r) => { if ($('.i-name', r).value.trim()) fill(r); });
+    update();
+  }).catch(() => { recent.innerHTML = '<div class="empty">Couldn\'t load recent foods.</div>'; });
+}

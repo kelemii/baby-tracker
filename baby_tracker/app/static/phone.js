@@ -45,7 +45,7 @@ async function phoneSheet() {
     $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
     $$('[data-revoke]', el).forEach((b) => (b.onclick = async () => {
       const v = data.devices.find((x) => x.id === +b.dataset.revoke);
-      if (!confirm(`Remove ${v.name}? It will be signed out straight away.`)) return;
+      if (!(await confirmSheet(`Remove ${v.name}? It will be signed out straight away.`, { ok: 'Remove', danger: true }))) return;
       try { await api('DELETE', `devices/${v.id}`); toast('Removed'); phoneSheet(); } catch (err) { toast(err.message); }
     }));
     $('#pairForm', el).onsubmit = async (ev) => {

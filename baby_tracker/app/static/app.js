@@ -85,7 +85,7 @@ function weight(g) {
 const S = {
   babies: [], babyId: +localStorage.getItem('babyId') || null, prefs: { volume: 'oz', weight: 'lb', length: 'in', temp: 'F' },
   active: [], last: {}, user: '', today: [], foods: [], appointments: [],
-  tab: 'home', histDays: 7, histFilter: 'all', sumDay: startOfDay(Date.now()),
+  tab: 'home', histDays: 7, histFilter: 'all', sumDay: startOfDay(Date.now()), trendRange: +localStorage.getItem('trendRange') === 30 ? 30 : 7,
 };
 const baby = () => S.babies.find((b) => b.id === S.babyId);
 
@@ -196,6 +196,12 @@ function timerCard(e) {
     <button class="btn primary" data-stop="${e.id}">Stop</button></div>`;
 }
 
+// [what it opens, colour, icon, label]
+const LOG_ACTIONS = [
+  ['bottle', 'feed', '🍼', 'Bottle'], ['solids', 'solids', '🥣', 'Solids'], ['diaper', 'diaper', '🧷', 'Diaper'],
+  ['sleep', 'sleep', '😴', 'Sleep'], ['growth', 'growth', '📏', 'Growth'], ['medicine', 'medicine', '💊', 'Medicine'],
+  ['more', 'more', '➕', 'More'],
+];
 function renderHome() {
   const L = S.last, T = S.today;
   const feedLast = L.feed, diaperLast = L.diaper, sleepLast = L.sleep;
@@ -214,8 +220,8 @@ function renderHome() {
     ${nextApptCard()}
     <h2>Log</h2>
     <div class="actions">
-      ${['feed', 'diaper', 'sleep', 'growth', 'medicine', 'more'].map((t) => `<button class="action" data-t="${t}" data-add="${t}">
-        <span class="ic">${t === 'more' ? '➕' : TYPES[t].icon}</span>${t === 'more' ? 'More' : TYPES[t].label}</button>`).join('')}
+      ${LOG_ACTIONS.map(([key, t, icon, label]) => `<button class="action" data-t="${t}" data-add="${key}">
+        <span class="ic">${icon}</span>${label}</button>`).join('')}
     </div>
     <h2>Since last</h2>
     <div class="since-grid">
@@ -301,12 +307,11 @@ function daySummary(list, from, to) {
 async function renderSummary() {
   const day = S.sumDay, today = startOfDay(Date.now());
   $('#view').innerHTML = `<div class="empty">Loading…</div>`;
-  const list = await entries(addDays(today, -8));
-  const dayList = day < addDays(today, -6) ? await entries(addDays(day, -1), addDays(day, 1)) : list;
+  const list = await entries(addDays(today, -31));
+  const dayList = day < addDays(today, -29) ? await entries(addDays(day, -1), addDays(day, 1)) : list;
   const s = daySummary(dayList, day, addDays(day, 1));
   const stat = (t, k, v, sub) => `<div class="card stat" data-t="${t}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
-  const week = [];
-  for (let i = 0; i < 7; i++) { const d = addDays(today, -i); week.push([d, daySummary(list, d, addDays(d, 1))]); }
+  S.avg7 = averages(list, today, 7); S.avg30 = averages(list, today, 30);
   $('#view').innerHTML = `
     <div class="card daynav" style="margin-top:8px">
       <button class="btn small" id="prevDay">‹</button><b>${dayLabel(day)}</b>
@@ -319,12 +324,13 @@ async function renderSummary() {
       ${stat('sleep', 'Sleep', fmtDur(s.sleepMs), `${s.sleepN} sleep${s.sleepN === 1 ? '' : 's'} · longest ${fmtDur(s.longest)}`)}
       ${stat('tummy', 'Tummy time', fmtDur(s.tummyMs), 'today')}
     </div>
-    <h2>Last 7 days</h2>
-    <div class="card"><table class="week">
-      <tr><th>Day</th><th>Feeds</th><th>kcal</th><th>W/D</th><th>Sleep</th></tr>
-      ${week.map(([d, w]) => `<tr><td>${d === today ? 'Today' : new Date(d).toLocaleDateString([], { weekday: 'short', day: 'numeric' })}</td>
-        <td>${w.feeds}</td><td>${w.kcal ? Math.round(w.kcal) : '–'}</td><td>${w.wet}/${w.dirty}</td><td>${fmtDur(w.sleepMs)}</td></tr>`).join('')}
-    </table></div>`;
+    <h2>Averages</h2>
+    ${averagesCard(S.avg7, S.avg30)}
+    <h2>Trends</h2>
+    <div class="seg" id="trendRange">${[[7, 'Last 7 days'], [30, 'Last 30 days']].map(([v, l]) => `<label><input type="radio" name="trendRange" value="${v}" ${S.trendRange === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+    <div id="trends"></div>`;
+  renderTrends(list, today);
+  $$('#trendRange input').forEach((r) => (r.onchange = () => { S.trendRange = +r.value; localStorage.setItem('trendRange', r.value); renderTrends(list, today); }));
   $('#prevDay').onclick = () => { S.sumDay = addDays(day, -1); renderSummary(); };
   $('#nextDay').onclick = () => { S.sumDay = addDays(day, 1); renderSummary(); };
 }
@@ -389,8 +395,8 @@ $('#sheetWrap').addEventListener('click', (e) => { if (e.target.dataset.close !=
 // Swipe down to close: drag the sheet by its top, or from anywhere while its
 // content is scrolled to the top. A long or quick drag closes it; a short one
 // springs back.
-(() => {
-  const sheet = $('#sheet'), backdrop = $('.sheet-backdrop');
+function swipeToClose(sheet, close) {
+  const backdrop = sheet.parentElement.querySelector('.sheet-backdrop');
   let y0 = null, dy = 0, dragging = false, samples = [];
   const reset = () => { sheet.style.transform = ''; sheet.style.transition = ''; backdrop.style.opacity = ''; };
   sheet.addEventListener('touchstart', (e) => {
@@ -430,7 +436,7 @@ $('#sheetWrap').addEventListener('click', (e) => { if (e.target.dataset.close !=
     if (dy > 120 || quick) {
       sheet.style.transform = 'translateY(100%)';
       backdrop.style.transition = 'opacity .2s'; backdrop.style.opacity = '0';
-      setTimeout(() => { closeSheet(); reset(); backdrop.style.transition = ''; }, 200);
+      setTimeout(() => { close(); reset(); backdrop.style.transition = ''; }, 200);
     } else {
       sheet.style.transform = '';
       backdrop.style.opacity = '';
@@ -439,7 +445,28 @@ $('#sheetWrap').addEventListener('click', (e) => { if (e.target.dataset.close !=
   };
   sheet.addEventListener('touchend', end);
   sheet.addEventListener('touchcancel', end);
-})();
+}
+swipeToClose($('#sheet'), closeSheet);
+
+// A small confirmation sheet (in place of the browser's confirm(), which can't
+// be swiped away). Opens on top of whatever sheet is open; resolves true/false.
+let dialogDone = null;
+function confirmSheet(message, { ok = 'OK', danger = false } = {}) {
+  dialogDone?.(false);
+  return new Promise((resolve) => {
+    const wrap = $('#dialogWrap'), box = $('#dialog');
+    box.innerHTML = `<p class="dialog-msg"></p>
+      <div class="sheet-foot"><button type="button" class="btn" data-no>Cancel</button><button type="button" class="btn ${danger ? 'danger-fill' : 'primary'}" data-yes></button></div>`;
+    $('.dialog-msg', box).textContent = message;
+    $('[data-yes]', box).textContent = ok;
+    wrap.hidden = false;
+    dialogDone = (v) => { wrap.hidden = true; dialogDone = null; resolve(v); };
+    $('[data-no]', box).onclick = () => dialogDone(false);
+    $('[data-yes]', box).onclick = () => dialogDone(true);
+    $('.sheet-backdrop', wrap).onclick = () => dialogDone(false);
+  });
+}
+swipeToClose($('#dialog'), () => dialogDone?.(false));
 
 const F = {
   time: (name, label, ms) => `<label class="field"><span>${label}</span><input type="datetime-local" name="${name}" value="${ms ? toInput(ms) : ''}" required></label>`,
@@ -476,52 +503,43 @@ function needTime(v, label = 'time') { const t = fromInput(v); if (!t) throw new
 
 // ----- feed
 function feedSheet(entry, method) {
-  method = method || entry?.data.method || localStorage.getItem('lastFeedMethod') || 'bottle';
+  method = method || entry?.data.method || 'bottle';
   if (!['bottle', 'solids'].includes(method)) method = 'bottle';
-  localStorage.setItem('lastFeedMethod', method);
   const d = entry?.data || {};
-  const tabs = entry ? '' : F.seg('method', { bottle: 'Bottle', solids: 'Solids' }, method);
-  let body = '';
-  if (method === 'bottle') {
-    const presets = P().volume === 'oz' ? [2, 3, 4, 5, 6, 8] : [60, 90, 120, 150, 180, 240];
-    body = F.time('start', 'Time', entry?.start ?? Date.now()) +
-      F.seg('contents', CONTENTS, d.contents || localStorage.getItem('lastContents') || 'formula') +
-      F.num('amount', 'Amount', volOut(d.amount), P().volume) +
-      `<div class="quick">${presets.map((p) => `<button type="button" class="chip" data-amt="${p}">${p} ${P().volume}</button>`).join('')}</div>` +
-      `<div class="hint" id="bKcal" style="text-align:left;margin:-4px 2px 12px"></div>`;
-  } else {
-    body = F.time('start', 'Time', entry?.start ?? Date.now()) + solidsBody(entry);
-  }
-  formSheet(title('feed', entry ? 'Edit feed' : 'Feed') + tabs + body + F.note(entry?.note) + F.foot(entry), entry, (fd) => {
-    const start = needTime(fd.start);
-    if (method === 'bottle') {
-      if (!fd.amount) throw new Error('Enter an amount');
-      localStorage.setItem('lastContents', fd.contents);
-      return { type: 'feed', start, end: start, data: { method, contents: fd.contents, amount: volIn(fd.amount) }, note: fd.note };
-    }
-    const items = readItems($('#sheet'));
-    if (!items.length) throw new Error('Choose at least one food');
-    const kcal = Math.round(items.reduce((a, i) => a + i.kcal, 0) * 10) / 10;
-    return { type: 'feed', start, end: start, data: { method, items, kcal, food: items.map((i) => i.name).join(', ') }, note: fd.note };
-  });
-  const el = $('#sheet');
   if (method === 'solids') {
-    wireItems(el);
-    $('#editFoods', el).onclick = () => foodsSheet(() => feedSheet(entry, 'solids'));
-  } else {
-    const form = $('form', el);
-    const upd = () => {
-      const input = $('input[name="amount"]', form);
-      if (!input || !form.isConnected) return; // the sheet has moved on
-      const amt = volIn(input.value), contents = $('input[name="contents"]:checked', form)?.value;
-      $('#bKcal', form).textContent = amt ? `≈ ${kcalFmt(bottleKcal({ method: 'bottle', amount: amt, contents }))}` : '';
-      // outline the amount shortcut that matches what's entered
-      $$('[data-amt]', form).forEach((b) => b.classList.toggle('sel', input.value !== '' && +b.dataset.amt === +input.value));
-    };
-    form.addEventListener('input', upd); form.addEventListener('change', upd); form.addEventListener('click', () => setTimeout(upd));
-    upd();
+    formSheet(`<h3><span>🥣</span>${entry ? 'Edit solids' : 'Solids'}</h3>` + F.time('start', 'Time', entry?.start ?? Date.now()) +
+      solidsBody(entry) + F.note(entry?.note) + F.foot(entry), entry, (fd) => {
+      const start = needTime(fd.start);
+      const items = readSolidItems($('#sheet'));
+      if (!items.length) throw new Error('Enter at least one food');
+      const kcal = Math.round(items.reduce((a, i) => a + (i.kcal || 0), 0) * 10) / 10;
+      return { type: 'feed', start, end: start, data: { method, items, kcal, food: items.map((i) => i.name).join(', ') }, note: fd.note };
+    });
+    wireSolids($('#sheet'));
+    return;
   }
-  $$('input[name="method"]', el).forEach((r) => (r.onchange = () => feedSheet(null, r.value)));
+  const presets = P().volume === 'oz' ? [2, 3, 4, 5, 6, 8] : [60, 90, 120, 150, 180, 240];
+  formSheet(title('feed', entry ? 'Edit bottle' : 'Bottle') + F.time('start', 'Time', entry?.start ?? Date.now()) +
+    F.seg('contents', CONTENTS, d.contents || localStorage.getItem('lastContents') || 'formula') +
+    F.num('amount', 'Amount', volOut(d.amount), P().volume) +
+    `<div class="quick">${presets.map((p) => `<button type="button" class="chip" data-amt="${p}">${p} ${P().volume}</button>`).join('')}</div>` +
+    `<div class="hint" id="bKcal" style="text-align:left;margin:-4px 2px 12px"></div>` + F.note(entry?.note) + F.foot(entry), entry, (fd) => {
+    const start = needTime(fd.start);
+    if (!fd.amount) throw new Error('Enter an amount');
+    localStorage.setItem('lastContents', fd.contents);
+    return { type: 'feed', start, end: start, data: { method, contents: fd.contents, amount: volIn(fd.amount) }, note: fd.note };
+  });
+  const el = $('#sheet'), form = $('form', el);
+  const upd = () => {
+    const input = $('input[name="amount"]', form);
+    if (!input || !form.isConnected) return; // the sheet has moved on
+    const amt = volIn(input.value), contents = $('input[name="contents"]:checked', form)?.value;
+    $('#bKcal', form).textContent = amt ? `≈ ${kcalFmt(bottleKcal({ method: 'bottle', amount: amt, contents }))}` : '';
+    // outline the amount shortcut that matches what's entered
+    $$('[data-amt]', form).forEach((b) => b.classList.toggle('sel', input.value !== '' && +b.dataset.amt === +input.value));
+  };
+  form.addEventListener('input', upd); form.addEventListener('change', upd); form.addEventListener('click', () => setTimeout(upd));
+  upd();
   $$('[data-amt]', el).forEach((b) => (b.onclick = () => { $('input[name="amount"]', el).value = b.dataset.amt; }));
 }
 
@@ -636,7 +654,7 @@ function babySheet(b) {
     };
     const del = $('#delBaby', el);
     if (del) del.onclick = async () => {
-      if (!confirm(`Delete ${b.name} and ALL of their entries? This cannot be undone.`)) return;
+      if (!(await confirmSheet(`Delete ${b.name} and ALL of their entries? This cannot be undone.`, { ok: 'Delete', danger: true }))) return;
       await api('DELETE', `babies/${b.id}`);
       if (S.babyId === b.id) { S.babyId = null; localStorage.removeItem('babyId'); }
       closeSheet(); await refresh();
@@ -652,7 +670,8 @@ function babyPicker() {
 }
 
 function openAdd(type) {
-  if (type === 'feed') return feedSheet(null, 'bottle');
+  if (type === 'feed') return feedSheet(null, S.last?.feed?.data?.method);
+  if (type === 'bottle') return feedSheet(null, 'bottle');
   if (type === 'solids') return feedSheet(null, 'solids');
   if (type === 'diaper') return diaperSheet();
   if (TIMER_TYPES.has(type)) return timerSheet(type);

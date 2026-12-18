@@ -69,7 +69,7 @@ function apptSheet(a) {
     $$('[data-kind]', el).forEach((c) => (c.onclick = () => { const t = $('input[name=title]', form); t.value = c.dataset.kind; t.focus(); }));
     if ($('#apptBack', el)) $('#apptBack', el).onclick = apptListSheet;
     if ($('#apptDel', el)) $('#apptDel', el).onclick = async () => {
-      if (!confirm(`Delete "${a.title}"?`)) return;
+      if (!(await confirmSheet(`Delete "${a.title}"?`, { ok: 'Delete', danger: true }))) return;
       await api('DELETE', `appointments/${a.id}`); await refresh(); apptListSheet(); toast('Appointment deleted');
     };
     form.onsubmit = async (ev) => {
