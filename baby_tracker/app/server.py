@@ -10,6 +10,7 @@ import io
 import json
 import mimetypes
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -26,7 +27,29 @@ INGRESS_IPS = {"172.30.32.2", "127.0.0.1", "::1"}
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
 TYPES = {"feed", "diaper", "sleep", "growth", "medicine", "temp", "tummy", "bath", "note"}
-DEFAULT_PREFS = {"volume": "oz", "weight": "lb", "length": "in", "temp": "F"}
+DEFAULT_PREFS = {"volume": "oz", "weight": "lb", "length": "in", "temp": "F",
+                 "formula_kcal_oz": 20, "breastmilk_kcal_oz": 20}
+FOOD_UNITS = {"tbsp", "tsp", "oz", "g", "cup", "piece", "pouch", "jar"}
+# Starting food list (calories per unit). Rough averages for plain foods;
+# the user edits these in Settings to match what they actually serve.
+DEFAULT_FOODS = [
+    {"id": "f1", "name": "Infant oatmeal cereal (dry)", "unit": "tbsp", "kcal": 15},
+    {"id": "f2", "name": "Avocado, mashed", "unit": "tbsp", "kcal": 24},
+    {"id": "f3", "name": "Banana, mashed", "unit": "tbsp", "kcal": 13},
+    {"id": "f4", "name": "Sweet potato puree", "unit": "tbsp", "kcal": 11},
+    {"id": "f5", "name": "Carrot puree", "unit": "tbsp", "kcal": 5},
+    {"id": "f6", "name": "Pea puree", "unit": "tbsp", "kcal": 9},
+    {"id": "f7", "name": "Butternut squash puree", "unit": "tbsp", "kcal": 6},
+    {"id": "f8", "name": "Applesauce, unsweetened", "unit": "tbsp", "kcal": 6},
+    {"id": "f9", "name": "Pear puree", "unit": "tbsp", "kcal": 7},
+    {"id": "f10", "name": "Whole-milk yogurt, plain", "unit": "tbsp", "kcal": 9},
+    {"id": "f11", "name": "Scrambled egg", "unit": "tbsp", "kcal": 22},
+    {"id": "f12", "name": "Chicken puree", "unit": "tbsp", "kcal": 20},
+    {"id": "f13", "name": "Peanut butter (thinned)", "unit": "tsp", "kcal": 31},
+    {"id": "f14", "name": "Blueberries, mashed", "unit": "tbsp", "kcal": 5},
+    {"id": "f15", "name": "Puffs", "unit": "piece", "kcal": 0.5},
+]
+TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 os.makedirs(DATA_DIR, exist_ok=True)
 DB_PATH = os.path.join(DATA_DIR, "baby_tracker.db")
@@ -58,6 +81,8 @@ _db.executescript(
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
     """
 )
+if "settings" not in [r[1] for r in _db.execute("PRAGMA table_info(babies)")]:
+    _db.execute("ALTER TABLE babies ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'")
 _db.commit()
 
 
@@ -88,6 +113,25 @@ def entry_dict(r):
     except ValueError:
         d["data"] = {}
     return d
+
+
+def baby_dict(r):
+    d = dict(r)
+    try:
+        d["settings"] = json.loads(d.get("settings") or "{}")
+    except ValueError:
+        d["settings"] = {}
+    return d
+
+
+def get_foods():
+    r = q("SELECT value FROM settings WHERE key='foods'", one=True)
+    if r:
+        try:
+            return json.loads(r["value"])
+        except ValueError:
+            pass
+    return DEFAULT_FOODS
 
 
 def get_prefs():
@@ -244,7 +288,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json({"ok": True})
 
     def api_get_state(self, p):
-        babies = [dict(r) for r in q("SELECT * FROM babies ORDER BY id")]
+        babies = [baby_dict(r) for r in q("SELECT * FROM babies ORDER BY id")]
         baby_id = as_int(p.get("baby_id"), "baby_id", True) if p.get("baby_id") else None
         if baby_id is None and babies:
             baby_id = babies[0]["id"]
@@ -256,8 +300,12 @@ class Handler(BaseHTTPRequestHandler):
                 last[t] = entry_dict(q(
                     "SELECT * FROM entries WHERE baby_id=? AND type=? AND end IS NOT NULL "
                     "ORDER BY start DESC LIMIT 1", (baby_id, t), one=True))
+            last["weight"] = entry_dict(q(
+                "SELECT * FROM entries WHERE baby_id=? AND type='growth' "
+                "AND json_extract(data,'$.weight') IS NOT NULL ORDER BY start DESC LIMIT 1",
+                (baby_id,), one=True))
         self.send_json({
-            "babies": babies, "baby_id": baby_id, "prefs": get_prefs(),
+            "babies": babies, "baby_id": baby_id, "prefs": get_prefs(), "foods": get_foods(),
             "active": active, "last": last, "user": self.user(), "now": now_ms(),
         })
 
@@ -380,8 +428,70 @@ class Handler(BaseHTTPRequestHandler):
         for k, opts in allowed.items():
             if b.get(k) in opts:
                 prefs[k] = b[k]
+        for k in ("formula_kcal_oz", "breastmilk_kcal_oz"):
+            if k in b:
+                try:
+                    v = float(b[k])
+                except (TypeError, ValueError):
+                    raise BadRequest(f"{k} must be a number")
+                if not 5 <= v <= 40:
+                    raise BadRequest(f"{k} should be between 5 and 40")
+                prefs[k] = v
         x("INSERT OR REPLACE INTO settings (key,value) VALUES ('prefs',?)", (json.dumps(prefs),))
         self.send_json(prefs)
+
+    def api_put_foods(self, p):
+        foods = self.body().get("foods")
+        if not isinstance(foods, list) or len(foods) > 500:
+            raise BadRequest("foods must be a list")
+        out = []
+        for i, f in enumerate(foods):
+            if not isinstance(f, dict):
+                raise BadRequest("each food must be an object")
+            name = str(f.get("name") or "").strip()[:60]
+            unit = f.get("unit")
+            try:
+                kcal = float(f.get("kcal"))
+            except (TypeError, ValueError):
+                raise BadRequest(f"{name or 'food'}: calories must be a number")
+            if not name or unit not in FOOD_UNITS or not 0 <= kcal <= 2000:
+                raise BadRequest(f"{name or 'food'}: needs a name, a unit and calories")
+            out.append({"id": str(f.get("id") or f"f{now_ms()}{i}")[:40], "name": name, "unit": unit, "kcal": kcal})
+        x("INSERT OR REPLACE INTO settings (key,value) VALUES ('foods',?)", (json.dumps(out),))
+        self.send_json(out)
+
+    def api_put_schedule(self, p, baby_id):
+        """Per-baby plan settings. Keys set to null go back to the age-based default."""
+        baby_id = as_int(baby_id, "id")
+        r = q("SELECT settings FROM babies WHERE id=?", (baby_id,), one=True)
+        if r is None:
+            return self.send_json({"error": "not found"}, 404)
+        cur = json.loads(r["settings"] or "{}")
+        b = self.body()
+        ranges = {"wake_window": (10, 600), "nap_min": (10, 300), "feed_interval": (60, 480),
+                  "naps": (0, 6), "solid_meals": (0, 4)}
+        for k, v in b.items():
+            if v is None or v == "":
+                cur.pop(k, None)
+            elif k in ("bedtime", "bath"):
+                if not TIME_RE.match(str(v)):
+                    raise BadRequest(f"{k} must look like 19:30")
+                cur[k] = v
+            elif k in ranges:
+                lo, hi = ranges[k]
+                v = as_int(v, k)
+                if not lo <= v <= hi:
+                    raise BadRequest(f"{k} must be between {lo} and {hi}")
+                cur[k] = v
+            elif k == "wake_today":
+                if not (isinstance(v, dict) and TIME_RE.match(str(v.get("time")))
+                        and re.match(r"^\d{4}-\d\d-\d\d$", str(v.get("date")))):
+                    raise BadRequest("wake_today needs a date and time")
+                cur[k] = {"date": v["date"], "time": v["time"]}
+            else:
+                raise BadRequest(f"unknown setting {k}")
+        x("UPDATE babies SET settings=? WHERE id=?", (json.dumps(cur), baby_id))
+        self.send_json(cur)
 
     def api_get_export_csv(self, p):
         baby_id = as_int(p.get("baby_id"), "baby_id")

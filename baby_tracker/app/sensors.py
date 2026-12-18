@@ -31,6 +31,33 @@ def slugify(name, fallback):
     return s or fallback
 
 
+def age_months(birth, today):
+    """Completed months between a YYYY-MM-DD birth date and a date."""
+    try:
+        y, m, d = (int(x) for x in birth.split("-"))
+    except (AttributeError, ValueError):
+        return None
+    months = (today.year - y) * 12 + today.month - m - (1 if today.day < d else 0)
+    return max(0, months)
+
+
+def kcal_target(weight_g, months):
+    """Estimated energy requirement (US Institute of Medicine, 2005) for ages under 3."""
+    if weight_g is None or months is None or months >= 36:
+        return None
+    extra = 175 if months < 3 else 56 if months < 6 else 22 if months < 12 else 20
+    return round(89 * weight_g / 1000 - 100 + extra)
+
+
+def entry_kcal(data, prefs):
+    if data.get("method") == "bottle":
+        f = float(prefs.get("formula_kcal_oz") or 20)
+        b = float(prefs.get("breastmilk_kcal_oz") or 20)
+        per = b if data.get("contents") == "breastmilk" else (f + b) / 2 if data.get("contents") == "mixed" else f
+        return float(data.get("amount") or 0) / ML_PER_OZ * per
+    return float(data.get("kcal") or 0)
+
+
 def iso(ms, tz):
     return datetime.fromtimestamp(ms / 1000, tz).isoformat(timespec="seconds") if ms else None
 
@@ -88,7 +115,7 @@ class Sensors:
                 failures += 1
                 if failures in (1, 10) or failures % 60 == 0:
                     print(f"Home Assistant sensors: update failed ({e})", flush=True)
-            self._wake.wait(INTERVAL)
+            self._wake.wait(INTERVAL - time.time() % INTERVAL + 0.5)
             self._wake.clear()
             time.sleep(0.3)  # let bursts of changes settle
 
@@ -191,6 +218,37 @@ class Sensors:
             out[f"sensor.{slug}_sleep_today"] = (round(sleep_ms / 3600000, 1), dict(
                 base, friendly_name=f"{name} sleep today", unit_of_measurement="h",
                 state_class="measurement", icon="mdi:sleep"))
+
+            # calories
+            bottle_kcal = sum(entry_kcal(r["data"], prefs) for r in feeds if r["data"].get("method") == "bottle")
+            solids_kcal = sum(entry_kcal(r["data"], prefs) for r in feeds if r["data"].get("method") == "solids")
+            w = self.query("SELECT start, json_extract(data,'$.weight') AS g FROM entries WHERE baby_id=? "
+                           "AND type='growth' AND json_extract(data,'$.weight') IS NOT NULL "
+                           "ORDER BY start DESC LIMIT 1", (b["id"],))
+            target = kcal_target(w[0]["g"] if w else None, age_months(b["birth"], local_now.date()))
+            out[f"sensor.{slug}_calories_today"] = (round(bottle_kcal + solids_kcal), dict(
+                base, friendly_name=f"{name} calories today", unit_of_measurement="kcal",
+                state_class="measurement", icon="mdi:food-apple-outline",
+                target=target, bottle=round(bottle_kcal), solids=round(solids_kcal),
+                percent_of_target=round(100 * (bottle_kcal + solids_kcal) / target) if target else None,
+                note="estimate"))
+
+            # bath: on from bath time (default 18:30) until a bath is logged today
+            try:
+                settings = json.loads(b["settings"] or "{}")
+            except (KeyError, IndexError, ValueError):
+                settings = {}
+            bath_hhmm = settings.get("bath") or "18:30"
+            bh, bm = (int(x) for x in bath_hhmm.split(":"))
+            bath_at = local_now.replace(hour=bh, minute=bm, second=0, microsecond=0)
+            bathed = [r for r in started if r["type"] == "bath"]
+            lb = last("bath")
+            out[f"binary_sensor.{slug}_bath_time"] = ("on" if local_now >= bath_at and not bathed else "off", dict(
+                base, friendly_name=f"{name} bath time", icon="mdi:bathtub",
+                bath_time=bath_hhmm, bathed_today=bool(bathed),
+                last_bath=iso(lb and lb["start"], self.tz)))
+            out[f"sensor.{slug}_last_bath"] = (iso(lb and lb["start"], self.tz), dict(
+                base, friendly_name=f"{name} last bath", device_class="timestamp", icon="mdi:bathtub-outline"))
         return out
 
     def publish(self):

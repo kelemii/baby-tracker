@@ -13,5 +13,7 @@ When `sensors` is on (the default), each baby gets entities such as
 `sensor.<name>_last_feed`, `sensor.<name>_minutes_since_feed`,
 `sensor.<name>_last_diaper`, `binary_sensor.<name>_sleeping`,
 `sensor.<name>_feeds_today`, `sensor.<name>_bottle_today`,
-`sensor.<name>_diapers_today` and `sensor.<name>_sleep_today`. They update after
+`sensor.<name>_diapers_today`, `sensor.<name>_sleep_today`,
+`sensor.<name>_calories_today`, `sensor.<name>_last_bath` and
+`binary_sensor.<name>_bath_time` (on from bath time, 18:30 by default, until a bath is logged). They update after
 every change and once a minute. See the repository README for automation examples.

@@ -1,3 +1,9 @@
+## 1.3.0
+- Solids: log one or more foods from an editable food list, with calories.
+- Calories: estimated for every bottle and solids entry, with today's total compared to an age- and weight-based target on the Home screen, in the Summary and as `sensor.<name>_calories_today`.
+- New Plan tab: a day schedule of naps, feeds, solid meals, bath and bedtime, starting from the wake-up, first feed or first diaper change. You can adjust the plan.
+- New `binary_sensor.<name>_bath_time` (turns on at 18:30 daily until a bath is logged; the time can be changed) and `sensor.<name>_last_bath`.
+
 ## 1.2.1
 - The Baby sidebar panel now also appears for non-admin Home Assistant users.
 

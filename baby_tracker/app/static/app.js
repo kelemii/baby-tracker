@@ -84,7 +84,7 @@ function weight(g) {
 // ---------------------------------------------------------------- state
 const S = {
   babies: [], babyId: +localStorage.getItem('babyId') || null, prefs: { volume: 'oz', weight: 'lb', length: 'in', temp: 'F' },
-  active: [], last: {}, user: '', today: [],
+  active: [], last: {}, user: '', today: [], foods: [],
   tab: 'home', histDays: 7, histFilter: 'all', sumDay: startOfDay(Date.now()),
 };
 const baby = () => S.babies.find((b) => b.id === S.babyId);
@@ -114,8 +114,12 @@ function describe(e) {
   const dur = e.end != null ? e.end - e.start : Date.now() - e.start;
   switch (e.type) {
     case 'feed':
-      if (d.method === 'bottle') { title = 'Bottle'; det = [vol(d.amount), CONTENTS[d.contents]].filter(Boolean).join(' '); }
-      else { title = 'Solids'; det = [d.food, d.amount].filter(Boolean).join(' · '); }
+      if (d.method === 'bottle') { title = 'Bottle'; det = `${[vol(d.amount), CONTENTS[d.contents]].filter(Boolean).join(' ')} · ${kcalFmt(bottleKcal(d))}`; }
+      else {
+        title = 'Solids';
+        det = d.items?.length ? d.items.map((i) => `${i.name}${i.amount ? ` ${i.amount}${i.unit ? ` ${i.unit}` : ''}` : ''}`).join(', ') : [d.food, d.amount].filter(Boolean).join(' · ');
+        if (d.kcal) det += ` · ${kcalFmt(d.kcal)}`;
+      }
       break;
     case 'diaper': det = DIAPER[d.kind]?.[1] || ''; if (d.color) det += ` · ${d.color}`; title = `Diaper`; break;
     case 'sleep': case 'tummy': det = e.end == null ? `${fmtDur(dur)} · in progress` : fmtDur(dur); break;
@@ -131,7 +135,7 @@ function describe(e) {
 // ---------------------------------------------------------------- data loading
 async function loadState() {
   const st = await api('GET', `state${S.babyId ? `?baby_id=${S.babyId}` : ''}`);
-  Object.assign(S, { babies: st.babies, prefs: st.prefs, active: st.active, last: st.last, user: st.user });
+  Object.assign(S, { babies: st.babies, prefs: st.prefs, foods: st.foods, active: st.active, last: st.last, user: st.user });
   if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
   if (S.babyId) S.today = await entries(startOfDay(Date.now()));
   renderHeader();
@@ -171,7 +175,7 @@ function renderHeader() {
 function render() {
   $$('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
   if (!S.babies.length) return renderWelcome();
-  ({ home: renderHome, history: renderHistory, summary: renderSummary, settings: renderSettings })[S.tab]();
+  ({ home: renderHome, plan: renderPlan, history: renderHistory, summary: renderSummary, settings: renderSettings })[S.tab]();
 }
 
 function renderWelcome() {
@@ -225,6 +229,7 @@ function renderHome() {
       <div><b>${fmtDur(sleepMs)}</b><span>sleep</span></div>
       <div><b>${vol(feeds.reduce((a, e) => a + (e.data.method === 'bottle' ? +e.data.amount || 0 : 0), 0)) || '0'}</b><span>bottle</span></div>
     </div>
+    ${kcalCard(kcalIn(T, startOfDay(Date.now()), Infinity))}
 `;
   tick();
 }
@@ -287,7 +292,7 @@ function daySummary(list, from, to) {
     solids: feeds.filter((e) => e.data.method === 'solids').length,
     diapers: diapers.length, wet: diapers.filter((e) => ['wet', 'mixed'].includes(e.data.kind)).length,
     dirty: diapers.filter((e) => ['dirty', 'mixed'].includes(e.data.kind)).length,
-    sleepMs, sleepN: sleeps.length, longest,
+    sleepMs, sleepN: sleeps.length, longest, kcal: kcalIn(list, from, to),
     tummyMs: inDay.filter((e) => e.type === 'tummy').reduce((a, e) => a + ((e.end ?? Date.now()) - e.start), 0),
   };
 }
@@ -307,17 +312,17 @@ async function renderSummary() {
       <button class="btn small" id="nextDay" ${day >= today ? 'disabled' : ''}>›</button></div>
     <div class="stat-grid" style="margin-top:10px">
       ${stat('feed', 'Feeds', s.feeds, [s.bottleN && `${s.bottleN} bottle`, s.solids && `${s.solids} solids`].filter(Boolean).join(' · ') || '—')}
+      ${stat('feed', 'Calories', Math.round(s.kcal), (() => { const t = kcalTarget(); return t.kcal ? `target ~${t.kcal} kcal` : 'kcal (estimate)'; })())}
       ${stat('feed', 'Bottle total', vol(s.bottleMl) || '0', `${s.bottleN} bottle${s.bottleN === 1 ? '' : 's'}`)}
       ${stat('diaper', 'Diapers', s.diapers, `${s.wet} wet · ${s.dirty} dirty`)}
-      ${stat('sleep', 'Sleep', fmtDur(s.sleepMs), `${s.sleepN} sleep${s.sleepN === 1 ? '' : 's'}`)}
-      ${stat('sleep', 'Longest sleep', fmtDur(s.longest), 'single stretch')}
+      ${stat('sleep', 'Sleep', fmtDur(s.sleepMs), `${s.sleepN} sleep${s.sleepN === 1 ? '' : 's'} · longest ${fmtDur(s.longest)}`)}
       ${stat('tummy', 'Tummy time', fmtDur(s.tummyMs), 'today')}
     </div>
     <h2>Last 7 days</h2>
     <div class="card"><table class="week">
-      <tr><th>Day</th><th>Feeds</th><th>Bottle</th><th>Wet/Dirty</th><th>Sleep</th></tr>
+      <tr><th>Day</th><th>Feeds</th><th>kcal</th><th>W/D</th><th>Sleep</th></tr>
       ${week.map(([d, w]) => `<tr><td>${d === today ? 'Today' : new Date(d).toLocaleDateString([], { weekday: 'short', day: 'numeric' })}</td>
-        <td>${w.feeds}</td><td>${w.bottleMl ? vol(w.bottleMl) : '–'}</td><td>${w.wet}/${w.dirty}</td><td>${fmtDur(w.sleepMs)}</td></tr>`).join('')}
+        <td>${w.feeds}</td><td>${w.kcal ? Math.round(w.kcal) : '–'}</td><td>${w.wet}/${w.dirty}</td><td>${fmtDur(w.sleepMs)}</td></tr>`).join('')}
     </table></div>`;
   $('#prevDay').onclick = () => { S.sumDay = addDays(day, -1); renderSummary(); };
   $('#nextDay').onclick = () => { S.sumDay = addDays(day, 1); renderSummary(); };
@@ -338,6 +343,12 @@ function renderSettings() {
       <div class="settings-row"><span>Length</span>${seg('length', [['in', 'in'], ['cm', 'cm']])}</div>
       <div class="settings-row"><span>Temperature</span>${seg('temp', [['F', '°F'], ['C', '°C']])}</div>
     </div>
+    <h2>Nutrition</h2>
+    <div class="card" id="nutrition">
+      <div class="settings-row"><span>Formula<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="formula_kcal_oz" value="${S.prefs.formula_kcal_oz ?? 20}"></div>
+      <div class="settings-row"><span>Breast milk<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="breastmilk_kcal_oz" value="${S.prefs.breastmilk_kcal_oz ?? 20}"></div>
+      <div class="settings-row"><span>Solid foods<div class="muted">${S.foods.length} foods with calories</div></span><button class="btn small" id="foodsBtn">Edit</button></div>
+    </div>
     <h2>Data</h2>
     <div class="card">
       <div class="settings-row"><span>Import from a CSV file</span><button class="btn small" id="importBtn">Import</button></div>
@@ -346,6 +357,12 @@ function renderSettings() {
     </div>`;
   $('#addBaby').onclick = () => babySheet();
   $('#importBtn').onclick = () => importSheet();
+  $('#foodsBtn').onclick = () => foodsSheet();
+  $('#nutrition').onchange = async (ev) => {
+    if (!ev.target.name) return;
+    try { S.prefs = await api('PUT', 'prefs', { [ev.target.name]: ev.target.value }); toast('Saved'); }
+    catch (err) { toast(err.message); ev.target.value = S.prefs[ev.target.name]; }
+  };
   $$('[data-baby]').forEach((b) => (b.onclick = () => babySheet(S.babies.find((x) => x.id === +b.dataset.baby))));
   $('#units').onchange = async (ev) => {
     S.prefs = await api('PUT', 'prefs', { [ev.target.name]: ev.target.value });
@@ -412,9 +429,10 @@ function feedSheet(entry, method) {
     body = F.time('start', 'Time', entry?.start ?? Date.now()) +
       F.seg('contents', CONTENTS, d.contents || localStorage.getItem('lastContents') || 'formula') +
       F.num('amount', 'Amount', volOut(d.amount), P().volume) +
-      `<div class="quick">${presets.map((p) => `<button type="button" class="chip" data-amt="${p}">${p} ${P().volume}</button>`).join('')}</div>`;
+      `<div class="quick">${presets.map((p) => `<button type="button" class="chip" data-amt="${p}">${p} ${P().volume}</button>`).join('')}</div>` +
+      `<div class="hint" id="bKcal" style="text-align:left;margin:-4px 2px 12px"></div>`;
   } else {
-    body = F.time('start', 'Time', entry?.start ?? Date.now()) + F.text('food', 'Food', d.food, 'e.g. sweet potato') + F.text('amount', 'Amount / reaction', d.amount, 'e.g. 2 tbsp, loved it');
+    body = F.time('start', 'Time', entry?.start ?? Date.now()) + solidsBody(entry);
   }
   formSheet(title('feed', entry ? 'Edit feed' : 'Feed') + tabs + body + F.note(entry?.note) + F.foot(entry), entry, (fd) => {
     const start = needTime(fd.start);
@@ -423,9 +441,26 @@ function feedSheet(entry, method) {
       localStorage.setItem('lastContents', fd.contents);
       return { type: 'feed', start, end: start, data: { method, contents: fd.contents, amount: volIn(fd.amount) }, note: fd.note };
     }
-    return { type: 'feed', start, end: start, data: { method, food: fd.food, amount: fd.amount }, note: fd.note };
+    const items = readItems($('#sheet'));
+    if (!items.length) throw new Error('Choose at least one food');
+    const kcal = Math.round(items.reduce((a, i) => a + i.kcal, 0) * 10) / 10;
+    return { type: 'feed', start, end: start, data: { method, items, kcal, food: items.map((i) => i.name).join(', ') }, note: fd.note };
   });
   const el = $('#sheet');
+  if (method === 'solids') {
+    wireItems(el);
+    $('#editFoods', el).onclick = () => foodsSheet(() => feedSheet(entry, 'solids'));
+  } else {
+    const form = $('form', el);
+    const upd = () => {
+      const input = $('input[name="amount"]', form);
+      if (!input || !form.isConnected) return; // the sheet has moved on
+      const amt = volIn(input.value), contents = $('input[name="contents"]:checked', form)?.value;
+      $('#bKcal', form).textContent = amt ? `≈ ${kcalFmt(bottleKcal({ method: 'bottle', amount: amt, contents }))}` : '';
+    };
+    form.addEventListener('input', upd); form.addEventListener('change', upd); form.addEventListener('click', () => setTimeout(upd));
+    upd();
+  }
   $$('input[name="method"]', el).forEach((r) => (r.onchange = () => feedSheet(null, r.value)));
   $$('[data-amt]', el).forEach((b) => (b.onclick = () => { $('input[name="amount"]', el).value = b.dataset.amt; }));
 }
@@ -556,7 +591,8 @@ function babyPicker() {
 }
 
 function openAdd(type) {
-  if (type === 'feed') return feedSheet();
+  if (type === 'feed') return feedSheet(null, 'bottle');
+  if (type === 'solids') return feedSheet(null, 'solids');
   if (type === 'diaper') return diaperSheet();
   if (TIMER_TYPES.has(type)) return timerSheet(type);
   if (type === 'growth') return growthSheet();
@@ -599,6 +635,6 @@ $('#babySwitch').onclick = babyPicker;
 
 // keep in sync with other caregivers
 document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#sheetWrap').hidden) refresh(); });
-setInterval(() => { if (!document.hidden && $('#sheetWrap').hidden && S.tab === 'home') refresh(); }, 20000);
+setInterval(() => { if (!document.hidden && $('#sheetWrap').hidden && ['home', 'plan'].includes(S.tab)) refresh(); }, 20000);
 
 refresh();

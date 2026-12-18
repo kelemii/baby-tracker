@@ -114,7 +114,18 @@ function templateRow(r) {
   switch (type) {
     case 'feed': {
       const solids = ['solids', 'solid', 'food', 'meal'].includes(rawType) || ['solids', 'solid', 'food'].includes(sub);
-      if (solids) { e.data = { method: 'solids', food: details || sub || null, amount: r.amount ? `${r.amount} ${r.unit || ''}`.trim() : null }; break; }
+      if (solids) {
+        const name = details || (['solids', 'solid', 'food'].includes(sub) ? '' : sub);
+        if (!name) throw new Error('solids need the food in details');
+        // use the food list's calories when the name (and unit, if given) match
+        const f = (S.foods || []).find((x) => x.name.toLowerCase() === name.toLowerCase());
+        const amt = num(r.amount), unit = (r.unit || '').trim().toLowerCase();
+        const item = f && amt != null && (!unit || unit === f.unit)
+          ? { food_id: f.id, name: f.name, amount: amt, unit: f.unit, kcal: Math.round(amt * f.kcal * 10) / 10 }
+          : { name, amount: r.amount ? `${r.amount} ${r.unit || ''}`.trim() : null, unit: null, kcal: 0 };
+        e.data = { method: 'solids', items: [item], kcal: item.kcal, food: item.name };
+        break;
+      }
       const ml = toMl(r.amount, r.unit);
       if (ml == null) throw new Error('bottle feed needs an amount');
       e.data = { method: 'bottle', amount: Math.round(ml * 10) / 10, contents: CONTENT_ALIASES[sub] || CONTENT_ALIASES[details.toLowerCase()] || 'formula' };

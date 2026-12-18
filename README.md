@@ -5,11 +5,12 @@ It runs on your Home Assistant Raspberry Pi, and you open it from the Home Assis
 Companion app, so it works anywhere your Home Assistant does. It also publishes
 sensors to Home Assistant for dashboards and automations.
 
-**What you can log:** bottle feeds (amount and formula, breast milk or mixed), solids,
-diapers (wet/dirty/both/dry plus colour), sleep and tummy time (live timers or past entries),
+**What you can log:** bottle feeds (amount and formula, breast milk or mixed), solids
+(one or more foods from your own food list, with calories), diapers (wet/dirty/both/dry plus colour), sleep and tummy time (live timers or past entries),
 growth (weight/length/head), medicine, temperature, baths and notes.
 
-**What you can see:** how long since the last feed, diaper and sleep; today's totals; history
+**What you can see:** how long since the last feed, diaper and sleep; today's totals and
+calories against an age-based target; a day plan with naps, feeds, meals, bath and bedtime; history
 grouped by day; a daily summary with a 7-day table; and a CSV export. Units can be oz or ml,
 lb or kg, in or cm, and °F or °C. You can track more than one baby, and each entry shows
 which Home Assistant user logged it.
@@ -64,8 +65,11 @@ for "Maya" they are:
 | `sensor.maya_bottle_today` | Bottle volume since midnight, in your chosen unit |
 | `sensor.maya_diapers_today` | Diapers since midnight. Attributes: `wet`, `dirty` |
 | `sensor.maya_sleep_today` | Hours slept since midnight |
+| `sensor.maya_calories_today` | Estimated calories since midnight. Attributes: `target`, `percent_of_target`, `bottle`, `solids` |
+| `binary_sensor.maya_bath_time` | Turns `on` at bath time each day (18:30 unless you change it on the Plan tab) and back `off` once a bath is logged that day. If a bath is already logged earlier that day, it stays `off`. Attributes: `bath_time`, `bathed_today`, `last_bath` |
+| `sensor.maya_last_bath` | Time of the last bath |
 
-They update straight after every change and once a minute. "Today" uses your Home
+They update straight after every change and at the start of every minute. "Today" uses your Home
 Assistant time zone.
 
 A few things to know:
@@ -98,6 +102,22 @@ automation:
             Maya's last feed was {{ states('sensor.maya_minutes_since_feed') }} minutes ago.
 ```
 
+### Example: bath-time reminder
+
+```yaml
+automation:
+  - alias: "Baby bath time"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.maya_bath_time
+        to: "on"
+    actions:
+      - action: notify.mobile_app_your_phone
+        data:
+          title: "Bath time"
+          message: "It's time for Maya's bath."
+```
+
 ### Example: dashboard card
 
 ```yaml
@@ -111,7 +131,40 @@ entities:
   - sensor.maya_bottle_today
   - sensor.maya_diapers_today
   - sensor.maya_sleep_today
+  - sensor.maya_calories_today
+  - binary_sensor.maya_bath_time
 ```
+
+## Calories
+
+- **Bottles** use the calories per fl oz under **Settings → Nutrition**. The default is 20 kcal
+  per fl oz for both formula and breast milk; check your formula's label.
+- **Solids** use the food list under **Settings → Nutrition → Solid foods**. It starts with
+  typical values for common first foods, and you can add, edit or delete foods. When you log
+  solids, pick one or more foods and an amount, or choose **Other…** to type a food and its
+  calories once. Calories for a solids entry are saved with it, so later edits to the food
+  list don't change past days.
+- **The daily target** uses the US Institute of Medicine (2005) estimated energy requirement
+  for ages under 3: 89 × weight in kg − 100, plus 175 (0–2 months), 56 (3–5 months),
+  22 (6–11 months) or 20 (12–35 months). It uses the latest weight logged in Growth, so log a
+  weight regularly.
+
+All calorie numbers are estimates. Your pediatrician's advice comes first.
+
+## Day plan
+
+The **Plan** tab lays out today: naps, feeds (with a diaper change), solid meals, bath and
+bedtime.
+
+- **When the day starts:** the end of the overnight sleep (a sleep of 2 hours or more that
+  ends between 4 AM and noon). If none is logged, it uses the first feed or diaper change
+  after 4 AM. You can also set the time yourself with **Change**.
+- **The plan** uses typical ranges for the baby's age: time awake between naps, nap length,
+  number of naps, time between feeds and solid meals per day. Change any of them, and the
+  bedtime and bath time, with **Adjust plan settings**. Leave a box empty to go back to the
+  age default.
+- Entries you log are matched to the plan and ticked off. **Up next** shows when the next
+  feed and nap are due, counted from what actually happened. Tap a plan item to log it.
 
 ## Importing data
 
