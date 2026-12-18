@@ -40,7 +40,12 @@ The add-on uses Home Assistant **Ingress**. It opens no ports of its own. Home A
 handles the login, and the add-on only answers requests that come through Home Assistant.
 So you need remote access to Home Assistant itself: **Home Assistant Cloud (Nabu Casa)**,
 or your own setup such as DuckDNS or a Cloudflare tunnel. Then open **Baby** from the
-sidebar of the **Companion app**. Other caregivers sign in with their own Home Assistant user.
+sidebar of the **Companion app**, or of any browser signed in to Home Assistant. On an iPhone
+you can also open it in Safari and use Share → **Add to Home Screen** for a one-tap icon.
+
+Other caregivers sign in with their own Home Assistant user. The panel is shown to
+non-admin users too; if their sidebar doesn't list **Baby**, they can turn it on from
+their profile's sidebar settings.
 
 ## Home Assistant sensors
 

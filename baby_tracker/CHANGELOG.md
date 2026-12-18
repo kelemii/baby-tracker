@@ -1,3 +1,6 @@
+## 1.2.1
+- The Baby sidebar panel now also appears for non-admin Home Assistant users.
+
 ## 1.2.0
 - Import from CSV (Settings → Import). Reads the import template or this app's own export, shows a preview first, and skips duplicates.
 
