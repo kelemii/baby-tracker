@@ -11,7 +11,7 @@ struct BabyTrackerApp: App {
 
     /// Background refresh that keeps reminder notifications up to date with
     /// things logged on other phones (iOS decides how often it runs).
-    static let refreshTask = (Bundle.main.bundleIdentifier ?? "babytracker") + ".refresh"
+    nonisolated static let refreshTask = (Bundle.main.bundleIdentifier ?? "babytracker") + ".refresh"
 
     init() {
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
@@ -33,12 +33,13 @@ struct BabyTrackerApp: App {
                 // Anything logged in the app shows on the widget once you leave it.
                 WidgetCenter.shared.reloadAllTimelines()
                 Self.scheduleRefresh()
+                // a little time after leaving to reschedule reminders for what was just logged
                 let app = UIApplication.shared
-                var task = UIBackgroundTaskIdentifier.invalid
-                task = app.beginBackgroundTask { app.endBackgroundTask(task) }
+                let task = BackgroundTime()
+                task.id = app.beginBackgroundTask { MainActor.assumeIsolated { task.end() } }
                 Task {
                     await Reminders.refresh()
-                    app.endBackgroundTask(task)
+                    task.end()
                 }
             default:
                 break
@@ -51,10 +52,21 @@ struct BabyTrackerApp: App {
         }
     }
 
-    static func scheduleRefresh() {
+    nonisolated static func scheduleRefresh() {
         let request = BGAppRefreshTaskRequest(identifier: refreshTask)
         request.earliestBeginDate = Date(timeIntervalSinceNow: 20 * 60)
         try? BGTaskScheduler.shared.submit(request)
+    }
+}
+
+/// Holds a UIKit background-task ID so it's ended exactly once.
+@MainActor
+final class BackgroundTime {
+    var id = UIBackgroundTaskIdentifier.invalid
+    func end() {
+        guard id != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(id)
+        id = .invalid
     }
 }
 
