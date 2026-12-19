@@ -351,3 +351,38 @@ table.avg td { vertical-align: top; }
 .switch:checked { background: var(--growth); }
 .switch:checked::after { transform: translateX(20px); }
 label.settings-row { cursor: pointer; }
+
+/* ---------- time picker (timepick.js) ---------- */
+.when-btn {
+  width: 100%; min-height: 48px; padding: 12px; text-align: left; font: inherit; color: inherit;
+  border: 1px solid var(--line); background: var(--card); border-radius: 12px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums;
+}
+.tp-days { margin: 0 -18px 12px; padding: 2px 18px 6px; }
+.tp-days .chip.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.tp-other { position: relative; }
+.tp-other input { position: absolute; inset: 0; opacity: 0; width: 100%; }
+.tp-wheels {
+  position: relative; display: flex; justify-content: center; gap: 4px;
+  background: var(--card); border-radius: 16px; padding: 0 8px; margin-bottom: 8px;
+}
+.wheel {
+  height: calc(44px * 5); overflow-y: scroll; scroll-snap-type: y mandatory; scrollbar-width: none;
+  padding: calc(44px * 2) 0; box-sizing: border-box; min-width: 72px; position: relative; z-index: 1;
+  overscroll-behavior: contain;
+  -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+  mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
+}
+.wheel::-webkit-scrollbar { display: none; }
+.wheel-i {
+  height: 44px; line-height: 44px; text-align: center; scroll-snap-align: center;
+  font-size: 24px; font-variant-numeric: tabular-nums; color: var(--muted);
+}
+.wheel-i.on { color: var(--ink); font-weight: 600; }
+.tp-colon { align-self: center; font-size: 24px; font-weight: 600; z-index: 1; }
+.tp-band {
+  position: absolute; left: 8px; right: 8px; top: calc(44px * 2); height: 44px; border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent); pointer-events: none;
+}
+.tp-warn { color: var(--warn, #b7791f); text-align: center; margin: 4px 0 0; }
+.tp-warn[hidden] { display: none; }

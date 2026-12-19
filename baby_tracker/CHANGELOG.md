@@ -1,3 +1,6 @@
+## 1.8.1
+- New time picker when logging: large scroll wheels for the time, and a row of day buttons (Today, Yesterday and the past week) in place of the full calendar. "Other date" still opens the calendar for older days. "Now" resets to the current time.
+
 ## 1.8.0
 - The iPhone app (version 1.2) can now send its own reminders: rinse the bottle, bath time and, if you turn it on, next feed. Turn them on or off in the app under Settings → Notifications on this phone.
 - The iPhone app's Home Screen widget is now part of the main version.

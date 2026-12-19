@@ -410,7 +410,7 @@ function swipeToClose(sheet, close) {
     if (e.touches.length !== 1) return;
     const nearTop = e.touches[0].clientY - sheet.getBoundingClientRect().top < 60;
     // dragging on a text field selects text; scrolled content scrolls
-    if (!nearTop && (sheet.scrollTop > 0 || e.target.closest('input, textarea, select'))) return;
+    if (!nearTop && (sheet.scrollTop > 0 || e.target.closest('input, textarea, select, .wheel, .chips'))) return;
     y0 = e.touches[0].clientY; dy = 0; dragging = false; samples = [[Date.now(), 0]];
   }, { passive: true });
   sheet.addEventListener('touchmove', (e) => {
@@ -475,7 +475,7 @@ function confirmSheet(message, { ok = 'OK', danger = false } = {}) {
 swipeToClose($('#dialog'), () => dialogDone?.(false));
 
 const F = {
-  time: (name, label, ms) => `<label class="field"><span>${label}</span><input type="datetime-local" name="${name}" value="${ms ? toInput(ms) : ''}" required></label>`,
+  time: (name, label, ms, id = '') => `<div class="field" data-when><span>${label}</span><input type="hidden" name="${name}"${id ? ` id="${id}"` : ''} value="${ms ? toInput(ms) : ''}"><button type="button" class="when-btn">${whenLabel(ms)}</button></div>`,
   num: (name, label, val, unit = '', step = 'any') => `<label class="field"><span>${label}</span><div class="unit"><input type="number" inputmode="decimal" step="${step}" min="0" name="${name}" value="${esc(val ?? '')}">${unit ? `<em>${unit}</em>` : ''}</div></label>`,
   text: (name, label, val, ph = '') => `<label class="field"><span>${label}</span><input type="text" name="${name}" value="${esc(val ?? '')}" placeholder="${esc(ph)}"></label>`,
   note: (val) => `<label class="field"><span>Note</span><textarea name="note" placeholder="Optional">${esc(val ?? '')}</textarea></label>`,
@@ -555,7 +555,7 @@ function timerSheet(type, entry) {
   if (act) {
     openSheet(`${title(type, TYPES[type].label)}
       <div class="card" style="text-align:center;margin-bottom:14px"><div class="muted">In progress</div><div class="clock" style="font-size:40px;font-weight:800" data-tick="${act.id}"></div></div>
-      <label class="field"><span>Started</span><input type="datetime-local" id="tStart" value="${toInput(act.start)}"></label>
+      ${F.time('', 'Started', act.start, 'tStart')}
       <div class="sheet-foot"><button class="btn danger" id="tDiscard">Discard</button><button class="btn primary" id="tStop">Stop</button></div>`, (el) => {
       $('#tStart').onchange = async (ev) => { const s = fromInput(ev.target.value); if (s && s <= Date.now()) { await save({ id: act.id, start: s }); tick(); } };
       $('#tStop').onclick = async () => { closeSheet(); await stopTimer(act); };
