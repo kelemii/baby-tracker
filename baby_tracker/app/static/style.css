@@ -394,3 +394,29 @@ label.settings-row { cursor: pointer; }
 .i-shares { align-items: center; margin-top: 8px; }
 .i-shares .muted { font-size: 13px; flex: none; }
 .i-shares .chip { padding: 5px 12px; }
+.i-slider { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.i-slider .muted { font-size: 13px; flex: none; }
+.i-slider output { flex: none; width: 44px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.i-pct {
+  flex: 1; -webkit-appearance: none; appearance: none; height: 28px; background: transparent; margin: 0;
+}
+.i-pct::-webkit-slider-runnable-track {
+  height: 6px; border-radius: 3px;
+  background: linear-gradient(to right, var(--accent) var(--p, 100%), var(--line) var(--p, 100%));
+}
+.i-pct::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 26px; height: 26px; border-radius: 50%; margin-top: -10px;
+  background: var(--card); box-shadow: 0 1px 4px rgba(0,0,0,.3), 0 0 0 1px rgba(0,0,0,.06);
+}
+.i-pct::-moz-range-track { height: 6px; border-radius: 3px; background: var(--line); }
+.i-pct::-moz-range-progress { height: 6px; border-radius: 3px; background: var(--accent); }
+.recent-more { display: block; width: 100%; text-align: center; padding: 10px 0 4px; }
+.recent-more[hidden], .row.recent[hidden] { display: none; }
+/* keep Save in reach: the form's buttons stay pinned to the bottom of the sheet */
+#sheet form > .sheet-foot {
+  position: sticky; bottom: calc(-18px - env(safe-area-inset-bottom)); z-index: 2;
+  margin: 18px -18px 0; padding: 10px 18px calc(18px + env(safe-area-inset-bottom));
+  background: var(--bg); box-shadow: 0 -1px 0 var(--line);
+}
+.field .i-pct:focus, .i-pct:focus { outline: none; }
+.field .i-pct { border: 0; background: transparent; padding: 0; min-height: 0; width: auto; border-radius: 0; }

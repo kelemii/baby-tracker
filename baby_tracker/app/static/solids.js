@@ -104,7 +104,8 @@ function solidRow(it = {}, edit = false) {
   const kcalBox = edit ? `<div class="ir2 two-kcal">
       <label><small>Served</small><div class="unit i-kcalbox"><input type="number" class="i-kcal" inputmode="decimal" step="any" min="0" placeholder="Calories" value="${hasKcal ? esc(kr1(+it.kcal)) : ''}"><em>kcal</em></div></label>
       <label><small>Eaten</small><div class="unit"><input type="number" class="i-ate" inputmode="decimal" step="any" min="0" placeholder="All" value="${ate != null ? esc(ate) : hasKcal ? esc(kr1(+it.kcal)) : ''}"><em>kcal</em></div></label></div>
-    <div class="chips i-shares"><span class="muted">Ate</span>${EATEN_SHARES.map(([f, l]) => `<button type="button" class="chip" data-share="${f}">${l}</button>`).join('')}</div>`
+    <div class="chips i-shares"><span class="muted">Ate</span>${EATEN_SHARES.map(([f, l]) => `<button type="button" class="chip" data-share="${f}">${l}</button>`).join('')}</div>
+    <div class="i-slider"><input type="range" class="i-pct" min="0" max="100" step="5" value="100" aria-label="Share eaten"><output class="i-pctv">100%</output></div>`
     : `<div class="ir2"><div class="unit i-kcalbox"><input type="number" class="i-kcal" inputmode="decimal" step="any" min="0" placeholder="Calories" value="${hasKcal ? esc(Math.round(it.kcal)) : ''}"><em>kcal</em></div></div>`;
   return `<div class="item-row card" data-auto="${hasKcal ? 0 : 1}" data-linked="${ate == null ? 1 : 0}">
     <div class="ir1"><input type="text" class="i-name" list="foodNames" placeholder="Food, e.g. banana" value="${esc(it.name || '')}" autocomplete="off">
@@ -162,6 +163,14 @@ function wireSolids(el) {
     const served = $('.i-kcal', row).value;
     if (row.dataset.linked === '1' && !typing) ate.value = served;
     $$('[data-share]', row).forEach((c) => c.classList.toggle('sel', served !== '' && ate.value !== '' && Math.abs(+served * +c.dataset.share - +ate.value) < 0.06));
+    // slider shows eaten as a share of served
+    const pct = $('.i-pct', row);
+    if (pct) {
+      const v = +served > 0 && ate.value !== '' ? Math.max(0, Math.min(100, Math.round((+ate.value / +served) * 100))) : 100;
+      if (document.activeElement !== pct) pct.value = v;
+      pct.style.setProperty('--p', `${v}%`);
+      $('.i-pctv', row).textContent = `${v}%`;
+    }
   };
 
   // fill in (or suggest) calories for one row
@@ -189,14 +198,23 @@ function wireSolids(el) {
     $('#itemsTotal', el).textContent = edit && served > eaten ? `≈ ${kcalFmt(eaten)} eaten of ${Math.round(served)}` : `≈ ${kcalFmt(eaten)}`;
     // outline the recent foods already in the list
     const names = new Set(readSolidItems(el).map((i) => foodKey(i.name)));
-    $$('[data-recent]', recent).forEach((b) => b.classList.toggle('sel', names.has(b.dataset.recent)));
+    const all = $$('[data-recent]', recent), picked = all.filter((b) => names.has(b.dataset.recent));
+    all.forEach((b) => b.classList.toggle('sel', names.has(b.dataset.recent)));
+    // with a food picked, show only the picked ones unless expanded
+    const open = recent.dataset.expanded === '1' || !picked.length;
+    all.forEach((b) => (b.hidden = !open && !names.has(b.dataset.recent)));
+    const more = $('[data-more]', recent);
+    if (more) {
+      more.hidden = !picked.length || all.length === picked.length;
+      more.textContent = open ? 'Show fewer' : 'Show all';
+    }
   };
   const renderRecent = () => {
     const foods = Object.entries(recentFoods || {}).sort(([, a], [, b]) => b.week - a.week || b.last - a.last);
     recent.innerHTML = foods.length ? foods.map(([k, f]) => `<button type="button" class="row recent" data-recent="${esc(k)}">
         <span class="main"><span class="ttl">${esc(f.name)}</span>
           <span class="det">${f.kcal != null ? `${esc(portionKey(f.kcalItem.amount, f.kcalItem.unit) || 'last time')} · ${Math.round(f.kcal)} kcal` : 'no calories saved'}</span></span>
-        <span class="when"><b>${f.week}×</b> this week</span></button>`).join('')
+        <span class="when"><b>${f.week}×</b> this week</span></button>`).join('') + '<button type="button" class="link recent-more" data-more hidden></button>'
       : '<div class="empty">No solids logged in the last 30 days yet. Type a food below.</div>';
     $('#foodNames', el).innerHTML = [...new Set([...foods.map(([, f]) => f.name), ...(S.foods || []).map((f) => f.name)])]
       .map((n) => `<option value="${esc(n)}"></option>`).join('');
@@ -240,6 +258,12 @@ function wireSolids(el) {
       const v = ev.target.value;
       row.dataset.linked = v === '' || v === $('.i-kcal', row).value ? '1' : '0';
       syncAte(row, true);
+    } else if (ev.target.classList.contains('i-pct')) {
+      const served = $('.i-kcal', row).value, v = +ev.target.value;
+      if (served === '') { ev.target.value = 100; toast('Enter the calories served first'); return; }
+      row.dataset.linked = v === 100 ? '1' : '0';
+      $('.i-ate', row).value = kr1((+served * v) / 100);
+      syncAte(row);
     } else if (ev.target.classList.contains('i-name')) {
       fill(row);
     }
@@ -260,6 +284,7 @@ function wireSolids(el) {
     localStorage.setItem('showRecentFoods', ev.target.checked ? '1' : '0');
   };
   recent.addEventListener('click', (ev) => {
+    if (ev.target.closest('[data-more]')) { recent.dataset.expanded = recent.dataset.expanded === '1' ? '0' : '1'; update(); return; }
     const b = ev.target.closest('[data-recent]');
     if (!b) return;
     const f = recentFoods[b.dataset.recent];
@@ -277,6 +302,7 @@ function wireSolids(el) {
     const last = f.item;
     row.outerHTML = newRow({ name: f.name, amount: last.amount, unit: last.unit });
     row = $$('.item-row', items).find((r) => foodKey($('.i-name', r).value) === b.dataset.recent);
+    recent.dataset.expanded = '0'; // fold the list back to what's picked
     fill(row); update();
   });
 

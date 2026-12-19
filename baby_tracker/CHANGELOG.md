@@ -1,3 +1,8 @@
+## 1.10.0
+- Solids: a slider for how much he ate (in 5% steps) alongside the All / ¾ / ½ / ¼ / None buttons. Sliding fills in the Eaten calories; typing Eaten calories moves the slider.
+- Solids: with a food picked, Recent foods shrinks to just the picked food plus "Show all". Tap the picked food to remove it.
+- Log forms: Delete / Save stay pinned to the bottom of the form, so you don't have to scroll down to save.
+
 ## 1.9.1
 - Solids: calorie boxes no longer refill themselves while you're typing, so you can delete the whole number and type a new one. Tapping into a calorie box selects the number, so typing replaces it. An Eaten box left empty goes back to "all of it".
 
