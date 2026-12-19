@@ -1,3 +1,6 @@
+## 1.8.2
+- History: solids show the 🥣 icon and solids colour, the same as the Solids button on Home.
+
 ## 1.8.1
 - New time picker when logging: large scroll wheels for the time, and a row of day buttons (Today, Yesterday and the past week) in place of the full calendar. "Other date" still opens the calendar for older days. "Now" resets to the current time.
 

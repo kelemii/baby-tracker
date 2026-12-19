@@ -129,7 +129,8 @@ function describe(e) {
     case 'temp': det = d.value != null ? `${tempOut(d.value)}°${P().temp}` : ''; break;
   }
   if (e.note) det = det ? `${det} · ${e.note}` : e.note;
-  const icon = e.type === 'diaper' && d.kind ? DIAPER[d.kind][0].slice(0, 2) : t.icon;
+  const solids = e.type === 'feed' && d.method === 'solids';
+  const icon = e.type === 'diaper' && d.kind ? DIAPER[d.kind][0].slice(0, 2) : solids ? '🥣' : t.icon;
   return { icon, title, det };
 }
 
@@ -282,7 +283,8 @@ async function renderHistory() {
 function row(e) {
   const d = describe(e);
   const dur = e.end != null && e.end > e.start && ['sleep', 'tummy'].includes(e.type);
-  return `<button class="row" data-t="${e.type}" data-edit="${e.id}">
+  const kind = e.type === 'feed' && e.data?.method === 'solids' ? 'solids' : e.type; // colour as on Home
+  return `<button class="row" data-t="${kind}" data-edit="${e.id}">
     <span class="ic">${d.icon}</span>
     <span class="main"><div class="ttl">${esc(d.title)}</div><div class="det">${esc(d.det)}</div></span>
     <span class="when">${fmtTime(e.start)}${dur ? `<br>– ${fmtTime(e.end)}` : ''}${e.created_by ? `<br><small>${esc(e.created_by)}</small>` : ''}</span></button>`;
