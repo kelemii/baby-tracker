@@ -1,3 +1,6 @@
+## 1.9.1
+- Solids: calorie boxes no longer refill themselves while you're typing, so you can delete the whole number and type a new one. Tapping into a calorie box selects the number, so typing replaces it. An Eaten box left empty goes back to "all of it".
+
 ## 1.9.0
 - Solids: when you edit a logged entry, each food has two calorie boxes: **Served** (what you gave, e.g. the package amount) and **Eaten** (what he actually ate). Eaten matches Served until you change it; the All / ¾ / ½ / ¼ / None buttons fill it in.
 - Daily calories, trends and the Home Assistant calories sensor count what was eaten. Recent foods keep suggesting the served calories, so a half-finished snack doesn't change the next suggestion.

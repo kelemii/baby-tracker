@@ -155,21 +155,23 @@ function wireSolids(el) {
   const edit = items.dataset.edit === '1';
   const newRow = (it) => solidRow(it, edit);
   // eaten follows served while linked; outline the matching share chip
-  const syncAte = (row) => {
+  // (`typing`: the eaten box is being typed in, so leave its text alone)
+  const syncAte = (row, typing = false) => {
     const ate = $('.i-ate', row);
     if (!ate) return;
     const served = $('.i-kcal', row).value;
-    if (row.dataset.linked === '1') ate.value = served;
+    if (row.dataset.linked === '1' && !typing) ate.value = served;
     $$('[data-share]', row).forEach((c) => c.classList.toggle('sel', served !== '' && ate.value !== '' && Math.abs(+served * +c.dataset.share - +ate.value) < 0.06));
   };
 
   // fill in (or suggest) calories for one row
-  const fill = (row) => {
+  // (`keep`: the calories box is being typed in, so only update the hint)
+  const fill = (row, keep = false) => {
     const name = $('.i-name', row).value.trim(), kcalIn = $('.i-kcal', row), hint = $('.i-hint', row);
     hint.className = 'i-hint'; hint.textContent = '';
     if (!name) { if (row.dataset.auto === '1') kcalIn.value = ''; return; }
     const guess = kcalFor(name, selectedPortion(row));
-    if (row.dataset.auto === '1') {
+    if (row.dataset.auto === '1' && !keep) {
       kcalIn.value = guess ? guess.kcal : '';
       syncAte(row);
       if (guess) hint.textContent = `Calories from ${guess.from}${selectedPortion(row) ? '' : '; pick a portion to scale them'}.`;
@@ -231,17 +233,25 @@ function wireSolids(el) {
     if (!row) return;
     if (ev.target.classList.contains('i-kcal')) {
       row.dataset.auto = ev.target.value === '' ? '1' : '0'; // typed calories stay put
-      if (ev.target.value === '') fill(row); else { const h = $('.i-hint', row); h.className = 'i-hint'; h.textContent = ''; }
+      if (ev.target.value === '') fill(row, true); else { const h = $('.i-hint', row); h.className = 'i-hint'; h.textContent = ''; }
       syncAte(row);
     } else if (ev.target.classList.contains('i-ate')) {
       // typing eaten unlinks it from served, unless cleared or made equal
       const v = ev.target.value;
       row.dataset.linked = v === '' || v === $('.i-kcal', row).value ? '1' : '0';
-      syncAte(row);
+      syncAte(row, true);
     } else if (ev.target.classList.contains('i-name')) {
       fill(row);
     }
     update();
+  });
+  // tapping into a calories box selects the number, so typing replaces it
+  items.addEventListener('focusin', (ev) => {
+    if (ev.target.matches('.i-kcal, .i-ate')) setTimeout(() => { try { ev.target.select(); } catch {} });
+  });
+  // leaving an empty eaten box means "all of it" again
+  items.addEventListener('focusout', (ev) => {
+    if (ev.target.matches('.i-ate') && ev.target.value === '') { const row = ev.target.closest('.item-row'); row.dataset.linked = '1'; syncAte(row); update(); }
   });
   $('#addItem', el).onclick = () => { items.insertAdjacentHTML('beforeend', newRow()); update(); $$('.i-name', items).pop().focus(); };
 
