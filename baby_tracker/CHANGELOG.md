@@ -1,3 +1,8 @@
+## 1.9.0
+- Solids: when you edit a logged entry, each food has two calorie boxes: **Served** (what you gave, e.g. the package amount) and **Eaten** (what he actually ate). Eaten matches Served until you change it; the All / ¾ / ½ / ¼ / None buttons fill it in.
+- Daily calories, trends and the Home Assistant calories sensor count what was eaten. Recent foods keep suggesting the served calories, so a half-finished snack doesn't change the next suggestion.
+- History shows "60 of 80 kcal" when not everything was eaten.
+
 ## 1.8.2
 - History: solids show the 🥣 icon and solids colour, the same as the Solids button on Home.
 

@@ -386,3 +386,11 @@ label.settings-row { cursor: pointer; }
 }
 .tp-warn { color: var(--warn, #b7791f); text-align: center; margin: 4px 0 0; }
 .tp-warn[hidden] { display: none; }
+
+/* solids: served vs eaten calories (editing) */
+.two-kcal { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.two-kcal label { display: block; }
+.two-kcal small { display: block; font-size: 12px; color: var(--muted); margin: 0 0 3px 2px; }
+.i-shares { align-items: center; margin-top: 8px; }
+.i-shares .muted { font-size: 13px; flex: none; }
+.i-shares .chip { padding: 5px 12px; }

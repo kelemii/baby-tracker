@@ -34,6 +34,15 @@ function itemTsp(it) {
 }
 const foodKey = (name) => String(name || '').trim().toLowerCase();
 
+// Each food keeps `kcal` = calories served (what the package says; recent
+// foods learn from this) and, when he didn't finish it, `ate` = calories
+// eaten. The entry's data.kcal is the total eaten, which every total uses.
+const itemEaten = (i) => (i.ate != null ? +i.ate : +i.kcal || 0);
+const kr1 = (n) => Math.round(n * 10) / 10;
+const eatenTotal = (items) => kr1(items.reduce((a, i) => a + itemEaten(i), 0));
+const servedTotal = (items) => kr1(items.reduce((a, i) => a + (+i.kcal || 0), 0));
+const EATEN_SHARES = [[1, 'All'], [0.75, '¾'], [0.5, '½'], [0.25, '¼'], [0, 'None']];
+
 // ---------------------------------------------------------------- history
 let recentFoods = null; // { key: { name, week, last, item, perTsp, kcal } }, newest data first
 
@@ -88,13 +97,20 @@ function portionChips(it) {
   return chips.join('');
 }
 
-function solidRow(it = {}) {
+function solidRow(it = {}, edit = false) {
   const hasKcal = it.kcal != null && it.kcal !== '' && +it.kcal > 0;
-  return `<div class="item-row card" data-auto="${hasKcal ? 0 : 1}">
+  const ate = it.ate != null ? kr1(+it.ate) : null;
+  // when editing, calories split into served and eaten; eaten follows served until changed
+  const kcalBox = edit ? `<div class="ir2 two-kcal">
+      <label><small>Served</small><div class="unit i-kcalbox"><input type="number" class="i-kcal" inputmode="decimal" step="any" min="0" placeholder="Calories" value="${hasKcal ? esc(kr1(+it.kcal)) : ''}"><em>kcal</em></div></label>
+      <label><small>Eaten</small><div class="unit"><input type="number" class="i-ate" inputmode="decimal" step="any" min="0" placeholder="All" value="${ate != null ? esc(ate) : hasKcal ? esc(kr1(+it.kcal)) : ''}"><em>kcal</em></div></label></div>
+    <div class="chips i-shares"><span class="muted">Ate</span>${EATEN_SHARES.map(([f, l]) => `<button type="button" class="chip" data-share="${f}">${l}</button>`).join('')}</div>`
+    : `<div class="ir2"><div class="unit i-kcalbox"><input type="number" class="i-kcal" inputmode="decimal" step="any" min="0" placeholder="Calories" value="${hasKcal ? esc(Math.round(it.kcal)) : ''}"><em>kcal</em></div></div>`;
+  return `<div class="item-row card" data-auto="${hasKcal ? 0 : 1}" data-linked="${ate == null ? 1 : 0}">
     <div class="ir1"><input type="text" class="i-name" list="foodNames" placeholder="Food, e.g. banana" value="${esc(it.name || '')}" autocomplete="off">
       <button type="button" class="x" aria-label="Remove">×</button></div>
     <div class="chips i-portions">${portionChips(it)}</div>
-    <div class="ir2"><div class="unit i-kcalbox"><input type="number" class="i-kcal" inputmode="decimal" step="any" min="0" placeholder="Calories" value="${hasKcal ? esc(Math.round(it.kcal)) : ''}"><em>kcal</em></div></div>
+    ${kcalBox}
     <div class="i-hint"></div>
   </div>`;
 }
@@ -105,7 +121,7 @@ function solidsBody(entry) {
   const showRecent = localStorage.getItem('showRecentFoods') === '1';
   return `<label class="check"><input type="checkbox" id="recentToggle" ${showRecent ? 'checked' : ''}><span>Choose from recent foods</span></label>
     <div id="recentList" class="card list-card recent-list" ${showRecent ? '' : 'hidden'}><div class="empty">Loading…</div></div>
-    <div class="field"><span>Foods</span><div id="items">${items.map(solidRow).join('')}</div>
+    <div class="field"><span>Foods</span><div id="items" data-edit="${entry ? 1 : 0}">${items.map((i) => solidRow(i, !!entry)).join('')}</div>
       <div class="items-foot"><button type="button" class="link" id="addItem">+ Add another food</button><b id="itemsTotal"></b></div>
       <p class="muted">Amounts and calories are estimates; pick the closest portion.</p></div>
     <datalist id="foodNames"></datalist>`;
@@ -126,13 +142,26 @@ function readSolidItems(el) {
     const name = $('.i-name', r).value.trim();
     if (!name) return null;
     const p = selectedPortion(r) || {};
-    const k = $('.i-kcal', r).value;
-    return { name, amount: p.amount ?? null, unit: p.unit ?? null, ...(p.tsp ? { tsp: p.tsp } : {}), kcal: k === '' ? null : Math.max(0, +k) };
+    const k = $('.i-kcal', r).value, a = $('.i-ate', r)?.value ?? '';
+    const kcal = k === '' ? null : Math.max(0, +k);
+    // only keep `ate` when it differs from what was served
+    const ate = a === '' || r.dataset.linked === '1' ? null : Math.max(0, +a);
+    return { name, amount: p.amount ?? null, unit: p.unit ?? null, ...(p.tsp ? { tsp: p.tsp } : {}), kcal, ...(ate != null && ate !== kcal ? { ate } : {}) };
   }).filter(Boolean);
 }
 
 function wireSolids(el) {
   const items = $('#items', el), recent = $('#recentList', el);
+  const edit = items.dataset.edit === '1';
+  const newRow = (it) => solidRow(it, edit);
+  // eaten follows served while linked; outline the matching share chip
+  const syncAte = (row) => {
+    const ate = $('.i-ate', row);
+    if (!ate) return;
+    const served = $('.i-kcal', row).value;
+    if (row.dataset.linked === '1') ate.value = served;
+    $$('[data-share]', row).forEach((c) => c.classList.toggle('sel', served !== '' && ate.value !== '' && Math.abs(+served * +c.dataset.share - +ate.value) < 0.06));
+  };
 
   // fill in (or suggest) calories for one row
   const fill = (row) => {
@@ -142,6 +171,7 @@ function wireSolids(el) {
     const guess = kcalFor(name, selectedPortion(row));
     if (row.dataset.auto === '1') {
       kcalIn.value = guess ? guess.kcal : '';
+      syncAte(row);
       if (guess) hint.textContent = `Calories from ${guess.from}${selectedPortion(row) ? '' : '; pick a portion to scale them'}.`;
     }
     if (kcalIn.value === '' && !selectedPortion(row) && (recentFoods?.[foodKey(name)]?.kcal != null || (S.foods || []).some((f) => foodKey(f.name) === foodKey(name)))) {
@@ -153,8 +183,8 @@ function wireSolids(el) {
     }
   };
   const update = () => {
-    const total = readSolidItems(el).reduce((a, i) => a + (i.kcal || 0), 0);
-    $('#itemsTotal', el).textContent = `≈ ${kcalFmt(total)}`;
+    const list = readSolidItems(el), eaten = eatenTotal(list), served = servedTotal(list);
+    $('#itemsTotal', el).textContent = edit && served > eaten ? `≈ ${kcalFmt(eaten)} eaten of ${Math.round(served)}` : `≈ ${kcalFmt(eaten)}`;
     // outline the recent foods already in the list
     const names = new Set(readSolidItems(el).map((i) => foodKey(i.name)));
     $$('[data-recent]', recent).forEach((b) => b.classList.toggle('sel', names.has(b.dataset.recent)));
@@ -172,6 +202,16 @@ function wireSolids(el) {
   };
 
   items.addEventListener('click', (ev) => {
+    const share = ev.target.closest('[data-share]');
+    if (share) {
+      const row = share.closest('.item-row'), served = $('.i-kcal', row).value;
+      if (served === '') { toast('Enter the calories served first'); return; }
+      const f = +share.dataset.share;
+      row.dataset.linked = f === 1 ? '1' : '0';
+      $('.i-ate', row).value = kr1(+served * f);
+      syncAte(row); update();
+      return;
+    }
     const chip = ev.target.closest('[data-portion]');
     if (chip) {
       const row = chip.closest('.item-row'), was = chip.classList.contains('sel');
@@ -182,7 +222,7 @@ function wireSolids(el) {
     }
     if (ev.target.classList.contains('x')) {
       ev.target.closest('.item-row').remove();
-      if (!$('.item-row', items)) items.insertAdjacentHTML('beforeend', solidRow());
+      if (!$('.item-row', items)) items.insertAdjacentHTML('beforeend', newRow());
       update();
     }
   });
@@ -192,12 +232,18 @@ function wireSolids(el) {
     if (ev.target.classList.contains('i-kcal')) {
       row.dataset.auto = ev.target.value === '' ? '1' : '0'; // typed calories stay put
       if (ev.target.value === '') fill(row); else { const h = $('.i-hint', row); h.className = 'i-hint'; h.textContent = ''; }
+      syncAte(row);
+    } else if (ev.target.classList.contains('i-ate')) {
+      // typing eaten unlinks it from served, unless cleared or made equal
+      const v = ev.target.value;
+      row.dataset.linked = v === '' || v === $('.i-kcal', row).value ? '1' : '0';
+      syncAte(row);
     } else if (ev.target.classList.contains('i-name')) {
       fill(row);
     }
     update();
   });
-  $('#addItem', el).onclick = () => { items.insertAdjacentHTML('beforeend', solidRow()); update(); $$('.i-name', items).pop().focus(); };
+  $('#addItem', el).onclick = () => { items.insertAdjacentHTML('beforeend', newRow()); update(); $$('.i-name', items).pop().focus(); };
 
   $('#recentToggle', el).onchange = (ev) => {
     recent.hidden = !ev.target.checked;
@@ -211,21 +257,21 @@ function wireSolids(el) {
     const existing = rows.find((r) => foodKey($('.i-name', r).value) === b.dataset.recent);
     if (existing) { // tapping a picked food again takes it back out
       existing.remove();
-      if (!$('.item-row', items)) items.insertAdjacentHTML('beforeend', solidRow());
+      if (!$('.item-row', items)) items.insertAdjacentHTML('beforeend', newRow());
       update();
       return;
     }
     // fill the first empty row, or add one; start from the portion used last time
     let row = rows.find((r) => !$('.i-name', r).value.trim());
-    if (!row) { items.insertAdjacentHTML('beforeend', solidRow()); row = $$('.item-row', items).pop(); }
+    if (!row) { items.insertAdjacentHTML('beforeend', newRow()); row = $$('.item-row', items).pop(); }
     const last = f.item;
-    row.outerHTML = solidRow({ name: f.name, amount: last.amount, unit: last.unit });
+    row.outerHTML = newRow({ name: f.name, amount: last.amount, unit: last.unit });
     row = $$('.item-row', items).find((r) => foodKey($('.i-name', r).value) === b.dataset.recent);
     fill(row); update();
   });
 
   // fill the hints for rows already there (editing), then load the history
-  $$('.item-row', items).forEach((r) => { if ($('.i-name', r).value.trim()) fill(r); });
+  $$('.item-row', items).forEach((r) => { if ($('.i-name', r).value.trim()) fill(r); syncAte(r); });
   update();
   loadRecentFoods().then(() => {
     if (!el.contains(items)) return; // sheet closed meanwhile

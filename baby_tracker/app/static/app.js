@@ -119,7 +119,9 @@ function describe(e) {
       else {
         title = 'Solids';
         det = d.items?.length ? d.items.map((i) => `${i.name}${i.amount ? ` ${i.amount}${i.unit ? ` ${i.unit}` : ''}` : ''}`).join(', ') : [d.food, d.amount].filter(Boolean).join(' · ');
-        if (d.kcal) det += ` · ${kcalFmt(d.kcal)}`;
+        const served = d.items?.length ? servedTotal(d.items) : 0;
+        if (served > (+d.kcal || 0) + 0.05) det += ` · ${Math.round(d.kcal || 0)} of ${kcalFmt(served)}`;
+        else if (d.kcal) det += ` · ${kcalFmt(d.kcal)}`;
       }
       break;
     case 'diaper': det = DIAPER[d.kind]?.[1] || ''; if (d.color) det += ` · ${d.color}`; title = `Diaper`; break;
@@ -520,7 +522,7 @@ function feedSheet(entry, method) {
       const start = needTime(fd.start);
       const items = readSolidItems($('#sheet'));
       if (!items.length) throw new Error('Enter at least one food');
-      const kcal = Math.round(items.reduce((a, i) => a + (i.kcal || 0), 0) * 10) / 10;
+      const kcal = eatenTotal(items); // what he ate; each item keeps what was served
       return { type: 'feed', start, end: start, data: { method, items, kcal, food: items.map((i) => i.name).join(', ') }, note: fd.note };
     });
     wireSolids($('#sheet'));
