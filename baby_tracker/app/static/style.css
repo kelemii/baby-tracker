@@ -393,7 +393,8 @@ label.settings-row { cursor: pointer; }
 .two-kcal small { display: block; font-size: 12px; color: var(--muted); margin: 0 0 3px 2px; }
 .i-shares { align-items: center; margin-top: 8px; }
 .i-shares .muted { font-size: 13px; flex: none; }
-.i-shares .chip { padding: 5px 12px; }
+.i-shares { gap: 5px; }
+.i-shares .chip { padding: 5px 9px; }
 .i-slider { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .i-slider .muted { font-size: 13px; flex: none; }
 .i-slider output { flex: none; width: 44px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }

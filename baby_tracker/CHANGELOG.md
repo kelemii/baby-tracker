@@ -1,3 +1,6 @@
+## 1.10.1
+- Solids: the eaten slider moves in 1% steps, and there are ⅔ and ⅓ buttons alongside All / ¾ / ½ / ¼ / None.
+
 ## 1.10.0
 - Solids: a slider for how much he ate (in 5% steps) alongside the All / ¾ / ½ / ¼ / None buttons. Sliding fills in the Eaten calories; typing Eaten calories moves the slider.
 - Solids: with a food picked, Recent foods shrinks to just the picked food plus "Show all". Tap the picked food to remove it.
