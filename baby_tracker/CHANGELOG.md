@@ -1,3 +1,6 @@
+## 1.10.2
+- Solids: the eaten-share buttons are larger and fill the row; the "Ate" label and the None button are gone (slide to 0% for none).
+
 ## 1.10.1
 - Solids: the eaten slider moves in 1% steps, and there are ⅔ and ⅓ buttons alongside All / ¾ / ½ / ¼ / None.
 

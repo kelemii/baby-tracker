@@ -41,7 +41,7 @@ const itemEaten = (i) => (i.ate != null ? +i.ate : +i.kcal || 0);
 const kr1 = (n) => Math.round(n * 10) / 10;
 const eatenTotal = (items) => kr1(items.reduce((a, i) => a + itemEaten(i), 0));
 const servedTotal = (items) => kr1(items.reduce((a, i) => a + (+i.kcal || 0), 0));
-const EATEN_SHARES = [[1, 'All'], [0.75, '¾'], [2 / 3, '⅔'], [0.5, '½'], [1 / 3, '⅓'], [0.25, '¼'], [0, 'None']];
+const EATEN_SHARES = [[1, 'All'], [0.75, '¾'], [2 / 3, '⅔'], [0.5, '½'], [1 / 3, '⅓'], [0.25, '¼']]; // 0% is on the slider
 
 // ---------------------------------------------------------------- history
 let recentFoods = null; // { key: { name, week, last, item, perTsp, kcal } }, newest data first
@@ -104,7 +104,7 @@ function solidRow(it = {}, edit = false) {
   const kcalBox = edit ? `<div class="ir2 two-kcal">
       <label><small>Served</small><div class="unit i-kcalbox"><input type="number" class="i-kcal" inputmode="decimal" step="any" min="0" placeholder="Calories" value="${hasKcal ? esc(kr1(+it.kcal)) : ''}"><em>kcal</em></div></label>
       <label><small>Eaten</small><div class="unit"><input type="number" class="i-ate" inputmode="decimal" step="any" min="0" placeholder="All" value="${ate != null ? esc(ate) : hasKcal ? esc(kr1(+it.kcal)) : ''}"><em>kcal</em></div></label></div>
-    <div class="chips i-shares"><span class="muted">Ate</span>${EATEN_SHARES.map(([f, l]) => `<button type="button" class="chip" data-share="${f}">${l}</button>`).join('')}</div>
+    <div class="i-shares" role="group" aria-label="Share eaten">${EATEN_SHARES.map(([f, l]) => `<button type="button" class="chip" data-share="${f}">${l}</button>`).join('')}</div>
     <div class="i-slider"><input type="range" class="i-pct" min="0" max="100" step="1" value="100" aria-label="Share eaten"><output class="i-pctv">100%</output></div>`
     : `<div class="ir2"><div class="unit i-kcalbox"><input type="number" class="i-kcal" inputmode="decimal" step="any" min="0" placeholder="Calories" value="${hasKcal ? esc(Math.round(it.kcal)) : ''}"><em>kcal</em></div></div>`;
   return `<div class="item-row card" data-auto="${hasKcal ? 0 : 1}" data-linked="${ate == null ? 1 : 0}">

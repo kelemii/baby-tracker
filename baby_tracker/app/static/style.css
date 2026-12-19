@@ -391,10 +391,8 @@ label.settings-row { cursor: pointer; }
 .two-kcal { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .two-kcal label { display: block; }
 .two-kcal small { display: block; font-size: 12px; color: var(--muted); margin: 0 0 3px 2px; }
-.i-shares { align-items: center; margin-top: 8px; }
-.i-shares .muted { font-size: 13px; flex: none; }
-.i-shares { gap: 5px; }
-.i-shares .chip { padding: 5px 9px; }
+.i-shares { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; margin-top: 10px; }
+.i-shares .chip { padding: 9px 0; font-size: 16px; text-align: center; }
 .i-slider { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
 .i-slider .muted { font-size: 13px; flex: none; }
 .i-slider output { flex: none; width: 44px; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
