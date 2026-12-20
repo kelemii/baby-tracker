@@ -16,7 +16,7 @@ function whenLabel(ms) {
   const t = startOfDay(Date.now());
   const day = ms >= t && ms < addDays(t, 1) ? 'Today' : ms >= addDays(t, -1) && ms < t ? 'Yesterday'
     : new Date(ms).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
-  return `${day} · ${fmtTime(ms)}`;
+  return `<span class="wd">${day}</span><span class="wsep"> · </span><span class="wt">${fmtTime(ms)}</span>`;
 }
 
 const wheel = (key, items, sel) => `<div class="wheel" data-wheel="${key}">
@@ -93,7 +93,7 @@ function openTimePicker(field) {
   $('[data-done]', box).onclick = () => {
     read();
     input.value = toInput(cur);
-    btn.textContent = whenLabel(cur);
+    btn.innerHTML = whenLabel(cur);
     input.dispatchEvent(new Event('change', { bubbles: true }));
     dialogDone();
   };

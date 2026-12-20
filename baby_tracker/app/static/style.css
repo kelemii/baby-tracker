@@ -419,3 +419,39 @@ label.settings-row { cursor: pointer; }
 }
 .field .i-pct:focus, .i-pct:focus { outline: none; }
 .field .i-pct { border: 0; background: transparent; padding: 0; min-height: 0; width: auto; border-radius: 0; }
+
+/* ---------- night wakes (sleep.js) ---------- */
+:root { --awake: #d98a1c; }
+.sleep-timer .timer-btns { display: flex; flex-direction: column; gap: 6px; flex: none; }
+.sleep-timer .timer-btns .btn { padding: 10px 14px; }
+.sleep-timer.is-awake { border-left-color: var(--awake); }
+.sleep-timer.is-awake .pulse { background: var(--awake); }
+.sleep-now { text-align: center; margin-bottom: 12px; border-top: 4px solid var(--sleep); }
+.sleep-now.is-awake { border-top-color: var(--awake); }
+.sleep-now .clock { font-size: 40px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.sleep-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+.sleep-stats > div { background: var(--card); border-radius: 12px; padding: 9px 10px; }
+.sleep-stats span { display: block; font-size: 12px; color: var(--muted); }
+.sleep-stats b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.sleepbar { position: relative; height: 18px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.sleepbar i { position: absolute; top: 0; bottom: 0; box-shadow: inset 2px 0 0 var(--card); }
+.sleepbar i:first-child { box-shadow: none; }
+.sleepbar .sleep, .sleepbar-axis .legend .sleep, .sleep-lines .sleep i { background: var(--sleep); }
+.sleepbar .awake, .sleepbar-axis .legend .awake, .sleep-lines .awake i { background: var(--awake); }
+.sleepbar-axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 6px; font-variant-numeric: tabular-nums; }
+.sleepbar-axis .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin: 0 4px 0 8px; vertical-align: -1px; }
+.sleep-lines { margin: 12px 0; padding: 4px 14px; }
+.sleep-lines .sl { display: grid; grid-template-columns: 10px 1fr auto auto; gap: 10px; align-items: center; padding: 9px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.sleep-lines .sl:last-child { border-bottom: 0; }
+.sleep-lines .sl i { width: 10px; height: 10px; border-radius: 3px; }
+.sleep-lines .t { font-variant-numeric: tabular-nums; }
+.sleep-lines .k { color: var(--muted); }
+.sleep-lines b { font-variant-numeric: tabular-nums; min-width: 52px; text-align: right; }
+.wake-row { position: relative; padding: 10px 40px 0 12px; margin-bottom: 8px; }
+.wake-row .x { position: absolute; top: 6px; right: 6px; }
+.sheet-foot .btn:not(.primary):not(.danger) { flex: none; }
+/* in half-width time fields, put the time on top and the day under it */
+.two .when-btn { display: flex; flex-direction: column-reverse; justify-content: center; line-height: 1.2; padding: 6px 12px; }
+.two .when-btn .wsep { display: none; }
+.two .when-btn .wt { font-weight: 600; }
+.two .when-btn .wd { font-size: 12px; color: var(--muted); }

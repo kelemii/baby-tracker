@@ -125,7 +125,8 @@ function describe(e) {
       }
       break;
     case 'diaper': det = DIAPER[d.kind]?.[1] || ''; if (d.color) det += ` · ${d.color}`; title = `Diaper`; break;
-    case 'sleep': case 'tummy': det = e.end == null ? `${fmtDur(dur)} · in progress` : fmtDur(dur); break;
+    case 'sleep': det = sleepDetail(e); break;
+    case 'tummy': det = e.end == null ? `${fmtDur(dur)} · in progress` : fmtDur(dur); break;
     case 'growth': det = [weight(d.weight), d.length && len(d.length), d.head && `head ${len(d.head)}`].filter(Boolean).join(' · '); break;
     case 'medicine': title = d.name || 'Medicine'; det = d.dose || ''; break;
     case 'temp': det = d.value != null ? `${tempOut(d.value)}°${P().temp}` : ''; break;
@@ -193,6 +194,7 @@ function renderWelcome() {
 }
 
 function timerCard(e) {
+  if (e.type === 'sleep') return sleepTimerCard(e);
   const t = TYPES[e.type];
   return `<div class="card timer" data-t="${e.type}">
     <div class="info" data-open="${e.id}"><div class="ttl"><span class="pulse"></span>${t.label}</div>
@@ -211,9 +213,10 @@ function renderHome() {
   const L = S.last, T = S.today;
   const feedLast = L.feed, diaperLast = L.diaper, sleepLast = L.sleep;
   const activeSleep = activeOf('sleep');
+  const nightWake = openWake(activeSleep);
   const since = (type, e, extra) => `<button class="card since" data-t="${type}" data-add="${type}">
-    <div class="lbl">${TYPES[type].icon} ${type === 'sleep' && activeSleep ? 'Asleep' : 'Last ' + TYPES[type].label.toLowerCase()}</div>
-    <div class="val">${e ? fmtDur(Date.now() - (type === 'sleep' && !activeSleep ? e.end : e.start)) : '—'}</div>
+    <div class="lbl">${TYPES[type].icon} ${type === 'sleep' && activeSleep ? (nightWake ? 'Awake' : 'Asleep') : 'Last ' + TYPES[type].label.toLowerCase()}</div>
+    <div class="val">${e ? fmtDur(Date.now() - (type === 'sleep' && nightWake ? nightWake.start : type === 'sleep' && !activeSleep ? e.end : e.start)) : '—'}</div>
     <div class="sub">${e ? extra : 'nothing yet'}</div></button>`;
 
   const feeds = T.filter((e) => e.type === 'feed' && e.start >= startOfDay(Date.now()));
@@ -233,7 +236,7 @@ function renderHome() {
     <div class="since-grid">
       ${since('feed', feedLast, feedLast ? `${fmtTime(feedLast.start)} · ${describe(feedLast).title}` : '')}
       ${since('diaper', diaperLast, diaperLast ? `${fmtTime(diaperLast.start)} · ${describe(diaperLast).det}` : '')}
-      ${activeSleep ? since('sleep', activeSleep, `since ${fmtTime(activeSleep.start)}`) : since('sleep', sleepLast, sleepLast ? `woke ${fmtTime(sleepLast.end)}` : '')}
+      ${activeSleep ? since('sleep', activeSleep, nightWake ? `woke ${fmtTime(nightWake.start)}` : `since ${fmtTime(activeSleep.start)}`) : since('sleep', sleepLast, sleepLast ? `woke ${fmtTime(sleepLast.end)}` : '')}
     </div>
     <h2>Today</h2>
     <div class="card today-strip">
@@ -248,11 +251,9 @@ function renderHome() {
   tick();
 }
 
+// actual sleep (night wakes left out) inside [from, to)
 function sleepIn(list, from, to) {
-  return list.filter((e) => e.type === 'sleep').reduce((a, e) => {
-    const s = Math.max(e.start, from), en = Math.min(e.end ?? Date.now(), to);
-    return a + Math.max(0, en - s);
-  }, 0);
+  return list.filter((e) => e.type === 'sleep').reduce((a, e) => a + asleepIn(e, from, to), 0);
 }
 
 // live timers
@@ -260,7 +261,7 @@ function tick() {
   for (const el of $$('[data-tick]')) {
     const e = S.active.find((x) => x.id === +el.dataset.tick);
     if (!e) continue;
-    el.textContent = fmtDur(Date.now() - e.start, true);
+    el.textContent = fmtDur(Date.now() - (e.type === 'sleep' ? tickFrom(e) : e.start), true);
   }
 }
 setInterval(tick, 1000);
@@ -300,14 +301,14 @@ function daySummary(list, from, to) {
   const diapers = inDay.filter((e) => e.type === 'diaper');
   const sleeps = list.filter((e) => e.type === 'sleep' && e.start < to && (e.end ?? Date.now()) > from);
   const sleepMs = sleepIn(list, from, to);
-  const longest = sleeps.reduce((m, e) => Math.max(m, (e.end ?? Date.now()) - e.start), 0);
+  const longest = sleeps.reduce((m, e) => Math.max(m, sleepStats(e).longest), 0); // longest unbroken stretch
   return {
     feeds: feeds.length,
     bottleN: bottles.length, bottleMl: bottles.reduce((a, e) => a + (+e.data.amount || 0), 0),
     solids: feeds.filter((e) => e.data.method === 'solids').length,
     diapers: diapers.length, wet: diapers.filter((e) => ['wet', 'mixed'].includes(e.data.kind)).length,
     dirty: diapers.filter((e) => ['dirty', 'mixed'].includes(e.data.kind)).length,
-    sleepMs, sleepN: sleeps.length, longest, kcal: kcalIn(list, from, to),
+    sleepMs, sleepN: sleeps.length, longest, wakes: sleeps.reduce((a, e) => a + wakesOf(e).length, 0), kcal: kcalIn(list, from, to),
     tummyMs: inDay.filter((e) => e.type === 'tummy').reduce((a, e) => a + ((e.end ?? Date.now()) - e.start), 0),
   };
 }
@@ -329,7 +330,7 @@ async function renderSummary() {
       ${stat('feed', 'Calories', Math.round(s.kcal), (() => { const t = kcalTarget(); return t.kcal ? `target ~${t.kcal} kcal` : 'kcal (estimate)'; })())}
       ${stat('feed', 'Bottle total', vol(s.bottleMl) || '0', `${s.bottleN} bottle${s.bottleN === 1 ? '' : 's'}`)}
       ${stat('diaper', 'Diapers', s.diapers, `${s.wet} wet · ${s.dirty} dirty`)}
-      ${stat('sleep', 'Sleep', fmtDur(s.sleepMs), `${s.sleepN} sleep${s.sleepN === 1 ? '' : 's'} · longest ${fmtDur(s.longest)}`)}
+      ${stat('sleep', 'Sleep', fmtDur(s.sleepMs), `${s.sleepN} sleep${s.sleepN === 1 ? '' : 's'} · longest ${fmtDur(s.longest)}${s.wakes ? ` · woke ${s.wakes}×` : ''}`)}
       ${stat('tummy', 'Tummy time', fmtDur(s.tummyMs), 'today')}
     </div>
     <h2>Averages</h2>
@@ -556,6 +557,23 @@ function feedSheet(entry, method) {
 // ----- timers (sleep / tummy)
 function timerSheet(type, entry) {
   const act = entry ? (entry.end == null ? entry : null) : activeOf(type);
+  if (act && type === 'sleep') {
+    const w = openWake(act);
+    openSheet(`${title(type, 'Sleep')}
+      <div class="card sleep-now ${w ? 'is-awake' : ''}"><div class="muted">${w ? `Awake since ${fmtTime(w.start)}` : `Asleep${wakesOf(act).length ? '' : ` since ${fmtTime(act.start)}`}`}</div>
+        <div class="clock" data-tick="${act.id}"></div></div>
+      ${wakesOf(act).length ? `${sleepStatsHtml(act)}<div class="card">${sleepBar(act)}</div>${sleepTimeline(act)}` : ''}
+      ${F.time('', 'Went to sleep', act.start, 'tStart')}
+      <div class="sheet-foot"><button class="btn danger" id="tDiscard">Discard</button>
+        <button class="btn" id="tWake">${w ? '😴 Back asleep' : '👀 Awake'}</button><button class="btn primary" id="tStop">Stop</button></div>`, () => {
+      $('#tStart').onchange = async (ev) => { const s = fromInput(ev.target.value); if (s && s <= Date.now()) { await save({ id: act.id, start: s }); tick(); } };
+      $('#tWake').onclick = async () => { closeSheet(); await (w ? markAsleep(act) : markAwake(act)); };
+      $('#tStop').onclick = async () => { closeSheet(); await stopSleep(act); };
+      $('#tDiscard').onclick = async () => { closeSheet(); await remove(act); };
+      tick();
+    });
+    return;
+  }
   if (act) {
     openSheet(`${title(type, TYPES[type].label)}
       <div class="card" style="text-align:center;margin-bottom:14px"><div class="muted">In progress</div><div class="clock" style="font-size:40px;font-weight:800" data-tick="${act.id}"></div></div>
@@ -572,16 +590,22 @@ function timerSheet(type, entry) {
   formSheet(`${title(type, isEdit ? `Edit ${TYPES[type].label.toLowerCase()}` : TYPES[type].label)}
     ${isEdit ? '' : `<button type="button" class="btn primary block" id="tGo" style="padding:18px;font-size:18px">▶ Start timer</button>
       <div class="hint" style="margin:16px 0 10px">— or log a past ${TYPES[type].label.toLowerCase()} —</div>`}
+    ${isEdit && wakesOf(entry).length ? `${sleepStatsHtml(entry)}<div class="card" style="margin-bottom:14px">${sleepBar(entry)}</div>` : ''}
     <div class="two">${F.time('start', 'Start', entry?.start ?? Date.now() - HOUR)}${F.time('end', 'End', entry?.end ?? Date.now())}</div>
+    ${type === 'sleep' ? wakesField(entry) : ''}
     ${F.note(entry?.note)}${F.foot(entry)}`, entry, (fd) => {
     const start = needTime(fd.start, 'start time'), end = needTime(fd.end, 'end time');
     if (end < start) throw new Error('End must be after start');
-    return { type, start, end, data: {}, note: fd.note };
+    const data = { ...(entry?.data || {}) };
+    if (type === 'sleep') data.wakes = readWakes(fd, start, end);
+    return { type, start, end, data, note: fd.note };
   });
+  if (type === 'sleep') wireWakes($('#sheet'));
   const go = $('#tGo');
   if (go) go.onclick = async () => { closeSheet(); await save({ type, start: Date.now(), end: null, data: {} }); toast(`${TYPES[type].label} timer started`); };
 }
 async function stopTimer(e) {
+  if (e.type === 'sleep') return stopSleep(e);
   await save({ id: e.id, end: Math.max(Date.now(), e.start) });
   toast(`${TYPES[e.type].label} · ${fmtDur(Date.now() - e.start)}`);
 }
@@ -710,8 +734,12 @@ function toast(msg, action, fn) {
 
 // ---------------------------------------------------------------- events
 document.addEventListener('click', async (ev) => {
-  const el = ev.target.closest('[data-add],[data-edit],[data-open],[data-stop],[data-filter],[data-tab]');
+  const el = ev.target.closest('[data-add],[data-edit],[data-open],[data-stop],[data-wake],[data-resume],[data-filter],[data-tab]');
   if (!el || el.closest('#sheet')) return;
+  if (el.dataset.wake || el.dataset.resume) {
+    const e = S.active.find((x) => x.id === +(el.dataset.wake || el.dataset.resume));
+    if (e) return el.dataset.wake ? markAwake(e) : markAsleep(e);
+  }
   if (el.dataset.tab) { S.tab = el.dataset.tab; window.scrollTo(0, 0); return render(); }
   if (el.dataset.add) return openAdd(el.dataset.add);
   if (el.dataset.filter) { S.histFilter = el.dataset.filter; return renderHistory(); }

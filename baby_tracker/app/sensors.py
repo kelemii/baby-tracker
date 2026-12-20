@@ -59,6 +59,22 @@ def entry_kcal(data, prefs):
     return float(data.get("kcal") or 0)
 
 
+def wakes_of(data):
+    """Night wakes inside a sleep: [{start, end}] with end None while awake now."""
+    w = data.get("wakes") if isinstance(data, dict) else None
+    return sorted((x for x in (w or []) if isinstance(x, dict) and x.get("start")), key=lambda x: x["start"])
+
+
+def asleep_ms(start, end, data, from_ms, to_ms):
+    """Actual sleep of one entry inside [from_ms, to_ms): the span minus its wakes."""
+    def overlap(a, b):
+        return max(0, min(b, to_ms) - max(a, from_ms))
+    total = overlap(start, end)
+    for w in wakes_of(data):
+        total -= overlap(max(start, w["start"]), min(end, w.get("end") or end))
+    return max(0, total)
+
+
 def iso(ms, tz):
     return datetime.fromtimestamp(ms / 1000, tz).isoformat(timespec="seconds") if ms else None
 
@@ -178,16 +194,25 @@ class Sensors:
                 state_class="measurement", icon="mdi:timer-sand"))
 
             # sleep
-            asleep = self.query("SELECT start FROM entries WHERE baby_id=? AND type='sleep' AND end IS NULL "
-                                "ORDER BY start DESC LIMIT 1", (b["id"],))
+            running = self.query("SELECT start, data FROM entries WHERE baby_id=? AND type='sleep' AND end IS NULL "
+                                 "ORDER BY start DESC LIMIT 1", (b["id"],))
             s = last("sleep")
+            # a night wake in a running sleep counts as awake
+            night = wakes_of(json.loads(running[0]["data"] or "{}")) if running else []
+            wake = night[-1] if night and night[-1].get("end") is None else None
+            asleep = bool(running) and not wake
             sa = dict(base, friendly_name=f"{name} sleeping", icon="mdi:sleep" if asleep else "mdi:emoticon-happy-outline")
-            if asleep:
-                sa["since"] = iso(asleep[0]["start"], self.tz)
+            if running:
+                sa["since"] = iso(running[0]["start"], self.tz)
+                sa["night_wakes"] = len(night)
+            if wake:
+                sa["night_wake"] = True
+                sa["awake_since"] = iso(wake["start"], self.tz)
             if s:
                 sa["last_woke"] = iso(s["end"], self.tz)
             out[f"binary_sensor.{slug}_sleeping"] = ("on" if asleep else "off", sa)
-            out[f"sensor.{slug}_minutes_awake"] = (0 if asleep else mins(s and s["end"]), dict(
+            awake_from = wake["start"] if wake else (s and s["end"])
+            out[f"sensor.{slug}_minutes_awake"] = (0 if asleep else mins(awake_from), dict(
                 base, friendly_name=f"{name} minutes awake", unit_of_measurement="min",
                 state_class="measurement", icon="mdi:eye-outline"))
 
@@ -201,7 +226,7 @@ class Sensors:
             feeds = [r for r in started if r["type"] == "feed"]
             bottle_ml = sum(float(r["data"].get("amount") or 0) for r in feeds if r["data"].get("method") == "bottle")
             diapers = [r for r in started if r["type"] == "diaper"]
-            sleep_ms = sum(max(0, min(r["end"] or now_ms, now_ms) - max(r["start"], midnight))
+            sleep_ms = sum(asleep_ms(r["start"], min(r["end"] or now_ms, now_ms), r["data"], midnight, now_ms)
                            for r in today if r["type"] == "sleep")
             out[f"sensor.{slug}_feeds_today"] = (len(feeds), dict(
                 base, friendly_name=f"{name} feeds today", unit_of_measurement="feeds",

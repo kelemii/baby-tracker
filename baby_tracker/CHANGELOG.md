@@ -1,3 +1,11 @@
+## 1.11.0
+- Sleep: track night wakes without stopping the sleep. The running sleep card has an **Awake** button; tap **Back asleep** when he settles. Stopping during a wake ends the sleep when he woke.
+- Sleep details show time asleep vs in bed, how many times he woke, the longest stretch, average time to get back to sleep and total time awake, with a bar of the night and a list of each stretch.
+- Past sleeps can be edited or logged with their wakes (Woke / Back asleep times; add or remove wakes).
+- Totals (Home, Summary, trends) count actual sleep. Summary shows night wakes, and "longest" is the longest unbroken stretch.
+- Home Assistant: `binary_sensor.<name>_sleeping` is off during a night wake (new attributes `night_wakes`, `night_wake`, `awake_since`), `minutes_awake` counts from the wake, and `sleep_today` leaves wakes out.
+- Half-width time boxes show the time large with the day underneath, so the time isn't cut off.
+
 ## 1.10.2
 - Solids: the eaten-share buttons are larger and fill the row; the "Ate" label and the None button are gone (slide to 0% for none).
 

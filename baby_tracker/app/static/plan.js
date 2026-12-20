@@ -184,7 +184,8 @@ function upNext(c, W, list, day) {
   const feedDue = bottles[0] ? bottles[0].start + c.feed_interval * MIN : W;
   cards.push(['feed', '🍼 Next feed', fmtTime(feedDue), feedDue < now ? `due ${rel(feedDue)}` : rel(feedDue)]);
   const asleep = activeOf('sleep');
-  if (asleep) cards.push(['sleep', '😴 Asleep', fmtDur(now - asleep.start), `since ${fmtTime(asleep.start)}`]);
+  if (asleep && openWake(asleep)) cards.push(['sleep', '👀 Awake', fmtDur(now - openWake(asleep).start), `woke ${fmtTime(openWake(asleep).start)}`]);
+  else if (asleep) cards.push(['sleep', '😴 Asleep', fmtDur(now - asleep.start), `since ${fmtTime(asleep.start)}`]);
   else {
     const lastWake = Math.max(W, ...list.filter((e) => e.type === 'sleep' && e.end != null && e.end <= now).map((e) => e.end));
     const napDue = lastWake + c.wake_window * MIN;
