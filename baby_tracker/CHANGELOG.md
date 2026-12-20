@@ -1,3 +1,6 @@
+## 1.11.1
+- Bottle: "Breast milk" is now just "Milk" (in the bottle form, History and the calorie settings). Existing bottles keep their calories.
+
 ## 1.11.0
 - Sleep: track night wakes without stopping the sleep. The running sleep card has an **Awake** button; tap **Back asleep** when he settles. Stopping during a wake ends the sleep when he woke.
 - Sleep details show time asleep vs in bed, how many times he woke, the longest stretch, average time to get back to sleep and total time awake, with a bar of the night and a list of each stretch.

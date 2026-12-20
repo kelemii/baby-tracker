@@ -86,7 +86,7 @@ const TYPE_ALIASES = {
 const SKIP_TYPE = /^(breast\s*-?\s*(feed(ing)?)?|nurs(e|ing)|pump(ing)?|lactation)$/i;
 const SKIP_SUB = /^(breast|breastfeed(ing)?|nurs(e|ing)|left|right|both sides|l|r)$/i;
 const DIAPER_KINDS = { wet: 'wet', pee: 'wet', dirty: 'dirty', poop: 'dirty', bm: 'dirty', mixed: 'mixed', both: 'mixed', 'wet + dirty': 'mixed', 'wet and dirty': 'mixed', dry: 'dry', clean: 'dry' };
-const CONTENT_ALIASES = { formula: 'formula', 'breast milk': 'breastmilk', breastmilk: 'breastmilk', 'expressed milk': 'breastmilk', mixed: 'mixed' };
+const CONTENT_ALIASES = { formula: 'formula', 'breast milk': 'breastmilk', breastmilk: 'breastmilk', 'expressed milk': 'breastmilk', milk: 'breastmilk', mixed: 'mixed' };
 
 // Turn one template row (object keyed by lower-case header) into an entry
 function templateRow(r) {

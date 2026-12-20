@@ -104,7 +104,7 @@ const TYPES = {
 const TIMER_TYPES = new Set(['sleep', 'tummy']);
 const DIAPER = { wet: ['💧', 'Wet'], dirty: ['💩', 'Dirty'], mixed: ['💧💩', 'Both'], dry: ['✨', 'Dry'] };
 const POOP_COLORS = { yellow: '#e8c547', green: '#7a9a3a', brown: '#8a5a2b', black: '#2a2522', red: '#c0392b', white: '#ece8dc' };
-const CONTENTS = { formula: 'Formula', breastmilk: 'Breast milk', mixed: 'Mixed' };
+const CONTENTS = { formula: 'Formula', breastmilk: 'Milk', mixed: 'Mixed' };
 
 const activeOf = (type) => S.active.find((e) => e.type === type);
 
@@ -362,7 +362,7 @@ function renderSettings() {
     <h2>Nutrition</h2>
     <div class="card" id="nutrition">
       <div class="settings-row"><span>Formula<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="formula_kcal_oz" value="${S.prefs.formula_kcal_oz ?? 20}"></div>
-      <div class="settings-row"><span>Breast milk<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="breastmilk_kcal_oz" value="${S.prefs.breastmilk_kcal_oz ?? 20}"></div>
+      <div class="settings-row"><span>Milk<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="breastmilk_kcal_oz" value="${S.prefs.breastmilk_kcal_oz ?? 20}"></div>
       <div class="settings-row"><span>Solid foods<div class="muted">${S.foods.length} foods with calories</div></span><button class="btn small" id="foodsBtn">Edit</button></div>
     </div>
     ${phoneSection()}
