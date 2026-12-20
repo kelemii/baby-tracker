@@ -9,10 +9,11 @@ By default the add-on exposes no ports. It is only reachable through Home Assist
 
 ## Phone app access (optional)
 
-`direct_access` turns on a second, HTTPS-only listener for the Baby Tracker iPhone
-app, so the phone doesn't go through Home Assistant. To use it:
+**Phone app access** turns on a second, HTTPS-only listener for the Baby Tracker
+iPhone app, so the phone doesn't go through Home Assistant. To use it:
 
-1. Turn on `direct_access`, and under **Network** give "Phone app (HTTPS)" a port
+1. On the add-on's **Configuration** tab, turn on **Phone app access**, and under
+   **Network** give "Phone app (HTTPS)" a port
    (e.g. 8443). With no port set, nothing is exposed.
 2. Restart, then in the tracker open **Settings → Phone app** and add a phone. Open
    the setup link on the iPhone.
@@ -21,7 +22,10 @@ Every request on that port needs a phone token (created only from inside Home
 Assistant, stored hashed, revocable). An IP that makes 10 unauthenticated requests
 in 10 minutes is ignored for an hour. A self-signed certificate is generated
 automatically and pinned by the app; to use your own, put it in `/ssl` and set
-`direct_certfile` and `direct_keyfile` (e.g. `fullchain.pem`, `privkey.pem`).
+**Certificate file** and **Private key file** (e.g. `fullchain.pem`, `privkey.pem`).
+
+(If you edit the configuration as YAML, these options are called `direct_access`,
+`direct_certfile` and `direct_keyfile`.)
 
 Reach this port over a VPN rather than forwarding it to the internet. See
 `docs/NETWORK.md` in the repository for a UniFi walkthrough.

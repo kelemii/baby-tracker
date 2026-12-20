@@ -1,3 +1,6 @@
+## 1.11.2
+- Docs and the tracker's phone setup steps now use the option names shown in Home Assistant (**Phone app access**, **Certificate file**, **Private key file**) instead of their internal names (`direct_access`, etc.), which only appear when editing the configuration as YAML.
+
 ## 1.11.1
 - Bottle: "Breast milk" is now just "Milk" (in the bottle form, History and the calorie settings). Existing bottles keep their calories.
 

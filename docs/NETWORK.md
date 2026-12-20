@@ -135,7 +135,7 @@ What the phone port does on its own, whichever plan you use:
   setup link carries that certificate's fingerprint, so the app accepts that
   exact certificate and no other (certificate pinning). If you have a real
   certificate in `/ssl` (e.g. from the Let's Encrypt or DuckDNS add-on), set
-  `direct_certfile` / `direct_keyfile` and it uses that instead.
+  **Certificate file** / **Private key file** and it uses that instead.
 * **Every request needs a phone token.** Tokens are 256-bit random values, shown
   once, and stored only as hashes. Remove a phone in Settings → Phone app and
   it's locked out immediately.

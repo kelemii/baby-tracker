@@ -1,5 +1,5 @@
 name: Baby Tracker
-version: "1.11.1"
+version: "1.11.2"
 slug: baby_tracker
 description: Track feeds, diapers, sleep and growth from your phone.
 url: https://github.com/kelemii/baby-tracker
@@ -21,7 +21,7 @@ map:
 ports:
   8443/tcp: null
 ports_description:
-  8443/tcp: Phone app (HTTPS, only used when direct_access is on)
+  8443/tcp: Phone app (HTTPS, only used when Phone app access is on)
 options:
   sensors: true
   direct_access: false

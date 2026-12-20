@@ -21,7 +21,7 @@ async function phoneSheet() {
       <p class="muted">The iPhone app connects straight to this add-on over HTTPS on its own port, so it is off until you turn it on:</p>
       <ol class="steps">
         <li>In Home Assistant open <b>Settings → Add-ons → Baby Tracker → Configuration</b>.</li>
-        <li>Turn on <b>direct_access</b>.</li>
+        <li>Turn on <b>Phone app access</b>.</li>
         <li>Under <b>Network</b>, enter a port for "Phone app (HTTPS)", for example <b>8443</b>.</li>
         <li>Save and restart the add-on, then come back here.</li>
       </ol>
