@@ -5,7 +5,7 @@ It runs on your Home Assistant Raspberry Pi, and you open it from the Home Assis
 Companion app, so it works anywhere your Home Assistant does. It also publishes
 sensors to Home Assistant for dashboards and automations.
 
-**What you can log:** bottle feeds (amount and formula, breast milk or mixed), solids
+**What you can log:** bottle feeds (amount and formula, milk or mixed), solids
 (type any foods, or pick from recently eaten ones, with a rough portion and calories), diapers (wet/dirty/both/dry plus colour), sleep and tummy time (live timers or past entries),
 growth (weight/length/head), medicine, temperature, baths and notes, plus upcoming appointments.
 
@@ -168,7 +168,7 @@ entities:
 ## Calories
 
 - **Bottles** use the calories per fl oz under **Settings → Nutrition**. The default is 20 kcal
-  per fl oz for both formula and breast milk; check your formula's label.
+  per fl oz for both formula and milk; check your formula's label.
 - **Solids**: type each food and tap the closest portion (1 tsp up to ½ cup / 4 oz; these are
   estimates). Tick **Choose from recent foods** to pick from what was eaten in the last 30 days,
   most eaten this week first, with how many times each was eaten this week. Calories fill in from
