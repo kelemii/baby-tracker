@@ -6,6 +6,7 @@ enum WebProblem: Equatable {
     case offline(String)
     case unauthorized
     case blocked
+    case wrongCertificate   // the server's certificate is not the one this phone was paired with
 
     var isOffline: Bool {
         if case .offline = self { return true }
@@ -79,6 +80,7 @@ struct ProblemView: View {
         case .offline: return "wifi.exclamationmark"
         case .unauthorized: return "person.crop.circle.badge.xmark"
         case .blocked: return "hand.raised"
+        case .wrongCertificate: return "lock.slash"
         }
     }
     private var title: String {
@@ -86,6 +88,7 @@ struct ProblemView: View {
         case .offline: return "Can't reach the tracker"
         case .unauthorized: return "This phone was signed out"
         case .blocked: return "Temporarily blocked"
+        case .wrongCertificate: return "This isn't the server you paired with"
         }
     }
     private var message: String {
@@ -96,6 +99,8 @@ struct ProblemView: View {
             return "This phone's access was removed in Home Assistant. Create a new setup link there and open it on this phone."
         case .blocked:
             return "Too many failed sign-in attempts came from this network. Try again in an hour."
+        case .wrongCertificate:
+            return "The server's certificate is different from the one this phone was paired with, so nothing was sent to it. If you reinstalled the add-on or changed its certificate, tap Set up again and pair with a new link from Home Assistant. Otherwise, check which network you're on."
         }
     }
 }
@@ -113,7 +118,7 @@ struct TrackerWebView: UIViewRepresentable {
         // window.webkit.messageHandlers.bt: the page tells the app what changed
         // (to reschedule reminders) and reads/sets the reminder switches.
         configuration.userContentController.addScriptMessageHandler(
-            ScriptBridge(host: config.url.host), contentWorld: .page, name: "bt")
+            ScriptBridge(host: config.url.host, port: config.url.port), contentWorld: .page, name: "bt")
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
@@ -206,6 +211,10 @@ struct TrackerWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
                      completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
             let (disposition, credential) = Trust.evaluate(challenge, config: config)
+            if disposition == .cancelAuthenticationChallenge {
+                // the load now ends as "cancelled", which report() ignores: say why here
+                parent.problem = .wrongCertificate
+            }
             completionHandler(disposition, credential)
         }
 
@@ -288,7 +297,9 @@ struct TrackerWebView: UIViewRepresentable {
                       suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let destination = dir.appendingPathComponent(suggestedFilename)
+            // the name comes from the server: keep only its last part, so it stays inside `dir`
+            let name = (suggestedFilename as NSString).lastPathComponent
+            let destination = dir.appendingPathComponent(name.isEmpty || name == ".." ? "download" : name)
             downloadURL = destination
             completionHandler(destination)
         }
@@ -351,17 +362,24 @@ struct TrackerWebView: UIViewRepresentable {
     }
 }
 
-/// Messages from the page (only from the paired server's own pages).
+/// Messages from the page (only from the paired server's own pages: same
+/// scheme, host and port, so another service on the same machine doesn't count).
 final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
     private let host: String?
+    private let port: Int
 
-    init(host: String?) { self.host = host?.lowercased() }
+    init(host: String?, port: Int?) {
+        self.host = host?.lowercased()
+        self.port = port ?? 443
+    }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         guard message.frameInfo.isMainFrame,
               message.frameInfo.securityOrigin.protocol == "https",
               message.frameInfo.securityOrigin.host.lowercased() == host,
+              // WebKit reports 0 for a scheme's default port
+              (message.frameInfo.securityOrigin.port == 0 ? 443 : message.frameInfo.securityOrigin.port) == port,
               let body = message.body as? [String: Any],
               let type = body["type"] as? String else {
             replyHandler(nil, "not allowed")

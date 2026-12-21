@@ -33,8 +33,13 @@ function openTimePicker(field) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(today, -i));
   const dayName = (d, i) => (i === 0 ? 'Today' : i === 1 ? 'Yesterday' : `${new Date(d).toLocaleDateString([], { weekday: 'short' })} ${new Date(d).getDate()}`);
 
-  dialogDone?.(false);
-  const wrap = $('#dialogWrap'), box = $('#dialog');
+  const wrap = $('#dialogWrap'), box = $('#dialog'), backdrop = $('.sheet-backdrop', wrap);
+  // The picker uses the same dialog box as other dialogs. If the time field is
+  // inside one (retyping a scanned entry), set that dialog's content aside and
+  // put it back afterwards; otherwise close whatever dialog was open.
+  const under = !wrap.hidden && box.contains(field)
+    ? { nodes: [...box.childNodes], done: dialogDone, backdrop: backdrop.onclick } : null;
+  if (under) under.nodes.forEach((n) => n.remove()); else dialogDone?.(false);
   box.innerHTML = `<h3>${esc(label)}</h3>
     <div class="tp-days chips">
       ${days.map((d, i) => `<button type="button" class="chip" data-day="${d}">${dayName(d, i)}</button>`).join('')}
@@ -48,8 +53,11 @@ function openTimePicker(field) {
     <div class="hint tp-warn" hidden>That's in the future.</div>
     <div class="sheet-foot"><button type="button" class="btn" data-now>Now</button><button type="button" class="btn primary" data-done>Done</button></div>`;
   wrap.hidden = false;
-  dialogDone = () => { wrap.hidden = true; dialogDone = null; };
-  $('.sheet-backdrop', wrap).onclick = () => dialogDone();
+  dialogDone = () => {
+    if (under) { box.replaceChildren(...under.nodes); dialogDone = under.done; backdrop.onclick = under.backdrop; }
+    else { wrap.hidden = true; dialogDone = null; }
+  };
+  backdrop.onclick = () => dialogDone();
 
   const wheels = Object.fromEntries($$('[data-wheel]', box).map((w) => [w.dataset.wheel, w]));
   const parts = () => { const d = new Date(cur); const h = d.getHours(); return { h: H12 ? (h % 12 || 12) : h, m: d.getMinutes(), ap: h >= 12 ? 1 : 0 }; };
@@ -66,6 +74,7 @@ function openTimePicker(field) {
     paint();
   };
   const paint = () => {
+    if (!$('.tp-other', box)) return; // closed (a wheel can still be settling)
     const d0 = startOfDay(cur);
     $$('[data-day]', box).forEach((b) => b.classList.toggle('on', +b.dataset.day === d0));
     $('.tp-other', box).classList.toggle('on', d0 < days[6]);
@@ -74,6 +83,7 @@ function openTimePicker(field) {
   };
   // Read the wheels back into `cur` (keeping its day).
   const read = () => {
+    if (!$('.tp-other', box)) return;
     const v = (k) => { const w = wheels[k]; const items = $$('.wheel-i', w); const i = Math.max(0, Math.min(items.length - 1, Math.round(w.scrollTop / ROW))); items.forEach((el, j) => el.classList.toggle('on', j === i)); return +items[i].dataset.v; };
     let h = v('h');
     if (H12) h = (h % 12) + (v('ap') ? 12 : 0);
@@ -94,8 +104,8 @@ function openTimePicker(field) {
     read();
     input.value = toInput(cur);
     btn.innerHTML = whenLabel(cur);
+    dialogDone(); // first, so a dialog underneath is back in place when it hears the change
     input.dispatchEvent(new Event('change', { bubbles: true }));
-    dialogDone();
   };
   requestAnimationFrame(() => show(false));
 }

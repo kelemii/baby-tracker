@@ -1,0 +1,4 @@
+# What the add-on needs beyond Python's standard library: Anthropic's SDK, used
+# only to scan handwritten notes. requirements.txt is made from this file; see
+# the top of that file for how.
+anthropic==2.23.0

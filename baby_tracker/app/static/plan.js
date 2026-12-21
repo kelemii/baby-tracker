@@ -22,7 +22,7 @@ function bottleKcal(d) {
 }
 function entryKcal(e) {
   if (e.type !== 'feed') return 0;
-  return e.data.method === 'bottle' ? bottleKcal(e.data) : +e.data.kcal || 0;
+  return e.data?.method === 'bottle' ? bottleKcal(e.data) : +e.data?.kcal || 0;
 }
 const kcalIn = (list, from, to) => list.filter((e) => e.start >= from && e.start < to).reduce((a, e) => a + entryKcal(e), 0);
 
@@ -52,7 +52,7 @@ function kcalCard(eaten) {
 }
 
 // ---------------------------------------------------------------- solid foods
-const foods = () => [...(S.foods || [])].sort((a, b) => a.name.localeCompare(b.name));
+const foods = () => [...(S.foods || [])].sort((a, b) => String(a.name).localeCompare(String(b.name)));
 
 function foodsSheet(onDone, editing) {
   const list = foods();
@@ -102,18 +102,19 @@ function planConfig(b) {
   const c = Object.fromEntries(Object.keys(d).map((k) => [k, s[k] ?? d[k]]));
   return { ...c, defaults: d };
 }
-const atTime = (day, hhmm) => { const [h, m] = hhmm.split(':').map(Number); const d = new Date(day); d.setHours(h, m, 0, 0); return d.getTime(); };
+const atTime = (day, hhmm) => { const [h, m] = String(hhmm).split(':').map(Number); const d = new Date(day); d.setHours(h || 0, m || 0, 0, 0); return d.getTime(); };
 const ymd = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
 const hm = (min) => (min >= 60 ? `${Math.floor(min / 60)}h${min % 60 ? ` ${min % 60}m` : ''}` : `${min}m`);
 
 function dayStart(list, day) {
   const s = baby()?.settings?.wake_today;
   if (s && s.date === ymd(day)) return { t: atTime(day, s.time), how: 'set by you', manual: true };
-  const from = day + 4 * HOUR;
-  const woke = list.filter((e) => e.type === 'sleep' && e.end != null && e.end >= from && e.end < day + 12 * HOUR && e.end - e.start >= 2 * HOUR)
+  // clock times, not hours after midnight: a day with a clock change is 23 or 25 hours long
+  const from = atTime(day, '04:00');
+  const woke = list.filter((e) => e.type === 'sleep' && e.end != null && e.end >= from && e.end < atTime(day, '12:00') && e.end - e.start >= 2 * HOUR)
     .sort((a, b) => a.end - b.end)[0];
   if (woke) return { t: woke.end, how: 'woke up' };
-  const first = list.filter((e) => ['feed', 'diaper'].includes(e.type) && e.start >= from && e.start < day + DAY).sort((a, b) => a.start - b.start)[0];
+  const first = list.filter((e) => ['feed', 'diaper'].includes(e.type) && e.start >= from && e.start < addDays(day, 1)).sort((a, b) => a.start - b.start)[0];
   if (first) return { t: first.start, how: `first ${first.type === 'feed' ? 'feed' : 'diaper change'}` };
   return null;
 }
@@ -139,7 +140,7 @@ function buildPlan(c, W, day) {
   const bath = atTime(day, c.bath);
   if (bath > W && bath < B) items.push({ t: bath, kind: 'bath', icon: '🛁', label: 'Bath' });
   for (const a of S.appointments || []) {
-    if (a.start >= day && a.start < day + DAY) items.push({ t: a.start, kind: 'appt', icon: '🩺', label: esc(a.title), sub: esc(a.location || ''), appt: a.id });
+    if (a.start >= day && a.start < addDays(day, 1)) items.push({ t: a.start, kind: 'appt', icon: '🩺', label: esc(a.title), sub: esc(a.location || ''), appt: a.id });
   }
   items.push({ t: B, kind: 'bed', icon: '🌙', label: 'Bedtime' });
   return items.sort((a, b) => a.t - b.t);

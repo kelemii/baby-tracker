@@ -6,7 +6,9 @@ the phone's sign-in link. It shows the same tracker as in Home Assistant, plus:
 
 * Its own icon, opens full screen straight into the tracker (no HA login).
 * The sign-in token is kept in the iOS Keychain (this device only).
-* Certificate pinning: it only talks to *your* server's certificate.
+* Certificate pinning: when paired with the add-on's own (self-signed)
+  certificate it accepts that exact certificate and no other. If the
+  certificate changes, the app says so and has to be paired again.
 * Pull down to refresh; refreshes when you come back to the app.
 * "Can't reach the tracker" screen with Retry (e.g. VPN off).
 * CSV export opens the share sheet (save to Files, AirDrop, etc.).
@@ -60,6 +62,9 @@ a small fix.
 
 The setup link is shown once and works like a password. To sign a phone out,
 press **Remove** next to it in the same screen.
+
+If the app is already paired and a setup link is opened, it asks before
+switching to the server in that link. Say yes only to a link you just created.
 
 ## The widget
 

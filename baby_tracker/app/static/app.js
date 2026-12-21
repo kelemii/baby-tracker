@@ -5,6 +5,7 @@
 // ---------------------------------------------------------------- utilities
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const ownKey = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const MIN = 60e3, HOUR = 3600e3, DAY = 86400e3;
 const OZ = 29.5735, LB = 453.592, IN = 2.54;
@@ -15,6 +16,7 @@ async function api(method, path, body) {
   try {
     const r = await fetch('api/' + path, opts);
     const data = await r.json().catch(() => ({}));
+    if (r.status === 401) signedOut();
     if (!r.ok) throw new Error(data.error || r.statusText);
     $('#sync').classList.remove('err');
     if (method !== 'GET') nativeChanged();
@@ -23,6 +25,15 @@ async function api(method, path, body) {
     $('#sync').classList.add('err');
     throw e;
   }
+}
+
+// The phone port answers 401 once this phone has been removed in Home Assistant.
+// Asking again every 20 seconds would only get this network locked out for an
+// hour (see direct.py), so the page stops refreshing itself.
+function signedOut() {
+  if (S.signedOut) return;
+  S.signedOut = true;
+  toast('This phone was signed out. Pair it again from Home Assistant.');
 }
 
 const startOfDay = (ms) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); };
@@ -53,7 +64,8 @@ function dayLabel(ms) {
 function babyAge(birth) {
   if (!birth) return '';
   const b = new Date(birth + 'T00:00:00');
-  const days = Math.floor((startOfDay(Date.now()) - b.getTime()) / DAY);
+  // midnight to midnight, rounded: a day with a clock change is 23 or 25 hours long
+  const days = Math.round((startOfDay(Date.now()) - b.getTime()) / DAY);
   if (days < 0) return `due in ${-days} days`;
   if (days < 14) return `${days} day${days === 1 ? '' : 's'} old`;
   if (days < 91) { const w = Math.floor(days / 7), d = days % 7; return `${w} weeks${d ? `, ${d} day${d === 1 ? '' : 's'}` : ''} old`; }
@@ -108,6 +120,9 @@ const CONTENTS = { formula: 'Formula', breastmilk: 'Milk', mixed: 'Mixed' };
 
 const activeOf = (type) => S.active.find((e) => e.type === type);
 
+// Text for one entry: { icon, title, det }. `title` and `det` are plain text made
+// from what was typed, scanned or imported: always put them into the page with
+// esc() (or textContent), never as HTML.
 function describe(e) {
   const d = e.data || {};
   const t = TYPES[e.type] || { icon: '•', label: e.type };
@@ -118,13 +133,14 @@ function describe(e) {
       if (d.method === 'bottle') { title = 'Bottle'; det = `${[vol(d.amount), CONTENTS[d.contents]].filter(Boolean).join(' ')} · ${kcalFmt(bottleKcal(d))}`; }
       else {
         title = 'Solids';
-        det = d.items?.length ? d.items.map((i) => `${i.name}${i.amount ? ` ${i.amount}${i.unit ? ` ${i.unit}` : ''}` : ''}`).join(', ') : [d.food, d.amount].filter(Boolean).join(' · ');
-        const served = d.items?.length ? servedTotal(d.items) : 0;
+        const items = solidItems(d);
+        det = items.length ? items.map((i) => `${i.name}${i.amount ? ` ${i.amount}${i.unit ? ` ${i.unit}` : ''}` : ''}`).join(', ') : [d.food, d.amount].filter(Boolean).join(' · ');
+        const served = items.length ? servedTotal(items) : 0;
         if (served > (+d.kcal || 0) + 0.05) det += ` · ${Math.round(d.kcal || 0)} of ${kcalFmt(served)}`;
         else if (d.kcal) det += ` · ${kcalFmt(d.kcal)}`;
       }
       break;
-    case 'diaper': det = DIAPER[d.kind]?.[1] || ''; if (d.color) det += ` · ${d.color}`; title = `Diaper`; break;
+    case 'diaper': det = (ownKey(DIAPER, d.kind) && DIAPER[d.kind][1]) || ''; if (d.color) det += ` · ${d.color}`; title = `Diaper`; break;
     case 'sleep': det = sleepDetail(e); break;
     case 'tummy': det = e.end == null ? `${fmtDur(dur)} · in progress` : fmtDur(dur); break;
     case 'growth': det = [weight(d.weight), d.length && len(d.length), d.head && `head ${len(d.head)}`].filter(Boolean).join(' · '); break;
@@ -133,14 +149,16 @@ function describe(e) {
   }
   if (e.note) det = det ? `${det} · ${e.note}` : e.note;
   const solids = e.type === 'feed' && d.method === 'solids';
-  const icon = e.type === 'diaper' && d.kind ? DIAPER[d.kind][0].slice(0, 2) : solids ? '🥣' : t.icon;
-  return { icon, title, det };
+  const icon = e.type === 'diaper' && ownKey(DIAPER, d.kind) ? DIAPER[d.kind][0].slice(0, 2) : solids ? '🥣' : t.icon;
+  return { icon, title, det: String(det) };
 }
+// the foods of a solids entry, whatever shape its details are in
+const solidItems = (d) => (Array.isArray(d?.items) ? d.items.filter((i) => i && typeof i === 'object') : []);
 
 // ---------------------------------------------------------------- data loading
 async function loadState() {
   const st = await api('GET', `state${S.babyId ? `?baby_id=${S.babyId}` : ''}`);
-  Object.assign(S, { babies: st.babies, prefs: st.prefs, foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, user: st.user, direct: !!st.direct });
+  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: st.prefs, foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, user: st.user, direct: !!st.direct });
   if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
   if (S.babyId) S.today = await entries(startOfDay(Date.now()));
   if (S.nativeBaby !== S.babyId) { S.nativeBaby = S.babyId; nativeChanged(); } // the app times reminders for this baby
@@ -189,8 +207,38 @@ function renderWelcome() {
     <div style="font-size:54px">👶</div>
     <h3 style="margin:8px 0">Welcome!</h3>
     <p class="muted">Add your baby to start tracking feeds, diapers, sleep and more.</p>
-    <button class="btn primary block" id="addBaby">Add baby</button></div>`;
+    <button class="btn primary block" id="addBaby">Add baby</button></div>${deletedBabiesHtml()}`;
   $('#addBaby').onclick = () => babySheet();
+  wireDeletedBabies();
+}
+
+// Deleted babies are kept for 30 days and can be brought back. Removing one for
+// good before then is only offered inside Home Assistant (the phone port refuses it).
+function deletedBabiesHtml() {
+  if (!S.deletedBabies?.length) return '';
+  const until = (ms) => new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return `<h2>Recently deleted</h2>
+    <div class="card">${S.deletedBabies.map((d) => `<div class="settings-row"><div><b>${esc(d.name)}</b>
+      <div class="muted">${+d.entries} entr${+d.entries === 1 ? 'y' : 'ies'} · kept until ${esc(until(d.restore_until))}</div></div>
+      <span class="row-btns"><button class="btn small" data-restore="${+d.id}">Restore</button>${S.direct ? '' : `<button class="btn small danger" data-forever="${+d.id}">Remove now</button>`}</span></div>`).join('')}</div>`;
+}
+function wireDeletedBabies() {
+  const find = (id) => S.deletedBabies.find((d) => d.id === +id);
+  $$('[data-restore]').forEach((b) => (b.onclick = async () => {
+    const d = find(b.dataset.restore);
+    try {
+      await api('POST', `restore/${d.id}`);
+      S.babyId = d.id; localStorage.setItem('babyId', d.id); // show the baby that just came back
+      await refresh(); toast(`${d.name} is back`);
+    } catch (err) { toast(err.message); }
+  }));
+  $$('[data-forever]').forEach((b) => (b.onclick = async () => {
+    const d = find(b.dataset.forever);
+    const typed = await confirmTyped(`Remove ${d.name} and all ${d.entries} entries for good? This cannot be undone.`, d.name, 'Remove for good');
+    if (!typed) return;
+    try { await api('DELETE', `babies/${d.id}?forever=1&confirm=${encodeURIComponent(typed)}`); await refresh(); toast(`${d.name} removed`); }
+    catch (err) { toast(err.message); }
+  }));
 }
 
 function timerCard(e) {
@@ -235,8 +283,8 @@ function renderHome() {
     </div>
     <h2>Since last</h2>
     <div class="since-grid">
-      ${since('feed', feedLast, feedLast ? `${fmtTime(feedLast.start)} · ${describe(feedLast).title}` : '')}
-      ${since('diaper', diaperLast, diaperLast ? `${fmtTime(diaperLast.start)} · ${describe(diaperLast).det}` : '')}
+      ${since('feed', feedLast, feedLast ? `${fmtTime(feedLast.start)} · ${esc(describe(feedLast).title)}` : '')}
+      ${since('diaper', diaperLast, diaperLast ? `${fmtTime(diaperLast.start)} · ${esc(describe(diaperLast).det)}` : '')}
       ${activeSleep ? since('sleep', activeSleep, nightWake ? `woke ${fmtTime(nightWake.start)}` : `since ${fmtTime(activeSleep.start)}`) : since('sleep', sleepLast, sleepLast ? `woke ${fmtTime(sleepLast.end)}` : '')}
     </div>
     <h2>Today</h2>
@@ -351,9 +399,10 @@ function renderSettings() {
   const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<label><input type="radio" name="${key}" value="${v}" ${S.prefs[key] === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
   $('#view').innerHTML = `
     <h2>Babies</h2>
-    <div class="card">${S.babies.map((b) => `<div class="settings-row"><div><b>${esc(b.name)}</b><div class="muted">${b.birth ? `Born ${new Date(b.birth + 'T00:00').toLocaleDateString()}` : 'No birth date'}</div></div>
+    <div class="card">${S.babies.map((b) => `<div class="settings-row"><div><b>${esc(b.name)}</b><div class="muted">${b.birth ? `Born ${esc(new Date(b.birth + 'T00:00').toLocaleDateString())}` : 'No birth date'}</div></div>
       <button class="btn small" data-baby="${b.id}">Edit</button></div>`).join('')}
       <div class="settings-row"><button class="link" id="addBaby">+ Add another baby</button></div></div>
+    ${deletedBabiesHtml()}
     <h2>Units</h2>
     <div class="card" id="units">
       <div class="settings-row"><span>Volume</span>${seg('volume', [['oz', 'oz'], ['ml', 'ml']])}</div>
@@ -363,13 +412,13 @@ function renderSettings() {
     </div>
     <h2>Nutrition</h2>
     <div class="card" id="nutrition">
-      <div class="settings-row"><span>Formula<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="formula_kcal_oz" value="${S.prefs.formula_kcal_oz ?? 20}"></div>
-      <div class="settings-row"><span>Milk<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="breastmilk_kcal_oz" value="${S.prefs.breastmilk_kcal_oz ?? 20}"></div>
+      <div class="settings-row"><span>Formula<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="formula_kcal_oz" value="${esc(S.prefs.formula_kcal_oz ?? 20)}"></div>
+      <div class="settings-row"><span>Milk<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="breastmilk_kcal_oz" value="${esc(S.prefs.breastmilk_kcal_oz ?? 20)}"></div>
       <div class="settings-row"><span>Solid foods<div class="muted">${S.foods.length} foods with calories</div></span><button class="btn small" id="foodsBtn">Edit</button></div>
     </div>
     <h2>Pet</h2>
     <div class="card" id="pet">
-      <div class="settings-row"><span>Morning feeding<div class="muted">Shows on Home until marked fed. Clear the time to turn it off.</div></span><input class="mini pet-in" type="time" name="pet_time" value="${S.prefs.pet_time || ''}"></div>
+      <div class="settings-row"><span>Morning feeding<div class="muted">Shows on Home until marked fed. Clear the time to turn it off.</div></span><input class="mini pet-in" type="time" name="pet_time" value="${esc(S.prefs.pet_time || '')}"></div>
       <div class="settings-row"><span>Pet's name</span><input class="mini pet-in" type="text" name="pet_name" placeholder="the pet" maxlength="30" autocomplete="off" value="${esc(S.prefs.pet_name || '')}"></div>
     </div>
     ${phoneSection()}
@@ -382,6 +431,7 @@ function renderSettings() {
       <div class="settings-row"><span class="muted">Data is stored on your Home Assistant server and included in its backups.${S.user ? ` Signed in as ${esc(S.user)}.` : ''}</span></div>
     </div>`;
   $('#addBaby').onclick = () => babySheet();
+  wireDeletedBabies();
   $('#importBtn').onclick = () => importSheet();
   $('#scanBtn').onclick = () => scanSheet();
   $('#foodsBtn').onclick = () => foodsSheet();
@@ -412,10 +462,16 @@ function openSheet(html, mount) {
   mount?.($('#sheet'));
 }
 function closeSheet() {
+  draft = null;
+  // closing an entry form opened from the import list goes back to the list, not out of it
+  if (review?.editing) return showReview();
+  review = null;
   $('#sheetWrap').hidden = true;
   document.body.style.overflow = '';
 }
-$('#sheetWrap').addEventListener('click', (e) => { if (e.target.dataset.close != null) closeSheet(); });
+// the backdrop, and any close button a sheet didn't wire itself (one that did has
+// already run closeSheet; running it again here would close the import list too)
+$('#sheetWrap').addEventListener('click', (e) => { if (e.target.dataset.close != null && !e.target.onclick) closeSheet(); });
 
 // Swipe down to close: drag the sheet by its top, or from anywhere while its
 // content is scrolled to the top. A long or quick drag closes it; a short one
@@ -493,6 +549,28 @@ function confirmSheet(message, { ok = 'OK', danger = false } = {}) {
 }
 swipeToClose($('#dialog'), () => dialogDone?.(false));
 
+// A confirmation that needs `expected` (a name) typed in. Resolves to what was
+// typed, or false. The server checks the name again.
+function confirmTyped(message, expected, ok = 'Delete') {
+  dialogDone?.(false);
+  return new Promise((resolve) => {
+    const wrap = $('#dialogWrap'), box = $('#dialog');
+    box.innerHTML = `<p class="dialog-msg"></p>
+      <label class="field"><span class="typed-ask"></span><input type="text" id="typedName" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <div class="sheet-foot"><button type="button" class="btn" data-no>Cancel</button><button type="button" class="btn danger-fill" data-yes disabled></button></div>`;
+    $('.dialog-msg', box).textContent = message;
+    $('.typed-ask', box).textContent = `Type “${expected}” to confirm`;
+    const input = $('#typedName', box), yes = $('[data-yes]', box);
+    yes.textContent = ok;
+    input.oninput = () => { yes.disabled = input.value.trim().toLowerCase() !== expected.trim().toLowerCase(); };
+    wrap.hidden = false;
+    dialogDone = (v) => { wrap.hidden = true; dialogDone = null; resolve(v); };
+    $('[data-no]', box).onclick = () => dialogDone(false);
+    yes.onclick = () => dialogDone(input.value);
+    $('.sheet-backdrop', wrap).onclick = () => dialogDone(false);
+  });
+}
+
 const F = {
   time: (name, label, ms, id = '') => `<div class="field" data-when><span>${label}</span><input type="hidden" name="${name}"${id ? ` id="${id}"` : ''} value="${ms ? toInput(ms) : ''}"><button type="button" class="when-btn">${whenLabel(ms)}</button></div>`,
   num: (name, label, val, unit = '', step = 'any') => `<label class="field"><span>${label}</span><div class="unit"><input type="number" inputmode="decimal" step="${step}" min="0" name="${name}" value="${esc(val ?? '')}">${unit ? `<em>${unit}</em>` : ''}</div></label>`,
@@ -504,8 +582,14 @@ const F = {
 };
 const title = (type, text) => `<h3><span>${TYPES[type].icon}</span>${text}</h3>`;
 
+// While set, the next entry form edits an entry that is not saved yet (a row of
+// the import list, see import.js): { done(entry) } gets what the form built
+// instead of it being saved.
+let draft = null;
+
 // Wires a <form> inside the sheet: submit -> build(entry from FormData) -> save
 function formSheet(html, entry, build) {
+  const d = draft; draft = null;
   openSheet(`<form novalidate>${html}</form>`, (el) => {
     const form = $('form', el);
     form.onsubmit = async (ev) => {
@@ -514,6 +598,7 @@ function formSheet(html, entry, build) {
       try {
         const out = build(fd);
         if (!out) return;
+        if (d) return d.done(out);
         await save({ ...(entry?.id ? { id: entry.id } : {}), ...out });
         closeSheet();
         toast(`${TYPES[out.type || entry.type].label} saved`);
@@ -578,9 +663,11 @@ function timerSheet(type, entry) {
         <div class="clock" data-tick="${act.id}"></div></div>
       ${wakesOf(act).length ? `${sleepStatsHtml(act)}<div class="card">${sleepBar(act)}</div>${sleepTimeline(act)}` : ''}
       ${F.time('', 'Went to sleep', act.start, 'tStart')}
+      ${liveWakesField(act)}
       <div class="sheet-foot"><button class="btn danger" id="tDiscard">Discard</button>
-        <button class="btn" id="tWake">${w ? '😴 Back asleep' : '👀 Awake'}</button><button class="btn primary" id="tStop">Stop</button></div>`, () => {
+        <button class="btn" id="tWake">${w ? '😴 Back asleep' : '👀 Awake'}</button><button class="btn primary" id="tStop">Stop</button></div>`, (el) => {
       $('#tStart').onchange = async (ev) => { const s = fromInput(ev.target.value); if (s && s <= Date.now()) { await save({ id: act.id, start: s }); tick(); } };
+      wireLiveWakes(el, act);
       $('#tWake').onclick = async () => { closeSheet(); await (w ? markAsleep(act) : markAwake(act)); };
       $('#tStop').onclick = async () => { closeSheet(); await stopSleep(act); };
       $('#tDiscard').onclick = async () => { closeSheet(); await remove(act); };
@@ -638,7 +725,7 @@ function diaperSheet(entry) {
   $$('input[name="color"]', $('#sheet')).forEach((r) => r.addEventListener('click', function () {
     if (this.dataset.was === '1') { this.checked = false; this.dataset.was = ''; } else { $$('input[name="color"]').forEach((x) => (x.dataset.was = '')); this.dataset.was = '1'; }
   }));
-  if (d.color) { const r = $(`input[name="color"][value="${d.color}"]`); if (r) r.dataset.was = '1'; }
+  if (d.color) { const r = $$('input[name="color"]', $('#sheet')).find((x) => x.value === d.color); if (r) r.dataset.was = '1'; }
 }
 
 function growthSheet(entry) {
@@ -702,10 +789,15 @@ function babySheet(b) {
     };
     const del = $('#delBaby', el);
     if (del) del.onclick = async () => {
-      if (!(await confirmSheet(`Delete ${b.name} and ALL of their entries? This cannot be undone.`, { ok: 'Delete', danger: true }))) return;
-      await api('DELETE', `babies/${b.id}`);
+      const typed = await confirmTyped(`Delete ${b.name}? ${b.name} and everything logged for them will disappear from the app now. `
+        + `For 30 days you can bring them back under Settings → Babies. After that they are removed for good.`, b.name);
+      if (!typed) return;
+      try { await api('DELETE', `babies/${b.id}?confirm=${encodeURIComponent(typed)}`); } catch (err) { return toast(err.message); }
       if (S.babyId === b.id) { S.babyId = null; localStorage.removeItem('babyId'); }
       closeSheet(); await refresh();
+      toast(`${b.name} deleted`, 'Undo', async () => {
+        try { await api('POST', `restore/${b.id}`); S.babyId = b.id; localStorage.setItem('babyId', b.id); await refresh(); } catch (err) { toast(err.message); }
+      });
     };
   });
 }
@@ -766,7 +858,7 @@ document.addEventListener('click', async (ev) => {
 $('#babySwitch').onclick = babyPicker;
 
 // keep in sync with other caregivers
-document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#sheetWrap').hidden) refresh(); });
-setInterval(() => { if (!document.hidden && $('#sheetWrap').hidden && ['home', 'plan'].includes(S.tab)) refresh(); }, 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#sheetWrap').hidden && !S.signedOut) refresh(); });
+setInterval(() => { if (!document.hidden && $('#sheetWrap').hidden && !S.signedOut && ['home', 'plan'].includes(S.tab)) refresh(); }, 20000);
 
 refresh();

@@ -55,7 +55,7 @@ async function loadRecentFoods() {
   // newest first, so the first time we see a food is the latest
   for (const e of [...list].sort((a, b) => b.start - a.start)) {
     if (e.type !== 'feed' || e.data.method !== 'solids') continue;
-    const items = e.data.items?.length ? e.data.items : e.data.food ? [{ name: e.data.food, amount: e.data.amount, kcal: e.data.kcal }] : [];
+    const items = solidItems(e.data).length ? solidItems(e.data) : e.data.food ? [{ name: e.data.food, amount: e.data.amount, kcal: e.data.kcal }] : [];
     for (const it of items) {
       const k = foodKey(it.name);
       if (!k) continue;
@@ -123,7 +123,7 @@ function solidRow(it = {}, edit = false) {
 
 function solidsBody(entry) {
   const d = entry?.data || {};
-  const items = d.items?.length ? d.items : d.food ? [{ name: d.food, amount: d.amount, kcal: d.kcal }] : [{}];
+  const items = solidItems(d).length ? solidItems(d) : d.food ? [{ name: d.food, amount: d.amount, kcal: d.kcal }] : [{}];
   const showRecent = localStorage.getItem('showRecentFoods') === '1';
   return `<label class="check"><input type="checkbox" id="recentToggle" ${showRecent ? 'checked' : ''}><span>Choose from recent foods</span></label>
     <div id="recentList" class="card list-card recent-list" ${showRecent ? '' : 'hidden'}><div class="empty">Loading…</div></div>

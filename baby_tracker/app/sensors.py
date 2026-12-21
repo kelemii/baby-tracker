@@ -6,6 +6,7 @@ Home Assistant across restarts, so they are re-published every minute (which
 also keeps the "minutes since" sensors current) and right after every change.
 """
 import json
+import math
 import os
 import re
 import threading
@@ -50,19 +51,43 @@ def kcal_target(weight_g, months):
     return round(89 * weight_g / 1000 - 100 + extra)
 
 
+# One odd entry (an amount stored as text, say) must not stop every sensor from
+# updating, so stored values are read through these.
+def num(v, default=0.0):
+    """A finite number from a stored value, else `default`."""
+    if isinstance(v, bool):
+        return default
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return default
+    return f if math.isfinite(f) else default
+
+
+def loads(text):
+    """An entry's details (or a baby's settings) as a dict, {} if unreadable."""
+    try:
+        v = json.loads(text or "{}", parse_constant=lambda _: None)
+    except (ValueError, TypeError, RecursionError):
+        return {}
+    return v if isinstance(v, dict) else {}
+
+
 def entry_kcal(data, prefs):
     if data.get("method") == "bottle":
-        f = float(prefs.get("formula_kcal_oz") or 20)
-        b = float(prefs.get("breastmilk_kcal_oz") or 20)
+        f = num(prefs.get("formula_kcal_oz"), 20) or 20
+        b = num(prefs.get("breastmilk_kcal_oz"), 20) or 20
         per = b if data.get("contents") == "breastmilk" else (f + b) / 2 if data.get("contents") == "mixed" else f
-        return float(data.get("amount") or 0) / ML_PER_OZ * per
-    return float(data.get("kcal") or 0)
+        return num(data.get("amount")) / ML_PER_OZ * per
+    return num(data.get("kcal"))
 
 
 def wakes_of(data):
     """Night wakes inside a sleep: [{start, end}] with end None while awake now."""
     w = data.get("wakes") if isinstance(data, dict) else None
-    return sorted((x for x in (w or []) if isinstance(x, dict) and x.get("start")), key=lambda x: x["start"])
+    ok = [x for x in (w if isinstance(w, list) else [])
+          if isinstance(x, dict) and num(x.get("start"), None) and (x.get("end") is None or num(x["end"], None))]
+    return sorted(ok, key=lambda x: x["start"])
 
 
 def asleep_ms(start, end, data, from_ms, to_ms):
@@ -153,7 +178,7 @@ class Sensors:
         midnight = int(local_now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
 
         out = {}
-        for b in self.query("SELECT * FROM babies ORDER BY id"):
+        for b in self.query("SELECT * FROM babies WHERE deleted_at IS NULL ORDER BY id"):
             slug = slugify(b["name"], f"baby_{b['id']}")
             name = b["name"]
             base = {"baby": name}
@@ -164,7 +189,7 @@ class Sensors:
                 if not r:
                     return None
                 d = dict(r[0])
-                d["data"] = json.loads(d["data"] or "{}")
+                d["data"] = loads(d["data"])
                 return d
 
             mins = lambda ms: None if ms is None else max(0, int((now_ms - ms) // 60000))
@@ -175,7 +200,7 @@ class Sensors:
             if f:
                 fa.update(type=f["data"].get("method"), logged_by=f["created_by"] or None)
                 if f["data"].get("method") == "bottle":
-                    fa.update(amount=vol(f["data"].get("amount")), unit=unit, contents=f["data"].get("contents"))
+                    fa.update(amount=vol(num(f["data"].get("amount"), None)), unit=unit, contents=f["data"].get("contents"))
                 elif f["data"].get("food"):
                     fa["food"] = f["data"]["food"]
             out[f"sensor.{slug}_last_feed"] = (iso(f and f["start"], self.tz), fa)
@@ -198,7 +223,7 @@ class Sensors:
                                  "ORDER BY start DESC LIMIT 1", (b["id"],))
             s = last("sleep")
             # a night wake in a running sleep counts as awake
-            night = wakes_of(json.loads(running[0]["data"] or "{}")) if running else []
+            night = wakes_of(loads(running[0]["data"])) if running else []
             wake = night[-1] if night and night[-1].get("end") is None else None
             asleep = bool(running) and not wake
             sa = dict(base, friendly_name=f"{name} sleeping", icon="mdi:sleep" if asleep else "mdi:emoticon-happy-outline")
@@ -221,10 +246,10 @@ class Sensors:
                 "SELECT * FROM entries WHERE baby_id=? AND (start>=? OR end IS NULL OR end>=?)",
                 (b["id"], midnight, midnight))]
             for r in today:
-                r["data"] = json.loads(r["data"] or "{}")
+                r["data"] = loads(r["data"])
             started = [r for r in today if r["start"] >= midnight]
             feeds = [r for r in started if r["type"] == "feed"]
-            bottle_ml = sum(float(r["data"].get("amount") or 0) for r in feeds if r["data"].get("method") == "bottle")
+            bottle_ml = sum(num(r["data"].get("amount")) for r in feeds if r["data"].get("method") == "bottle")
             diapers = [r for r in started if r["type"] == "diaper"]
             sleep_ms = sum(asleep_ms(r["start"], min(r["end"] or now_ms, now_ms), r["data"], midnight, now_ms)
                            for r in today if r["type"] == "sleep")
@@ -251,7 +276,7 @@ class Sensors:
             w = self.query("SELECT start, json_extract(data,'$.weight') AS g FROM entries WHERE baby_id=? "
                            "AND type='growth' AND json_extract(data,'$.weight') IS NOT NULL "
                            "ORDER BY start DESC LIMIT 1", (b["id"],))
-            target = kcal_target(w[0]["g"] if w else None, age_months(b["birth"], local_now.date()))
+            target = kcal_target(num(w[0]["g"], None) if w else None, age_months(b["birth"], local_now.date()))
             out[f"sensor.{slug}_calories_today"] = (round(bottle_kcal + solids_kcal), dict(
                 base, friendly_name=f"{name} calories today", unit_of_measurement="kcal",
                 state_class="measurement", icon="mdi:food-apple-outline",
@@ -261,10 +286,12 @@ class Sensors:
 
             # bath: on from bath time (default 18:30) until a bath is logged today
             try:
-                settings = json.loads(b["settings"] or "{}")
-            except (KeyError, IndexError, ValueError):
+                settings = loads(b["settings"])
+            except (KeyError, IndexError):
                 settings = {}
-            bath_hhmm = settings.get("bath") or "18:30"
+            bath_hhmm = settings.get("bath")
+            if not (isinstance(bath_hhmm, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", bath_hhmm)):
+                bath_hhmm = "18:30"
             bh, bm = (int(x) for x in bath_hhmm.split(":"))
             bath_at = local_now.replace(hour=bh, minute=bm, second=0, microsecond=0)
             bathed = [r for r in started if r["type"] == "bath"]
@@ -275,12 +302,12 @@ class Sensors:
                 last_bath=iso(lb and lb["start"], self.tz)))
             # bottle rinse: on from `rinse_after` minutes (default 75) after the last bottle
             # until the bottle is marked rinsed in the app or another bottle is logged
-            rinse_after = int(settings.get("rinse_after") or RINSE_AFTER_MIN)
+            rinse_after = int(num(settings.get("rinse_after"), 0) or RINSE_AFTER_MIN)
             lbot = self.query("SELECT start FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL "
                               "AND json_extract(data,'$.method')='bottle' ORDER BY start DESC LIMIT 1", (b["id"],))
             bottle_at = lbot[0]["start"] if lbot else None
             due_ms = bottle_at + rinse_after * 60000 if bottle_at is not None else None
-            rinsed_at = settings.get("rinsed_at")
+            rinsed_at = num(settings.get("rinsed_at"), None)
             rinsed = bool(bottle_at is not None and rinsed_at and rinsed_at >= bottle_at)
             out[f"binary_sensor.{slug}_rinse_bottle"] = (
                 "on" if due_ms is not None and now_ms >= due_ms and not rinsed else "off", dict(

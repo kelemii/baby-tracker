@@ -4,8 +4,16 @@ The browser shrinks the photo and sends it here; this sends it to Anthropic's
 API with the family's recent food names and shorthand, and returns the entries
 for the review screen. Nothing is saved here. The API key comes from the
 add-on's Configuration tab and is never logged or sent to the browser.
+
+What comes back is text written by a model that read a photo, so it is treated
+like any other outside input: clean_entries() keeps only the expected fields,
+with the expected kinds of value and sensible lengths, before the app sees it.
 """
+import base64
+import binascii
 import json
+import math
+import re
 
 try:
     import anthropic
@@ -13,6 +21,8 @@ except ImportError:  # not installed (e.g. a platform without wheels): scanning 
     anthropic = None
 
 MODELS = {"sonnet": "claude-sonnet-5-5", "haiku": "claude-haiku-5-5"}
+IMAGE_TYPES = ("image/jpeg", "image/png", "image/webp", "image/gif")
+MAX_ENTRIES = 200  # far more than fits on a page of notes
 
 SHORTHAND = {
     "pee": "wet diaper", "poop": "dirty diaper", "poop/pee": "wet and dirty diaper (both)",
@@ -78,11 +88,68 @@ def available():
     return anthropic is not None
 
 
+def check_image(image_b64, media_type):
+    """Refuses anything that isn't a base64 image of the stated kind, before it
+    is sent (and paid for)."""
+    try:
+        raw = base64.b64decode(image_b64, validate=True)
+    except (binascii.Error, ValueError):
+        raw = b""
+    ok = {
+        "image/jpeg": raw[:3] == b"\xff\xd8\xff",
+        "image/png": raw[:8] == b"\x89PNG\r\n\x1a\n",
+        "image/gif": raw[:6] in (b"GIF87a", b"GIF89a"),
+        "image/webp": raw[:4] == b"RIFF" and raw[8:12] == b"WEBP",
+    }.get(media_type, False)
+    if not ok:
+        raise ScanError("That file isn't a photo that can be read. Try another photo.", 400)
+
+
+_CONTROL = re.compile(r"[\x00-\x1f\x7f]+")
+
+
+def _s(v, limit):
+    return _CONTROL.sub(" ", v).strip()[:limit] if isinstance(v, str) else ""
+
+
+def _enum(v, allowed, default):
+    return v if isinstance(v, str) and v in allowed else default
+
+
+def clean_entries(entries):
+    """The model's entries, reduced to exactly the fields in SCHEMA."""
+    out = []
+    for e in entries if isinstance(entries, list) else []:
+        if not isinstance(e, dict):
+            continue
+        oz = e.get("amount_oz")
+        if isinstance(oz, bool) or not isinstance(oz, (int, float)) or not math.isfinite(oz) or not 0 <= oz <= 100:
+            oz = 0
+        foods = e.get("foods") if isinstance(e.get("foods"), list) else []
+        out.append({
+            "time": _s(e.get("time"), 10),
+            "end_time": _s(e.get("end_time"), 10),
+            "type": _enum(e.get("type"), ("diaper", "bottle", "solids", "sleep", "note"), "note"),
+            "diaper": _enum(e.get("diaper"), ("wet", "dirty", "mixed", "dry", "none"), "none"),
+            "amount_oz": oz,
+            "contents": _enum(e.get("contents"), ("milk", "formula", "none"), "none"),
+            "foods": [f for f in (_s(f, 80) for f in foods[:20]) if f],
+            "pouch": e.get("pouch") is True,
+            "portion": _s(e.get("portion"), 20),
+            "raw": _s(e.get("raw"), 300),
+            "unsure": _s(e.get("unsure"), 300),
+        })
+        if len(out) >= MAX_ENTRIES:
+            break
+    return out
+
+
 def read_notes(api_key, model_key, image_b64, media_type, foods):
     if anthropic is None:
         raise ScanError("Scanning isn't available in this install of the add-on.", 503)
     if not api_key:
         raise ScanError("Add your Anthropic API key in the add-on's Configuration tab to scan notes.", 409)
+    check_image(image_b64, media_type)
     model = MODELS.get(model_key, MODELS["sonnet"])
     context = "Shorthand this family uses:\n" + "\n".join(f"- {k} = {v}" for k, v in SHORTHAND.items())
     if foods:
@@ -127,11 +194,13 @@ def read_notes(api_key, model_key, image_b64, media_type, foods):
     text = next((b.text for b in resp.content if b.type == "text"), "")
     try:
         entries = json.loads(text)["entries"]
-    except (ValueError, KeyError, TypeError):
+        if not isinstance(entries, list):
+            raise TypeError
+    except (ValueError, KeyError, TypeError, RecursionError):
         raise ScanError("The answer came back in an unexpected form. Try again.", 502)
     usage = resp.usage
     return {
-        "entries": entries,
-        "model": resp.model,
-        "usage": {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens},
+        "entries": clean_entries(entries),
+        "model": _s(resp.model, 60),
+        "usage": {"input_tokens": int(usage.input_tokens or 0), "output_tokens": int(usage.output_tokens or 0)},
     }

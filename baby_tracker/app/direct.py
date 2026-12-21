@@ -11,13 +11,20 @@ front of it, so it does its own security:
   stored. Pairing endpoints are not reachable on this port at all.
 * An IP that makes 10 unauthenticated requests within 10 minutes is refused
   for an hour.
-* At most 32 connections at once (8 per IP), with short socket timeouts, so a
-  slow or noisy client can't tie the server up.
+* At most 32 connections at once (8 per IP), with short socket timeouts, and
+  30 seconds in all to send a request's headers with a valid token, so a slow
+  or noisy client can't tie the server up.
+* A request that changes something and comes from a web page on another site
+  is refused, even if the browser attached the sign-in cookie.
+* Inline scripts don't run (Content-Security-Policy), so text that slipped
+  into the page as HTML can't run code with the phone's sign-in.
 """
+import base64
 import hashlib
 import json
 import os
 import secrets
+import socket
 import ssl
 import subprocess
 import threading
@@ -31,6 +38,7 @@ SSL_DIR = os.environ.get("SSL_DIR", "/ssl")
 COOKIE = "bt_token"
 MAX_CONN, MAX_CONN_PER_IP = 32, 8
 FAIL_WINDOW, FAIL_LIMIT, BLOCK_FOR = 600, 10, 3600
+HEADER_DEADLINE = 30  # seconds to get from connecting to an authenticated request
 
 # Shown in the pairing UI (via GET /api/devices on the ingress port).
 INFO = {"enabled": False, "port": PORT, "pin": None, "self_signed": None, "error": None}
@@ -40,9 +48,15 @@ SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
-                               "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
 }
+# {script} is 'self' for the app; the sign-in page adds the hash of its one inline script.
+CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+       "script-src {script}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+
+LOGIN_SCRIPT = """document.getElementById('f').onsubmit=async(ev)=>{ev.preventDefault();
+const r=await fetch('auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:document.getElementById('t').value.trim()})});
+if(r.ok)location.replace('./');else document.getElementById('e').textContent=r.status===429?'Too many attempts. Try again later.':'That token is not valid.';};"""
+LOGIN_CSP = CSP.format(script="'sha256-%s'" % base64.b64encode(hashlib.sha256(LOGIN_SCRIPT.encode()).digest()).decode())
 
 LOGIN_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Baby Tracker</title>
@@ -53,9 +67,7 @@ button{background:#6a5acd;color:#fff;border:0}p{color:#666}#e{color:#b00}
 <body><h2>Baby Tracker</h2><p>Open this in the Baby Tracker iPhone app, or paste a phone token created in
 Home Assistant (Baby &rarr; Settings &rarr; Phone app).</p>
 <form id="f"><input id="t" type="password" autocomplete="off" placeholder="Token" required><button>Sign in</button></form><p id="e"></p>
-<script>document.getElementById('f').onsubmit=async(ev)=>{ev.preventDefault();
-const r=await fetch('auth',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:document.getElementById('t').value.trim()})});
-if(r.ok)location.replace('./');else document.getElementById('e').textContent=r.status===429?'Too many attempts. Try again later.':'That token is not valid.';};</script>
+<script>""" + LOGIN_SCRIPT + """</script>
 </body></html>"""
 
 
@@ -87,6 +99,8 @@ class Guard:
         with self.lock:
             if len(self.fails) > 10000:  # don't let a botnet grow this forever
                 self.fails = {k: v for k, v in self.fails.items() if now - v[-1] < FAIL_WINDOW}
+            if len(self.blocked) > 10000:
+                self.blocked = {k: v for k, v in self.blocked.items() if v > now}
             hits = [t for t in self.fails.get(ip, []) if now - t < FAIL_WINDOW] + [now]
             if len(hits) >= FAIL_LIMIT:
                 self.fails.pop(ip, None)
@@ -173,6 +187,27 @@ def make_handler(Base, q, x):
         timeout = 20
         device = None
         set_cookie = None
+        csp = CSP.format(script="'self'")
+        watchdog = None
+
+        # A client gets HEADER_DEADLINE seconds from connecting to having sent a
+        # request with a valid token. The 20-second socket timeout alone would let
+        # one byte every few seconds hold a connection (and its slot) open for good.
+        def setup(self):
+            super().setup()
+            self.watchdog = threading.Timer(HEADER_DEADLINE, self.hang_up)
+            self.watchdog.daemon = True
+            self.watchdog.start()
+
+        def hang_up(self):
+            try:
+                self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+        def finish(self):
+            self.watchdog.cancel()
+            super().finish()
 
         def user(self):
             return self.device["name"] if self.device else ""
@@ -180,23 +215,37 @@ def make_handler(Base, q, x):
         def allowed(self):  # replaces the ingress IP check; auth happens in dispatch
             return True
 
+        def security_headers(self):
+            return dict(SECURITY_HEADERS, **{"Content-Security-Policy": self.csp})
+
         def end_headers(self):
-            for k, v in SECURITY_HEADERS.items():
-                self.send_header(k, v)
             if self.set_cookie:
                 self.send_header("Set-Cookie", self.set_cookie)
                 self.set_cookie = None
             super().end_headers()
 
         def token(self):
+            """(token, came from the cookie)"""
             auth = self.headers.get("Authorization", "")
             if auth.startswith("Bearer "):
-                return auth[7:].strip()
+                return auth[7:].strip(), False
             try:
                 c = SimpleCookie(self.headers.get("Cookie", ""))
             except CookieError:
-                return ""
-            return c[COOKIE].value if COOKIE in c else ""
+                return "", False
+            return (c[COOKIE].value, True) if COOKIE in c else ("", False)
+
+        def cross_site(self):
+            """True when a web page on another site sent this request. Browsers say
+            where a request came from; the cookie is also SameSite=Strict, so this
+            is a second check, not the only one."""
+            site = self.headers.get("Sec-Fetch-Site")
+            if site:
+                return site not in ("same-origin", "none")
+            origin = self.headers.get("Origin")
+            if not origin:
+                return False  # not a browser (or an old one): SameSite covers it
+            return urlparse(origin).netloc.lower() != (self.headers.get("Host") or "").lower()
 
         def lookup(self, token):
             if not token or len(token) > 100:
@@ -211,7 +260,7 @@ def make_handler(Base, q, x):
 
         def refuse(self, status, body, ctype):
             self.close_connection = True
-            self.send_text(body, status, ctype)
+            self.send_text(body, status, ctype, {"Cache-Control": "no-store"})
 
         def dispatch(self, method):
             ip = self.client_address[0]
@@ -220,29 +269,33 @@ def make_handler(Base, q, x):
             path = urlparse(self.path).path.rstrip("/") or "/"
             if path == "/auth" and method == "post":
                 return self.login(ip)
-            dev = self.lookup(self.token())
+            token, from_cookie = self.token()
+            dev = self.lookup(token)
             if dev is None:
                 GUARD.fail(ip)
                 if method == "get" and not path.startswith("/api/"):
+                    self.csp = LOGIN_CSP
                     return self.refuse(401, LOGIN_HTML, "text/html; charset=utf-8")
                 return self.refuse(401, '{"error": "unauthorized"}', "application/json")
             GUARD.ok(ip)
+            self.watchdog.cancel()
+            if from_cookie and method != "get" and self.cross_site():
+                return self.refuse(403, '{"error": "cross-site request refused"}', "application/json")
             self.device = dev
-            if path == "/" and method == "get" and self.headers.get("Authorization"):
+            if path == "/" and method == "get" and not from_cookie:
                 # the iPhone app opens the page with a Bearer header; hand WebKit the
                 # cookie too, so the page's own requests are signed in
-                self.set_cookie = cookie_header(self.token())
-            if path == "/api/devices" or path.startswith("/api/devices/"):
-                return self.send_json({"error": "pair phones from Home Assistant"}, 403)
+                self.set_cookie = cookie_header(token)
+            # (routes that only exist inside Home Assistant are refused in Base.dispatch)
             super().dispatch(method)
 
         def login(self, ip):
-            n = int(self.headers.get("Content-Length") or 0)
             try:
-                tok = str(json.loads(self.rfile.read(n)).get("token", "")) if 0 < n <= 4096 else ""
-            except (ValueError, AttributeError):
+                n = int(self.headers.get("Content-Length") or 0)
+                tok = json.loads(self.rfile.read(n)).get("token", "") if 0 < n <= 4096 else ""
+            except (ValueError, AttributeError, RecursionError):
                 tok = ""
-            if self.lookup(tok) is None:
+            if not isinstance(tok, str) or self.lookup(tok) is None:
                 GUARD.fail(ip)
                 return self.refuse(401, '{"error": "invalid token"}', "application/json")
             GUARD.ok(ip)

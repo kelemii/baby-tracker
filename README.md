@@ -165,6 +165,16 @@ entities:
   - binary_sensor.maya_rinse_bottle
 ```
 
+## Sleep and night wakes
+
+Start a sleep with the timer; while it runs, **Awake** and **Back asleep** on its Home
+card mark a night wake without ending the sleep. If you couldn't log a wake when it
+happened, tap the running sleep: under **Night wakes** you can add a wake with the times it
+really happened, change the **Woke** or **Back asleep** time of any wake, or remove one.
+Leave **Back asleep** unset while the baby is still awake. A sleep that has ended is edited
+from History, where its wakes can be changed the same way. Totals and the Home Assistant
+sensors count time actually asleep.
+
 ## Calories
 
 - **Bottles** use the calories per fl oz under **Settings → Nutrition**. The default is 20 kcal
@@ -211,7 +221,15 @@ past appointments too.
 
 **Settings → Import** reads a CSV file into any baby. It shows a preview first: how many
 entries of each kind, which rows it will skip, and any rows it can't read (by row number).
+From there, **Review and edit** lists every entry, grouped by day. Untick the ones you
+don't want, and tap any entry to open it in the same form History uses and change anything
+about it (time, amount, foods, calories, kind, note). Nothing is saved until you press
+**Import**. For a large file you can skip the list with **Import all now, without
+reviewing**.
 Entries that are already there are skipped, so importing the same file twice is safe.
+(Two entries count as the same when their type, start time and details match; for notes the
+text has to match too.) One file can hold up to 100,000 entries. If the add-on can't accept
+some rows, the message after importing says how many were rejected.
 
 It understands two formats:
 
@@ -233,7 +251,11 @@ It understands two formats:
    Breastfeeding and pumping rows are skipped, but bottles of breast milk are kept.
 
 2. **This app's own Export CSV**, so you can restore a backup or move a baby's log to
-   another install.
+   another install. Times in the export are in UTC, to the millisecond. A note that starts
+   with `=`, `+`, `-` or `@` has an apostrophe in front of it in the file, so that a
+   spreadsheet shows it as text rather than running it as a formula; Import removes the
+   apostrophe again. The export holds the entries only, not appointments or settings; Home
+   Assistant's backups hold everything.
 
 ### Moving over from What to Expect
 
@@ -270,8 +292,10 @@ entry before anything is saved.
 list of entries with what was written under each. Entries Claude wasn't sure about are
 marked in amber, with what it wasn't sure of (e.g. "portion could be 1/2"), and so are foods
 with no calories saved. Pick the day the notes are for (Today, Yesterday or another day),
-tap an entry to fix its time or retype it, untick any you don't want, then **Import**.
-Importing the same page twice skips repeats.
+untick any entries you don't want, and tap an entry to open it in its usual form and change
+anything about it. **Aa** next to an entry retypes it the way it is written on paper
+("5oz milk", "nap to 11:15"), which is the quick way to turn a misread line into a different
+kind of entry. Then **Import**. Importing the same page twice skips repeats.
 
 It reads times in order through the day (a smaller time means afternoon), joins words that
 wrap onto the next line, expands shorthand (brocc, spin, pb, pee/poop) and prefers the
@@ -283,11 +307,22 @@ entries, as in the Solids form.
 flags fewer of them. The photo is shrunk on the phone and sent to Anthropic only when you
 scan; it isn't stored by the add-on. Along with it go the names of foods logged in the last
 few months, which help with spelling. The key stays in the add-on and is never sent to
-phones.
+phones. One scan runs at a time and at most 30 in an hour, so a mistake (or a lost phone)
+can't run up a bill.
 
 **iPhone app:** the app version installed before this feature can't use the camera from
 this screen, so choose **Photo Library** there (take the photo with the Camera app first).
 The next build of the app adds camera access.
+
+## Deleting a baby
+
+**Settings → Babies → Edit → Delete** asks you to type the baby's name. The baby and
+everything logged for them then disappear from the app and from Home Assistant's sensors,
+but are kept for 30 days. During that time **Settings → Babies → Recently deleted →
+Restore** brings everything back; right after deleting there is also an **Undo**. After 30
+days they are removed for good. **Remove now**, which removes them for good straight away,
+is only offered inside Home Assistant: the iPhone app's own connection can delete and
+restore, but can never destroy the log.
 
 ## Data and backups
 
@@ -302,3 +337,11 @@ cd baby_tracker/app
 DATA_DIR=./data python3 server.py     # then open http://localhost:8099
 ```
 It needs Python 3.9+ and nothing else. Sensors are off unless it runs under Home Assistant.
+(Scanning also needs `pip install -r baby_tracker/requirements.txt`.)
+
+Tests for the server (sign-in on the phone port, input checks, import and export, scan
+results, sensors) use only the standard library:
+
+```
+python3 -m unittest discover -s baby_tracker/tests
+```
