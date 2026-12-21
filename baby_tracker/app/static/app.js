@@ -158,7 +158,7 @@ const solidItems = (d) => (Array.isArray(d?.items) ? d.items.filter((i) => i && 
 // ---------------------------------------------------------------- data loading
 async function loadState() {
   const st = await api('GET', `state${S.babyId ? `?baby_id=${S.babyId}` : ''}`);
-  Object.assign(S, { babies: st.babies, prefs: st.prefs, foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, user: st.user, direct: !!st.direct });
+  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: st.prefs, foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, user: st.user, direct: !!st.direct });
   if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
   if (S.babyId) S.today = await entries(startOfDay(Date.now()));
   if (S.nativeBaby !== S.babyId) { S.nativeBaby = S.babyId; nativeChanged(); } // the app times reminders for this baby
@@ -207,8 +207,38 @@ function renderWelcome() {
     <div style="font-size:54px">👶</div>
     <h3 style="margin:8px 0">Welcome!</h3>
     <p class="muted">Add your baby to start tracking feeds, diapers, sleep and more.</p>
-    <button class="btn primary block" id="addBaby">Add baby</button></div>`;
+    <button class="btn primary block" id="addBaby">Add baby</button></div>${deletedBabiesHtml()}`;
   $('#addBaby').onclick = () => babySheet();
+  wireDeletedBabies();
+}
+
+// Deleted babies are kept for 30 days and can be brought back. Removing one for
+// good before then is only offered inside Home Assistant (the phone port refuses it).
+function deletedBabiesHtml() {
+  if (!S.deletedBabies?.length) return '';
+  const until = (ms) => new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return `<h2>Recently deleted</h2>
+    <div class="card">${S.deletedBabies.map((d) => `<div class="settings-row"><div><b>${esc(d.name)}</b>
+      <div class="muted">${+d.entries} entr${+d.entries === 1 ? 'y' : 'ies'} · kept until ${esc(until(d.restore_until))}</div></div>
+      <span class="row-btns"><button class="btn small" data-restore="${+d.id}">Restore</button>${S.direct ? '' : `<button class="btn small danger" data-forever="${+d.id}">Remove now</button>`}</span></div>`).join('')}</div>`;
+}
+function wireDeletedBabies() {
+  const find = (id) => S.deletedBabies.find((d) => d.id === +id);
+  $$('[data-restore]').forEach((b) => (b.onclick = async () => {
+    const d = find(b.dataset.restore);
+    try {
+      await api('POST', `restore/${d.id}`);
+      S.babyId = d.id; localStorage.setItem('babyId', d.id); // show the baby that just came back
+      await refresh(); toast(`${d.name} is back`);
+    } catch (err) { toast(err.message); }
+  }));
+  $$('[data-forever]').forEach((b) => (b.onclick = async () => {
+    const d = find(b.dataset.forever);
+    const typed = await confirmTyped(`Remove ${d.name} and all ${d.entries} entries for good? This cannot be undone.`, d.name, 'Remove for good');
+    if (!typed) return;
+    try { await api('DELETE', `babies/${d.id}?forever=1&confirm=${encodeURIComponent(typed)}`); await refresh(); toast(`${d.name} removed`); }
+    catch (err) { toast(err.message); }
+  }));
 }
 
 function timerCard(e) {
@@ -372,6 +402,7 @@ function renderSettings() {
     <div class="card">${S.babies.map((b) => `<div class="settings-row"><div><b>${esc(b.name)}</b><div class="muted">${b.birth ? `Born ${esc(new Date(b.birth + 'T00:00').toLocaleDateString())}` : 'No birth date'}</div></div>
       <button class="btn small" data-baby="${b.id}">Edit</button></div>`).join('')}
       <div class="settings-row"><button class="link" id="addBaby">+ Add another baby</button></div></div>
+    ${deletedBabiesHtml()}
     <h2>Units</h2>
     <div class="card" id="units">
       <div class="settings-row"><span>Volume</span>${seg('volume', [['oz', 'oz'], ['ml', 'ml']])}</div>
@@ -400,6 +431,7 @@ function renderSettings() {
       <div class="settings-row"><span class="muted">Data is stored on your Home Assistant server and included in its backups.${S.user ? ` Signed in as ${esc(S.user)}.` : ''}</span></div>
     </div>`;
   $('#addBaby').onclick = () => babySheet();
+  wireDeletedBabies();
   $('#importBtn').onclick = () => importSheet();
   $('#scanBtn').onclick = () => scanSheet();
   $('#foodsBtn').onclick = () => foodsSheet();
@@ -430,10 +462,16 @@ function openSheet(html, mount) {
   mount?.($('#sheet'));
 }
 function closeSheet() {
+  draft = null;
+  // closing an entry form opened from the import list goes back to the list, not out of it
+  if (review?.editing) return showReview();
+  review = null;
   $('#sheetWrap').hidden = true;
   document.body.style.overflow = '';
 }
-$('#sheetWrap').addEventListener('click', (e) => { if (e.target.dataset.close != null) closeSheet(); });
+// the backdrop, and any close button a sheet didn't wire itself (one that did has
+// already run closeSheet; running it again here would close the import list too)
+$('#sheetWrap').addEventListener('click', (e) => { if (e.target.dataset.close != null && !e.target.onclick) closeSheet(); });
 
 // Swipe down to close: drag the sheet by its top, or from anywhere while its
 // content is scrolled to the top. A long or quick drag closes it; a short one
@@ -511,6 +549,28 @@ function confirmSheet(message, { ok = 'OK', danger = false } = {}) {
 }
 swipeToClose($('#dialog'), () => dialogDone?.(false));
 
+// A confirmation that needs `expected` (a name) typed in. Resolves to what was
+// typed, or false. The server checks the name again.
+function confirmTyped(message, expected, ok = 'Delete') {
+  dialogDone?.(false);
+  return new Promise((resolve) => {
+    const wrap = $('#dialogWrap'), box = $('#dialog');
+    box.innerHTML = `<p class="dialog-msg"></p>
+      <label class="field"><span class="typed-ask"></span><input type="text" id="typedName" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+      <div class="sheet-foot"><button type="button" class="btn" data-no>Cancel</button><button type="button" class="btn danger-fill" data-yes disabled></button></div>`;
+    $('.dialog-msg', box).textContent = message;
+    $('.typed-ask', box).textContent = `Type “${expected}” to confirm`;
+    const input = $('#typedName', box), yes = $('[data-yes]', box);
+    yes.textContent = ok;
+    input.oninput = () => { yes.disabled = input.value.trim().toLowerCase() !== expected.trim().toLowerCase(); };
+    wrap.hidden = false;
+    dialogDone = (v) => { wrap.hidden = true; dialogDone = null; resolve(v); };
+    $('[data-no]', box).onclick = () => dialogDone(false);
+    yes.onclick = () => dialogDone(input.value);
+    $('.sheet-backdrop', wrap).onclick = () => dialogDone(false);
+  });
+}
+
 const F = {
   time: (name, label, ms, id = '') => `<div class="field" data-when><span>${label}</span><input type="hidden" name="${name}"${id ? ` id="${id}"` : ''} value="${ms ? toInput(ms) : ''}"><button type="button" class="when-btn">${whenLabel(ms)}</button></div>`,
   num: (name, label, val, unit = '', step = 'any') => `<label class="field"><span>${label}</span><div class="unit"><input type="number" inputmode="decimal" step="${step}" min="0" name="${name}" value="${esc(val ?? '')}">${unit ? `<em>${unit}</em>` : ''}</div></label>`,
@@ -522,8 +582,14 @@ const F = {
 };
 const title = (type, text) => `<h3><span>${TYPES[type].icon}</span>${text}</h3>`;
 
+// While set, the next entry form edits an entry that is not saved yet (a row of
+// the import list, see import.js): { done(entry) } gets what the form built
+// instead of it being saved.
+let draft = null;
+
 // Wires a <form> inside the sheet: submit -> build(entry from FormData) -> save
 function formSheet(html, entry, build) {
+  const d = draft; draft = null;
   openSheet(`<form novalidate>${html}</form>`, (el) => {
     const form = $('form', el);
     form.onsubmit = async (ev) => {
@@ -532,6 +598,7 @@ function formSheet(html, entry, build) {
       try {
         const out = build(fd);
         if (!out) return;
+        if (d) return d.done(out);
         await save({ ...(entry?.id ? { id: entry.id } : {}), ...out });
         closeSheet();
         toast(`${TYPES[out.type || entry.type].label} saved`);
@@ -720,10 +787,15 @@ function babySheet(b) {
     };
     const del = $('#delBaby', el);
     if (del) del.onclick = async () => {
-      if (!(await confirmSheet(`Delete ${b.name} and ALL of their entries? This cannot be undone.`, { ok: 'Delete', danger: true }))) return;
-      await api('DELETE', `babies/${b.id}`);
+      const typed = await confirmTyped(`Delete ${b.name}? ${b.name} and everything logged for them will disappear from the app now. `
+        + `For 30 days you can bring them back under Settings → Babies. After that they are removed for good.`, b.name);
+      if (!typed) return;
+      try { await api('DELETE', `babies/${b.id}?confirm=${encodeURIComponent(typed)}`); } catch (err) { return toast(err.message); }
       if (S.babyId === b.id) { S.babyId = null; localStorage.removeItem('babyId'); }
       closeSheet(); await refresh();
+      toast(`${b.name} deleted`, 'Undo', async () => {
+        try { await api('POST', `restore/${b.id}`); S.babyId = b.id; localStorage.setItem('babyId', b.id); await refresh(); } catch (err) { toast(err.message); }
+      });
     };
   });
 }

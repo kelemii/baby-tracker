@@ -210,14 +210,15 @@ function importSheet() {
     <label class="field"><span>Import into</span><select id="impBaby">${S.babies.map((b) => `<option value="${b.id}" ${b.id === S.babyId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
     <label class="field"><span>CSV file</span><input type="file" id="impFile" accept=".csv,text/csv,text/plain"></label>
     <div id="impPreview"></div>
-    <div class="sheet-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="impGo" disabled>Import</button></div>`, (el) => {
+    <button type="button" class="link" id="impGo" hidden></button>
+    <div class="sheet-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="impReview" disabled>Review and edit</button></div>`, (el) => {
     let parsed = null;
     $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
     $('#impFile', el).onchange = async (ev) => {
       const f = ev.target.files[0]; if (!f) return;
-      const prev = $('#impPreview', el);
+      const prev = $('#impPreview', el), go = $('#impGo', el), rev = $('#impReview', el);
       try { parsed = parseImport(await f.text()); }
-      catch (err) { parsed = null; prev.innerHTML = `<div class="card" style="color:var(--danger)">${esc(err.message)}</div>`; $('#impGo', el).disabled = true; return; }
+      catch (err) { parsed = null; prev.innerHTML = `<div class="card" style="color:var(--danger)">${esc(err.message)}</div>`; rev.disabled = true; go.hidden = true; return; }
       const counts = {};
       parsed.entries.forEach((e) => { const k = e.type === 'feed' ? (e.data.method === 'solids' ? 'Solids' : 'Bottle feeds') : TYPES[e.type].label; counts[k] = (counts[k] || 0) + 1; });
       const span = parsed.entries.length ? `${new Date(Math.min(...parsed.entries.map((e) => e.start))).toLocaleDateString()} – ${new Date(Math.max(...parsed.entries.map((e) => e.start))).toLocaleDateString()}` : '';
@@ -228,17 +229,122 @@ function importSheet() {
         ${parsed.errors.length ? `<div style="color:var(--danger)">${parsed.errors.length} row${parsed.errors.length === 1 ? '' : 's'} can't be read:</div>
           <div class="muted" style="max-height:140px;overflow:auto">${parsed.errors.slice(0, 50).map(esc).join('<br>')}${parsed.errors.length > 50 ? '<br>…' : ''}</div>` : ''}
       </div>`;
-      $('#impGo', el).disabled = !parsed.entries.length;
+      rev.disabled = !parsed.entries.length;
+      go.hidden = !parsed.entries.length;
+      go.textContent = `Import all ${parsed.entries.length} now, without reviewing`;
+    };
+    const rows = () => [...parsed.entries].sort((a, b) => a.start - b.start).map((e) => ({ on: true, ...e }));
+    // look through the entries, untick or change any, then import
+    $('#impReview', el).onclick = () => {
+      if (!parsed) return;
+      const babyId = +$('#impBaby', el).value, name = S.babies.find((b) => b.id === babyId)?.name || '';
+      openReview({ title: 'Import', babyId, rows: rows(), head: () => `<p class="muted" style="font-size:13px;margin-top:-6px">Into ${esc(name)}'s log.</p>` });
     };
     $('#impGo', el).onclick = async () => {
       if (!parsed) return;
+      review = { babyId: +$('#impBaby', el).value, rows: rows() };
       $('#impGo', el).disabled = true; $('#impGo', el).textContent = 'Importing…';
-      try {
-        const res = await api('POST', 'import', { baby_id: +$('#impBaby', el).value, entries: parsed.entries });
-        closeSheet(); await refresh();
-        const rejected = res.rejected ?? res.errors.length;
-        toast(`Imported ${res.added}${res.duplicates ? ` · ${res.duplicates} already there` : ''}${rejected ? ` · ${rejected} rejected` : ''}`);
-      } catch (err) { toast(err.message); $('#impGo', el).disabled = false; $('#impGo', el).textContent = 'Import'; }
+      await importReview();
     };
   });
+}
+
+// ---------------------------------------------------------------- review before importing
+// One list for CSV files and scanned notes. Each row is an entry that is not
+// saved yet: { on, type, start, end, data, note, raw?, flags?, edited? }. Tick or
+// untick rows, tap one to change it in the same form History uses, then import
+// what is ticked.
+//   review = { rows, babyId, title, head() -> extra HTML under the title,
+//              wire(el) for controls in that HTML, retype(i) (scans only) }
+let review = null;
+const REVIEW_PAGE = 200; // rows drawn at a time; a long file shows "Show more"
+
+function openReview(opts) {
+  review = { shown: REVIEW_PAGE, scroll: 0, ...opts };
+  showReview();
+}
+
+function reviewRowHtml(r, i) {
+  const d = describe(r), flags = r.flags || [];
+  const kind = r.type === 'feed' && r.data?.method === 'solids' ? 'solids' : r.type;
+  const span = TIMER_TYPES.has(r.type) && r.end > r.start;
+  return `<div class="scan-row ${r.on ? '' : 'off'} ${flags.length ? 'flag' : ''}" data-t="${esc(kind)}">
+    <label class="scan-on"><input type="checkbox" data-on="${i}" ${r.on ? 'checked' : ''} aria-label="Import this"></label>
+    <button type="button" class="scan-main" data-row="${i}">
+      <span class="ic">${d.icon}</span>
+      <span class="scan-txt"><b>${fmtTime(r.start)}${span ? ` – ${fmtTime(r.end)}` : ''}</b> ${esc(d.title)}${d.det ? `<small> · ${esc(d.det)}</small>` : ''}
+        ${r.raw ? `<span class="scan-raw">“${esc(r.raw)}”</span>` : ''}
+        ${r.edited ? '<span class="scan-flag ok">Changed</span>' : ''}${flags.map((f) => `<span class="scan-flag">${esc(f)}</span>`).join('')}</span>
+      <span class="chev">›</span></button>
+    ${review?.retype && i >= 0 ? `<button type="button" class="scan-re" data-retype="${i}" aria-label="Retype this entry as text">Aa</button>` : ''}</div>`;
+}
+
+function renderReview() {
+  const rv = review, el = $('#sheet'), rows = rv.rows;
+  const n = rows.filter((r) => r.on).length, flagged = rows.filter((r) => r.on && r.flags?.length).length;
+  const days = new Set(rows.map((r) => startOfDay(r.start)));
+  let html = '', last = null;
+  rows.slice(0, rv.shown).forEach((r, i) => {
+    const day = startOfDay(r.start);
+    if (days.size > 1 && day !== last) html += `<div class="day-h"><b>${esc(dayLabel(day))}</b></div>`;
+    last = day;
+    html += reviewRowHtml(r, i);
+  });
+  if (rows.length > rv.shown) html += `<button type="button" class="btn block" id="rvMore">Show ${Math.min(REVIEW_PAGE, rows.length - rv.shown)} more (${rows.length - rv.shown} not shown)</button>`;
+  $('#rvList', el).innerHTML = html;
+  $('#rvSum', el).textContent = `${rows.length} found · ${n} selected${flagged ? ` · ${flagged} to check` : ''}`;
+  $('#rvGo', el).textContent = `Import ${n} ${n === 1 ? 'entry' : 'entries'}`;
+  $('#rvGo', el).disabled = !n;
+}
+
+function showReview() {
+  const rv = review;
+  rv.editing = false;
+  openSheet(`<h3><span>📝</span>${esc(rv.title)}</h3>
+    <p class="muted" id="rvSum"></p>${rv.head?.() || ''}
+    <div class="rv-bar"><button type="button" class="link" id="rvAll">Select all</button><button type="button" class="link" id="rvNone">Select none</button></div>
+    <div id="rvList" class="scan-list"></div>
+    <p class="muted" style="font-size:13px">Tap an entry to change anything about it. Nothing is saved until you import; entries that are already there are skipped.</p>
+    <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" id="rvGo"></button></div>`, (el) => {
+    renderReview();
+    el.scrollTop = rv.scroll;
+    $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
+    $('#rvAll', el).onclick = () => { rv.rows.forEach((r) => (r.on = true)); renderReview(); };
+    $('#rvNone', el).onclick = () => { rv.rows.forEach((r) => (r.on = false)); renderReview(); };
+    $('#rvList', el).addEventListener('change', (ev) => { const i = ev.target.dataset.on; if (i != null) { rv.rows[i].on = ev.target.checked; renderReview(); } });
+    $('#rvList', el).addEventListener('click', (ev) => {
+      if (ev.target.closest('#rvMore')) { rv.shown += REVIEW_PAGE; return renderReview(); }
+      const re = ev.target.closest('[data-retype]');
+      if (re) return rv.retype(+re.dataset.retype);
+      const b = ev.target.closest('[data-row]');
+      if (b) editReviewRow(+b.dataset.row);
+    });
+    $('#rvGo', el).onclick = importReview;
+    rv.wire?.(el);
+  });
+}
+
+// open the usual entry form on one row; saving it changes the row, not the log
+function editReviewRow(i) {
+  const rv = review, r = rv.rows[i];
+  rv.scroll = $('#sheet').scrollTop;
+  rv.editing = true;
+  draft = { done: (out) => { rv.rows[i] = { ...r, ...out, end: out.end ?? out.start, on: true, edited: true, flags: [] }; showReview(); } };
+  openEdit({ type: r.type, start: r.start, end: r.end ?? r.start, data: r.data || {}, note: r.note || '' });
+}
+
+async function importReview() {
+  const rv = review;
+  const entries = rv.rows.filter((r) => r.on).map((r) => ({ type: r.type, start: r.start, end: r.end ?? r.start, data: r.data || {}, note: r.note || null }));
+  const go = $('#rvGo');
+  if (go) { go.disabled = true; go.textContent = 'Importing…'; }
+  try {
+    const res = await api('POST', 'import', { baby_id: rv.babyId, entries });
+    review = null; closeSheet(); await refresh();
+    const rejected = res.rejected ?? res.errors.length;
+    toast(`Imported ${res.added}${res.duplicates ? ` · ${res.duplicates} already there` : ''}${rejected ? ` · ${rejected} rejected` : ''}`);
+  } catch (err) {
+    toast(err.message);
+    if ($('#rvList')) renderReview(); else { const b = $('#impGo'); if (b) { b.disabled = false; b.textContent = `Import all ${rv.rows.length} now, without reviewing`; } }
+  }
 }
