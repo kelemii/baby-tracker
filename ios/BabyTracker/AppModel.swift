@@ -85,6 +85,10 @@ enum Connection {
         do {
             response = try await session.data(for: request).1
         } catch {
+            if config.pin != nil, (error as? URLError)?.code == .cancelled {
+                // Trust.evaluate refused the server's certificate
+                throw Failure("The server at \(config.url.host ?? "that address") has a different certificate from the one in this setup link, so nothing was sent to it. Create a new setup link in Home Assistant.")
+            }
             throw Failure("Couldn't reach \(config.url.host ?? "the server"). If you're away from home, check the VPN is connected.\n\n\(error.localizedDescription)")
         }
         switch (response as? HTTPURLResponse)?.statusCode ?? 0 {

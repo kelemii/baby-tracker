@@ -104,19 +104,23 @@ enum ConfigStore {
 
 /// Certificate checks shared by the web view and the connection test.
 enum Trust {
-    /// Accept the server if its certificate matches the pinned fingerprint from
-    /// pairing (self-signed certificate). Otherwise fall back to iOS's normal
-    /// checks, which accept a real certificate (e.g. Let's Encrypt) and refuse
-    /// anything else.
+    /// If the phone was paired with a certificate fingerprint (the add-on's
+    /// self-signed certificate), accept that exact certificate and nothing
+    /// else: not even one that iOS would normally trust. A different
+    /// certificate means the phone has to be paired again.
+    /// If it was paired without one (the server has a real certificate, e.g.
+    /// Let's Encrypt), iOS's normal checks decide.
     static func evaluate(_ challenge: URLAuthenticationChallenge, config: ServerConfig)
         -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let space = challenge.protectionSpace
         guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = space.serverTrust,
               space.host.lowercased() == config.url.host?.lowercased() else {
             return (.performDefaultHandling, nil)
         }
-        if let pin = config.pin,
+        guard let pin = config.pin else {
+            return (.performDefaultHandling, nil)
+        }
+        if let trust = space.serverTrust,
            let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
            let leaf = chain.first {
             let der = SecCertificateCopyData(leaf) as Data
@@ -125,7 +129,7 @@ enum Trust {
                 return (.useCredential, URLCredential(trust: trust))
             }
         }
-        return (.performDefaultHandling, nil)
+        return (.cancelAuthenticationChallenge, nil)
     }
 }
 

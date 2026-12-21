@@ -6,6 +6,7 @@ enum WebProblem: Equatable {
     case offline(String)
     case unauthorized
     case blocked
+    case wrongCertificate   // the server's certificate is not the one this phone was paired with
 
     var isOffline: Bool {
         if case .offline = self { return true }
@@ -79,6 +80,7 @@ struct ProblemView: View {
         case .offline: return "wifi.exclamationmark"
         case .unauthorized: return "person.crop.circle.badge.xmark"
         case .blocked: return "hand.raised"
+        case .wrongCertificate: return "lock.slash"
         }
     }
     private var title: String {
@@ -86,6 +88,7 @@ struct ProblemView: View {
         case .offline: return "Can't reach the tracker"
         case .unauthorized: return "This phone was signed out"
         case .blocked: return "Temporarily blocked"
+        case .wrongCertificate: return "This isn't the server you paired with"
         }
     }
     private var message: String {
@@ -96,6 +99,8 @@ struct ProblemView: View {
             return "This phone's access was removed in Home Assistant. Create a new setup link there and open it on this phone."
         case .blocked:
             return "Too many failed sign-in attempts came from this network. Try again in an hour."
+        case .wrongCertificate:
+            return "The server's certificate is different from the one this phone was paired with, so nothing was sent to it. If you reinstalled the add-on or changed its certificate, tap Set up again and pair with a new link from Home Assistant. Otherwise, check which network you're on."
         }
     }
 }
@@ -206,6 +211,10 @@ struct TrackerWebView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
                      completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
             let (disposition, credential) = Trust.evaluate(challenge, config: config)
+            if disposition == .cancelAuthenticationChallenge {
+                // the load now ends as "cancelled", which report() ignores: say why here
+                parent.problem = .wrongCertificate
+            }
             completionHandler(disposition, credential)
         }
 
