@@ -1,4 +1,4 @@
-# Baby Tracker for iPhone
+# Naplet: Baby Tracker for iPhone
 
 A real iPhone app (SwiftUI) for the tracker. It connects **directly to the add-on
 on your Raspberry Pi** over HTTPS; Home Assistant is only used once, to create

@@ -6,7 +6,7 @@
 function phoneSection() {
   if (S.direct) return '';
   return `<h2>Phone app</h2>
-    <div class="card"><div class="settings-row"><span>iPhone app<div class="muted">Connect the Baby Tracker app without Home Assistant</div></span>
+    <div class="card"><div class="settings-row"><span>iPhone app<div class="muted">Connect the Naplet iPhone app without Home Assistant</div></span>
       <button class="btn small" id="phoneBtn">Manage</button></div></div>`;
 }
 
@@ -68,8 +68,8 @@ function pairResult(dev, addr) {
   const pin = dev.direct.self_signed ? dev.direct.pin : '';
   const link = `babytracker://pair?url=${encodeURIComponent(addr)}&token=${encodeURIComponent(dev.token)}${pin ? `&pin=${pin}` : ''}`;
   openSheet(`<h3>📱 ${esc(dev.name)}</h3>
-    <p>On that iPhone, with the Baby Tracker app installed, either tap the button below (if you're on that phone now) or copy the setup link and paste it into the app.</p>
-    <a class="btn primary block" href="${esc(link)}">Open in Baby Tracker app</a>
+    <p>On that iPhone, with the Naplet app installed, either tap the button below (if you're on that phone now) or copy the setup link and paste it into the app.</p>
+    <a class="btn primary block" href="${esc(link)}">Open in Naplet</a>
     <button class="btn block" id="copyLink">Copy setup link</button>
     <textarea class="setup-link" readonly rows="4">${esc(link)}</textarea>
     <p class="warn">This link is shown only once. It works like a password: anyone who has it can use the tracker until you remove the phone here.</p>

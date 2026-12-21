@@ -25,7 +25,7 @@ final class AppModel: ObservableObject {
     /// Validates a setup link, checks the server accepts it, then saves it.
     func pair(with text: String) async {
         guard let candidate = ServerConfig(pairingLink: text) else {
-            alert = "That isn't a Baby Tracker setup link. In Home Assistant open Baby → Settings → Phone app and create a new one."
+            alert = "That isn't a Naplet setup link. In Home Assistant open Baby → Settings → Phone app and create a new one."
             return
         }
         await pair(candidate)

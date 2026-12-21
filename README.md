@@ -40,7 +40,7 @@ Your data is kept.
 
 There are two ways in:
 
-* **The iPhone app** (in [`ios/`](ios/README.md)): a real app that connects
+* **The iPhone app, Naplet** (in [`ios/`](ios/README.md)): a real app that connects
   straight to the add-on over HTTPS, without going through Home Assistant. Turn on
   the add-on's **Phone app access** option, pair the phone from **Settings → Phone
   app**, and reach the Pi over a VPN. [`docs/NETWORK.md`](docs/NETWORK.md) walks

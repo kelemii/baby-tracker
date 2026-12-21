@@ -227,7 +227,7 @@ struct SinceWidgetView: View {
 
     private var notSetUp: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Baby Tracker").font(.headline)
+            Text("Naplet").font(.headline)
             Text("Open the app to connect it to your tracker.").font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

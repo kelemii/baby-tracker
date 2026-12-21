@@ -64,7 +64,7 @@ LOGIN_HTML = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
 input,button{font:inherit;width:100%;box-sizing:border-box;padding:.75rem;border-radius:.6rem;border:1px solid #ccc;margin-top:.6rem}
 button{background:#6a5acd;color:#fff;border:0}p{color:#666}#e{color:#b00}
 @media(prefers-color-scheme:dark){body{background:#16151a;color:#eee}input{background:#222;color:#eee;border-color:#444}}</style></head>
-<body><h2>Baby Tracker</h2><p>Open this in the Baby Tracker iPhone app, or paste a phone token created in
+<body><h2>Baby Tracker</h2><p>Open this in the Naplet iPhone app, or paste a phone token created in
 Home Assistant (Baby &rarr; Settings &rarr; Phone app).</p>
 <form id="f"><input id="t" type="password" autocomplete="off" placeholder="Token" required><button>Sign in</button></form><p id="e"></p>
 <script>""" + LOGIN_SCRIPT + """</script>

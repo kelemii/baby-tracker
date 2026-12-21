@@ -19,7 +19,7 @@ struct SetupView: View {
 
                 VStack(alignment: .leading, spacing: 14) {
                     step(1, "In Home Assistant, open **Baby → Settings → Phone app**.")
-                    step(2, "Add this phone. If you're doing that on this iPhone, tap **Open in Baby Tracker app** and you're done.")
+                    step(2, "Add this phone. If you're doing that on this iPhone, tap **Open in Naplet** and you're done.")
                     step(3, "Otherwise tap **Copy setup link**, get it onto this phone (AirDrop, Notes…), and paste it here.")
                 }
 

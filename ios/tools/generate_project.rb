@@ -58,7 +58,7 @@ app.build_configurations.each do |c|
   s['PRODUCT_BUNDLE_IDENTIFIER'] = '$(BT_BUNDLE_ID)'
   s['INFOPLIST_FILE'] = 'BabyTracker/Info.plist'
   s['CODE_SIGN_ENTITLEMENTS'] = 'BabyTracker/BabyTracker.entitlements'
-  s['INFOPLIST_KEY_CFBundleDisplayName'] = 'Baby Tracker'
+  s['INFOPLIST_KEY_CFBundleDisplayName'] = 'Naplet'
   s['INFOPLIST_KEY_UILaunchScreen_Generation'] = 'YES'
   s['INFOPLIST_KEY_UISupportedInterfaceOrientations'] = 'UIInterfaceOrientationPortrait'
   s['INFOPLIST_KEY_UIApplicationSceneManifest_Generation'] = 'YES'
@@ -75,7 +75,7 @@ widget.build_configurations.each do |c|
   s['PRODUCT_BUNDLE_IDENTIFIER'] = '$(BT_BUNDLE_ID).widget'
   s['INFOPLIST_FILE'] = 'BabyTrackerWidget/Info.plist'
   s['CODE_SIGN_ENTITLEMENTS'] = 'BabyTrackerWidget/BabyTrackerWidget.entitlements'
-  s['INFOPLIST_KEY_CFBundleDisplayName'] = 'Baby Tracker'
+  s['INFOPLIST_KEY_CFBundleDisplayName'] = 'Naplet'
   s['SKIP_INSTALL'] = 'YES'
   s['LD_RUNPATH_SEARCH_PATHS'] = ['$(inherited)', '@executable_path/Frameworks', '@executable_path/../../Frameworks']
   %w[DEVELOPMENT_TEAM MARKETING_VERSION CURRENT_PROJECT_VERSION].each { |k| s.delete(k) }

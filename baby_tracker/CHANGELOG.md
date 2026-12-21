@@ -1,3 +1,6 @@
+## 1.14.2
+- The iPhone app is now called **Naplet**. The phone pairing screen says so ("Open in Naplet"). Nothing else changes.
+
 ## 1.14.1
 - **Resume a sleep you stopped.** Open the latest sleep in History and tap **Resume this sleep** (shown when no other sleep is running). If it was stopped only a few minutes ago it just carries on. Otherwise it asks whether he slept the whole time, or woke and is back asleep, in which case the time since it was stopped is logged as a night wake.
 

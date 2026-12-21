@@ -82,7 +82,7 @@ struct RootView: View {
                 SetupView()
             }
         }
-        // Tapping "Open in Baby Tracker app" in Home Assistant lands here.
+        // Tapping "Open in Naplet" in Home Assistant lands here.
         .onOpenURL { url in
             Task { await model.open(link: url.absoluteString) }
         }
@@ -107,7 +107,7 @@ struct RootView: View {
             }
         }
         #endif
-        .alert("Baby Tracker", isPresented: Binding(
+        .alert("Naplet", isPresented: Binding(
             get: { model.alert != nil },
             set: { if !$0 { model.alert = nil } }
         )) {
