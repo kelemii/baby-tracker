@@ -7,6 +7,20 @@ final class AppModel: ObservableObject {
     @Published var config: ServerConfig? = ConfigStore.load()
     @Published var checking = false
     @Published var alert: String?
+    /// A setup link that arrived while this phone is already paired. It is only
+    /// used after the person confirms (see RootView).
+    @Published var pendingLink: ServerConfig?
+
+    /// A babytracker:// link was opened. Any app or web page can open one, so a
+    /// link never replaces a working setup by itself: that would point the app
+    /// at whatever server the link names and forget the real one.
+    func open(link text: String) async {
+        if config != nil, let candidate = ServerConfig(pairingLink: text) {
+            pendingLink = candidate
+            return
+        }
+        await pair(with: text)
+    }
 
     /// Validates a setup link, checks the server accepts it, then saves it.
     func pair(with text: String) async {
@@ -14,6 +28,11 @@ final class AppModel: ObservableObject {
             alert = "That isn't a Baby Tracker setup link. In Home Assistant open Baby → Settings → Phone app and create a new one."
             return
         }
+        await pair(candidate)
+    }
+
+    /// Checks the server accepts this setup, then saves it.
+    func pair(_ candidate: ServerConfig) async {
         checking = true
         defer { checking = false }
         do {

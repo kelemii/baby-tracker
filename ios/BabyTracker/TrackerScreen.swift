@@ -113,7 +113,7 @@ struct TrackerWebView: UIViewRepresentable {
         // window.webkit.messageHandlers.bt: the page tells the app what changed
         // (to reschedule reminders) and reads/sets the reminder switches.
         configuration.userContentController.addScriptMessageHandler(
-            ScriptBridge(host: config.url.host), contentWorld: .page, name: "bt")
+            ScriptBridge(host: config.url.host, port: config.url.port), contentWorld: .page, name: "bt")
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
@@ -288,7 +288,9 @@ struct TrackerWebView: UIViewRepresentable {
                       suggestedFilename: String, completionHandler: @escaping (URL?) -> Void) {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let destination = dir.appendingPathComponent(suggestedFilename)
+            // the name comes from the server: keep only its last part, so it stays inside `dir`
+            let name = (suggestedFilename as NSString).lastPathComponent
+            let destination = dir.appendingPathComponent(name.isEmpty || name == ".." ? "download" : name)
             downloadURL = destination
             completionHandler(destination)
         }
@@ -351,17 +353,24 @@ struct TrackerWebView: UIViewRepresentable {
     }
 }
 
-/// Messages from the page (only from the paired server's own pages).
+/// Messages from the page (only from the paired server's own pages: same
+/// scheme, host and port, so another service on the same machine doesn't count).
 final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
     private let host: String?
+    private let port: Int
 
-    init(host: String?) { self.host = host?.lowercased() }
+    init(host: String?, port: Int?) {
+        self.host = host?.lowercased()
+        self.port = port ?? 443
+    }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         guard message.frameInfo.isMainFrame,
               message.frameInfo.securityOrigin.protocol == "https",
               message.frameInfo.securityOrigin.host.lowercased() == host,
+              // WebKit reports 0 for a scheme's default port
+              (message.frameInfo.securityOrigin.port == 0 ? 443 : message.frameInfo.securityOrigin.port) == port,
               let body = message.body as? [String: Any],
               let type = body["type"] as? String else {
             replyHandler(nil, "not allowed")

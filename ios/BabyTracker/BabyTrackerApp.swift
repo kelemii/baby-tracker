@@ -84,7 +84,19 @@ struct RootView: View {
         }
         // Tapping "Open in Baby Tracker app" in Home Assistant lands here.
         .onOpenURL { url in
-            Task { await model.pair(with: url.absoluteString) }
+            Task { await model.open(link: url.absoluteString) }
+        }
+        // A setup link opened while already paired: ask before switching servers.
+        .confirmationDialog("Connect to a different tracker?", isPresented: Binding(
+            get: { model.pendingLink != nil },
+            set: { if !$0 { model.pendingLink = nil } }
+        ), titleVisibility: .visible, presenting: model.pendingLink) { link in
+            Button("Connect to \(link.url.host ?? "the new server")", role: .destructive) {
+                Task { await model.pair(link) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { link in
+            Text("A setup link for \(link.url.host ?? "another server") was opened. This phone is already connected to \(model.config?.url.host ?? "your tracker"). Continue only if you just created this link in Home Assistant.")
         }
         #if DEBUG
         // Test hook for Debug builds only: pair from a launch environment
