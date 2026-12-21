@@ -7,10 +7,16 @@ import WidgetKit
 /// (the "static" folder) and served from naplet://app/, with their data
 /// requests answered on the phone by LocalAPI.
 struct LocalScreen: View {
+    @Environment(\.scenePhase) private var scenePhase
+
     var body: some View {
         ZStack {
             Color(.systemBackground).ignoresSafeArea()
             LocalWebView().ignoresSafeArea()
+        }
+        .onAppear { CloudSync.shared.start() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { CloudSync.shared.start() }
         }
     }
 }
@@ -43,6 +49,7 @@ struct LocalWebView: UIViewRepresentable {
         refresh.addTarget(context.coordinator, action: #selector(Coordinator.pulledToRefresh(_:)), for: .valueChanged)
         web.scrollView.refreshControl = refresh
         context.coordinator.web = web
+        context.coordinator.watchCloud()
         web.load(URLRequest(url: LocalWeb.home))
         return web
     }
@@ -51,6 +58,18 @@ struct LocalWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         weak var web: WKWebView?
+        private var cloudObserver: NSObjectProtocol?
+
+        /// Another phone's changes arrived: redraw, unless a form is open.
+        func watchCloud() {
+            cloudObserver = NotificationCenter.default.addObserver(forName: CloudSync.changed, object: nil, queue: .main) { [weak self] _ in
+                self?.web?.evaluateJavaScript("if (typeof refresh === 'function' && document.getElementById('sheetWrap').hidden) refresh();", completionHandler: nil)
+            }
+        }
+
+        deinit {
+            if let cloudObserver { NotificationCenter.default.removeObserver(cloudObserver) }
+        }
 
         @objc func pulledToRefresh(_ sender: UIRefreshControl) {
             web?.evaluateJavaScript("typeof refresh === 'function' ? (refresh(), true) : false") { _, _ in
@@ -166,7 +185,10 @@ final class LocalAPIBridge: NSObject, WKScriptMessageHandlerWithReply {
             let reply = LocalAPI.handle(method: method, path: path, body: payload)
             DispatchQueue.main.async {
                 replyHandler(["status": reply.status, "data": reply.body], nil)
-                if method.uppercased() != "GET", reply.status < 300 { self.widgetsChanged() }
+                if method.uppercased() != "GET", reply.status < 300 {
+                    self.widgetsChanged()
+                    CloudSync.shared.push()
+                }
             }
         }
     }

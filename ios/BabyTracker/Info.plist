@@ -3,6 +3,8 @@
 <plist version="1.0">
 <dict>
 	<!-- Keychain group shared with the widget (see Shared/ServerConfig.swift) -->
+	<key>BTCloudContainer</key>
+	<string>iCloud.$(BT_BUNDLE_ID)</string>
 	<key>BTAppGroup</key>
 	<string>group.$(BT_BUNDLE_ID)</string>
 	<key>BTKeychainGroup</key>
@@ -42,6 +44,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>remote-notification</string>
 	</array>
 	<!-- Only standard HTTPS is used, which is exempt from export paperwork -->
 	<key>ITSAppUsesNonExemptEncryption</key>

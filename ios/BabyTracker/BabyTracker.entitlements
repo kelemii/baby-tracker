@@ -7,6 +7,18 @@
 	<array>
 		<string>group.$(BT_BUNDLE_ID)</string>
 	</array>
+	<!-- the family's log in the owner's private iCloud database -->
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.$(BT_BUNDLE_ID)</string>
+	</array>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudKit</string>
+	</array>
+	<!-- silent pushes when another device changes something -->
+	<key>aps-environment</key>
+	<string>development</string>
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)$(BT_BUNDLE_ID).shared</string>

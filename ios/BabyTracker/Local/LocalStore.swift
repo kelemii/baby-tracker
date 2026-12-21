@@ -17,6 +17,10 @@ final class LocalStore {
 
     /// In the app group's folder, so the widget reads the same database.
     static var fileURL: URL {
+        #if os(macOS)
+        // the tests in ios/tests use a throwaway file
+        if let path = ProcessInfo.processInfo.environment["NAPLET_DB"] { return URL(fileURLWithPath: path) }
+        #endif
         let dir = AppMode.groupFolder
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -70,6 +74,7 @@ final class LocalStore {
             );
             CREATE INDEX IF NOT EXISTS ix_appt_baby_start ON appointments(baby_id, start);
             """)
+        do { try SyncSchema.install(in: self) } catch { assertionFailure("sync tables: \(error)") }
     }
 
     deinit { sqlite3_close(db) }

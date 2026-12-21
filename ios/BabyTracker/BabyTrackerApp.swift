@@ -15,6 +15,8 @@ struct BabyTrackerApp: App {
 
     init() {
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
+        // also when iOS wakes the app for a change made on another phone
+        CloudSync.shared.start()
     }
 
     var body: some Scene {

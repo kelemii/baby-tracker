@@ -13,6 +13,12 @@ enum AppMode {
 
     private static var defaults: UserDefaults { groupID.flatMap { UserDefaults(suiteName: $0) } ?? .standard }
 
+    /// What iCloud sync last reported, for Settings.
+    static var syncStatus: String {
+        get { defaults.string(forKey: "syncStatus") ?? "Not backed up to iCloud yet" }
+        set { defaults.set(newValue, forKey: "syncStatus") }
+    }
+
     static var isLocal: Bool {
         get { defaults.bool(forKey: key) }
         set { defaults.set(newValue, forKey: key) }

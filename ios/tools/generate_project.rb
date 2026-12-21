@@ -39,7 +39,7 @@ widget = project.new_target(:app_extension, 'BabyTrackerWidget', :ios, ios)
 widget_group = project.main_group.new_group('BabyTrackerWidget', 'BabyTrackerWidget')
 widget_refs = Dir.glob(File.join(root, 'BabyTrackerWidget', '*.swift')).sort.map { |f| widget_group.new_reference(File.basename(f)) }
 # the widget reads the on-phone database too (Naplet used on its own)
-widget.add_file_references(widget_refs + shared_refs + local_refs.select { |r| %w[LocalStore.swift LocalAPI.swift].include?(r.path) })
+widget.add_file_references(widget_refs + shared_refs + local_refs.select { |r| %w[LocalStore.swift LocalAPI.swift SyncSchema.swift].include?(r.path) })
 widget.add_resources([widget_group.new_reference('PrivacyInfo.xcprivacy')])
 widget_group.new_reference('Info.plist')
 widget_group.new_reference('BabyTrackerWidget.entitlements')

@@ -333,7 +333,7 @@ enum LocalAPI {
         return ["babies": babies, "deleted_babies": deleted, "baby_id": babyID.map { $0 as Any } ?? NSNull(),
                 "prefs": try prefs(), "foods": try foods(), "appointments": appts, "active": active, "last": last,
                 // "direct" hides what only makes sense inside Home Assistant (pairing phones, Remove now)
-                "user": user, "direct": true, "local": true, "now": nowMS()]
+                "user": user, "direct": true, "local": true, "sync": AppMode.syncStatus, "now": nowMS()]
     }
 
     static func entries(_ p: [String: String]) throws -> [Any] {

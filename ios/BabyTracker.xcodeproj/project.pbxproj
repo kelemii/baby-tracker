@@ -7,13 +7,16 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		08C5FC4822B8A36B5E0A0C8C /* CloudSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6CE9F2D44FE199E39124F31 /* CloudSync.swift */; };
 		0A759756FE1887C78DD15E61 /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE4E377362027FD65C812153 /* SetupView.swift */; };
 		0D433E850BEA923493E04DD2 /* static in Resources */ = {isa = PBXBuildFile; fileRef = 6E47BDEC8266B3780C5968B8 /* static */; };
+		14FF19255D52B59D372BEE12 /* SyncSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9788A02D59355C5EBAEBA94B /* SyncSchema.swift */; };
 		250023FD6D930473501AA6EA /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 22EE12065D53AD382D433B73 /* PrivacyInfo.xcprivacy */; };
 		328552A11AA45690BBE0A496 /* AppMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 634EF96C34E85F02AB9F4283 /* AppMode.swift */; };
 		43116FE576833F1E226CA5EF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 06D86E99603BE7E614AE716A /* PrivacyInfo.xcprivacy */; };
 		470A65A0B578D718C80C0737 /* LocalAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 718544D09809294FCF0742B0 /* LocalAPI.swift */; };
 		4AB281342E18E3EBC89FED6C /* ServerConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D50336900B9906B89E84EA2 /* ServerConfig.swift */; };
+		4D357A248E52C11B0359EF95 /* SyncStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1EF414565842FE6E19C4C7AC /* SyncStore.swift */; };
 		544ABE5B8507138477C7944B /* LocalScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61228B7AD457CB4B7F6B8E50 /* LocalScreen.swift */; };
 		6E4388AEA62A03888402BCF7 /* BabyTrackerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7061E3AD93BF587E88800E2B /* BabyTrackerApp.swift */; };
 		703988602A61414D1E2F6E8C /* AppMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 634EF96C34E85F02AB9F4283 /* AppMode.swift */; };
@@ -23,6 +26,7 @@
 		8B77962A3E04CF87CAB8E03F /* Snapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D34C4794BF8702869677CF /* Snapshot.swift */; };
 		8C01E7DEDF64158828112BAB /* Snapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D34C4794BF8702869677CF /* Snapshot.swift */; };
 		8DA7960FE6EE711AE58A5CB6 /* BabyTrackerWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DFF2F1B4CD55940AFE74BA76 /* BabyTrackerWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		968D6442C10CF0159C45EF7D /* SyncSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9788A02D59355C5EBAEBA94B /* SyncSchema.swift */; };
 		B87643FFEB42B2E14BB1C700 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5059D7DE7F581BF136621576 /* Foundation.framework */; };
 		BCB6271023D3847FF90C0FF2 /* LocalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3F2B2E66FF3D7110A7B376 /* LocalStore.swift */; };
 		C2495FBF4EACC9D85CF8D39F /* ServerConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D50336900B9906B89E84EA2 /* ServerConfig.swift */; };
@@ -62,6 +66,7 @@
 		07733FA26C5EE7404F292C60 /* BabyTrackerWidget.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = BabyTrackerWidget.entitlements; sourceTree = "<group>"; };
 		0EBFCAFF94BE0B29DF239B7F /* BabyTracker.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = BabyTracker.entitlements; sourceTree = "<group>"; };
 		1D1A8A7C802D1660BBAAA412 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		1EF414565842FE6E19C4C7AC /* SyncStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SyncStore.swift; sourceTree = "<group>"; };
 		2014182464E050428DF07594 /* Signing.local.xcconfig.example */ = {isa = PBXFileReference; includeInIndex = 1; path = Signing.local.xcconfig.example; sourceTree = "<group>"; };
 		22EE12065D53AD382D433B73 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		3AC3C9641119BDD6D2CD1048 /* BabyTrackerWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BabyTrackerWidget.swift; sourceTree = "<group>"; };
@@ -75,11 +80,13 @@
 		7061E3AD93BF587E88800E2B /* BabyTrackerApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BabyTrackerApp.swift; sourceTree = "<group>"; };
 		718544D09809294FCF0742B0 /* LocalAPI.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LocalAPI.swift; sourceTree = "<group>"; };
 		903FFE0B7DE51C06E749EE7E /* TrackerScreen.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TrackerScreen.swift; sourceTree = "<group>"; };
+		9788A02D59355C5EBAEBA94B /* SyncSchema.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SyncSchema.swift; sourceTree = "<group>"; };
 		AE4E377362027FD65C812153 /* SetupView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SetupView.swift; sourceTree = "<group>"; };
 		B0621B4077B1B87670229702 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		BF3F2B2E66FF3D7110A7B376 /* LocalStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LocalStore.swift; sourceTree = "<group>"; };
 		C586118AC3448F86E949CFB1 /* Base.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		D6061FCDB0005FBD91811721 /* Reminders.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Reminders.swift; sourceTree = "<group>"; };
+		D6CE9F2D44FE199E39124F31 /* CloudSync.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
 		D7577EED8747593A0E3E8E36 /* BabyTracker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BabyTracker.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DFF2F1B4CD55940AFE74BA76 /* BabyTrackerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BabyTrackerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		E2D34C4794BF8702869677CF /* Snapshot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Snapshot.swift; sourceTree = "<group>"; };
@@ -190,6 +197,9 @@
 				BF3F2B2E66FF3D7110A7B376 /* LocalStore.swift */,
 				718544D09809294FCF0742B0 /* LocalAPI.swift */,
 				61228B7AD457CB4B7F6B8E50 /* LocalScreen.swift */,
+				9788A02D59355C5EBAEBA94B /* SyncSchema.swift */,
+				1EF414565842FE6E19C4C7AC /* SyncStore.swift */,
+				D6CE9F2D44FE199E39124F31 /* CloudSync.swift */,
 			);
 			name = Local;
 			path = Local;
@@ -311,6 +321,9 @@
 				773E3A63D43607F252969CD2 /* LocalAPI.swift in Sources */,
 				544ABE5B8507138477C7944B /* LocalScreen.swift in Sources */,
 				703988602A61414D1E2F6E8C /* AppMode.swift in Sources */,
+				14FF19255D52B59D372BEE12 /* SyncSchema.swift in Sources */,
+				4D357A248E52C11B0359EF95 /* SyncStore.swift in Sources */,
+				08C5FC4822B8A36B5E0A0C8C /* CloudSync.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -324,6 +337,7 @@
 				328552A11AA45690BBE0A496 /* AppMode.swift in Sources */,
 				F4F6A195F40BDC7E24E55037 /* LocalStore.swift in Sources */,
 				470A65A0B578D718C80C0737 /* LocalAPI.swift in Sources */,
+				968D6442C10CF0159C45EF7D /* SyncSchema.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
