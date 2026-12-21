@@ -165,6 +165,16 @@ entities:
   - binary_sensor.maya_rinse_bottle
 ```
 
+## Sleep and night wakes
+
+Start a sleep with the timer; while it runs, **Awake** and **Back asleep** on its Home
+card mark a night wake without ending the sleep. If you couldn't log a wake when it
+happened, tap the running sleep: under **Night wakes** you can add a wake with the times it
+really happened, change the **Woke** or **Back asleep** time of any wake, or remove one.
+Leave **Back asleep** unset while the baby is still awake. A sleep that has ended is edited
+from History, where its wakes can be changed the same way. Totals and the Home Assistant
+sensors count time actually asleep.
+
 ## Calories
 
 - **Bottles** use the calories per fl oz under **Settings → Nutrition**. The default is 20 kcal

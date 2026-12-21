@@ -131,6 +131,78 @@ function wireWakes(el) {
   };
   rows.addEventListener('click', (ev) => { if (ev.target.classList.contains('x')) ev.target.closest('.wake-row').remove(); });
 }
+// ---------------------------------------------------------------- wakes of a running sleep
+// In the running sleep's sheet, so a wake can be logged, or its times corrected,
+// after it happened. Changing a time or removing a wake saves at once. A new wake
+// is saved when "Add wake" is pressed, so a half-entered one never marks him awake.
+const liveWakeRow = (w, i) => `<div class="wake-row card" ${i < 0 ? 'data-pending' : `data-live="${i}"`} data-s="${esc(w.start ?? '')}" data-e="${esc(w.end ?? '')}">
+    <div class="two">${F.time('', 'Woke', w.start)}${F.time('', 'Back asleep', w.end)}</div>
+    ${i < 0 ? '<button type="button" class="btn small primary" data-add-live style="margin:0 0 10px">Add wake</button>' : ''}
+    <button type="button" class="x" aria-label="Remove wake">×</button></div>`;
+
+function liveWakesField(e) {
+  return `<div class="field" id="liveWakes"><span>Night wakes</span>
+    <div id="liveRows">${wakesOf(e).map(liveWakeRow).join('')}</div>
+    <button type="button" class="link" id="addLive">+ Add a wake that already happened</button>
+    <p class="muted" style="font-size:13px;margin:2px 0 0">Tap a time to correct it. Leave “Back asleep” unset while he is still awake.</p></div>`;
+}
+
+// Wakes in time order, or an Error saying what is wrong with them.
+function checkWakes(wakes, start, now) {
+  const out = wakes.map((w) => ({ start: w.start, end: w.end ?? null })).sort((a, b) => (a.start || 0) - (b.start || 0));
+  out.forEach((w, i) => {
+    if (!w.start) throw new Error('Set when he woke');
+    if (w.start < start) throw new Error('A wake can\'t be before the sleep started');
+    if (w.start > now + MIN || (w.end != null && w.end > now + MIN)) throw new Error('That\'s in the future');
+    if (w.end != null && w.end <= w.start) throw new Error('"Back asleep" must be after "Woke"');
+    if (w.end == null && i < out.length - 1) throw new Error('Only the latest wake can be still going. Set when he went back to sleep.');
+    if (i && w.start < out[i - 1].end) throw new Error('Wakes overlap');
+  });
+  return out;
+}
+
+function wireLiveWakes(el, e) {
+  const rows = $('#liveRows', el), add = $('#addLive', el);
+  // an unset "Back asleep" reads better as what it means
+  const label = () => $$('.wake-row', rows).forEach((row) => { const [, b] = $$('input[type="hidden"]', row); if (!b.value) $('.when-btn', b.parentElement).textContent = row.hasAttribute('data-pending') ? 'Still awake (tap to set)' : 'Still awake'; });
+  // a row's times; one that wasn't touched keeps its exact stored time (the picker works in whole minutes)
+  const readRow = (row) => {
+    const [s, b] = $$('input[type="hidden"]', row).map((i) => i.value);
+    const keep = (v, orig) => (orig && toInput(+orig) === v ? +orig : fromInput(v));
+    return { start: keep(s, row.dataset.s), end: keep(b, row.dataset.e) };
+  };
+  const reopen = (top) => { if (activeOf('sleep')?.id === e.id) { timerSheet('sleep'); $('#sheet').scrollTop = top; } else closeSheet(); };
+  const commit = async (wakes) => {
+    const top = el.scrollTop;
+    try { wakes = checkWakes(wakes, e.start, Date.now()); } catch (err) { toast(err.message); return reopen(top); }
+    try { await save({ id: e.id, data: { ...e.data, wakes } }); } catch (err) { toast(err.message); }
+    reopen(top);
+  };
+  const saved = (except) => $$('[data-live]', rows).filter((r) => r !== except).map(readRow);
+  label();
+  rows.addEventListener('change', (ev) => {
+    const row = ev.target.closest('.wake-row');
+    if (!row) return;
+    if (row.hasAttribute('data-pending')) return label();
+    commit(saved());
+  });
+  rows.addEventListener('click', (ev) => {
+    const row = ev.target.closest('.wake-row');
+    if (!row) return;
+    if (ev.target.closest('[data-add-live]')) return commit([...saved(), readRow(row)]);
+    if (!ev.target.classList.contains('x')) return;
+    if (row.hasAttribute('data-pending')) { row.remove(); add.hidden = false; } else commit(saved(row));
+  });
+  add.onclick = () => {
+    // start a little before now (or before the wake that is still going)
+    const before = openWake(e)?.start ?? Date.now();
+    rows.insertAdjacentHTML('beforeend', liveWakeRow({ start: Math.max(e.start, before - 15 * MIN), end: null }, -1));
+    add.hidden = true;
+    label();
+    rows.lastElementChild.scrollIntoView({ block: 'nearest' });
+  };
+}
+
 function readWakes(fd, start, end) {
   const out = [];
   for (const k of Object.keys(fd)) {

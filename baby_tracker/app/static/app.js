@@ -663,9 +663,11 @@ function timerSheet(type, entry) {
         <div class="clock" data-tick="${act.id}"></div></div>
       ${wakesOf(act).length ? `${sleepStatsHtml(act)}<div class="card">${sleepBar(act)}</div>${sleepTimeline(act)}` : ''}
       ${F.time('', 'Went to sleep', act.start, 'tStart')}
+      ${liveWakesField(act)}
       <div class="sheet-foot"><button class="btn danger" id="tDiscard">Discard</button>
-        <button class="btn" id="tWake">${w ? '😴 Back asleep' : '👀 Awake'}</button><button class="btn primary" id="tStop">Stop</button></div>`, () => {
+        <button class="btn" id="tWake">${w ? '😴 Back asleep' : '👀 Awake'}</button><button class="btn primary" id="tStop">Stop</button></div>`, (el) => {
       $('#tStart').onchange = async (ev) => { const s = fromInput(ev.target.value); if (s && s <= Date.now()) { await save({ id: act.id, start: s }); tick(); } };
+      wireLiveWakes(el, act);
       $('#tWake').onclick = async () => { closeSheet(); await (w ? markAsleep(act) : markAwake(act)); };
       $('#tStop').onclick = async () => { closeSheet(); await stopSleep(act); };
       $('#tDiscard').onclick = async () => { closeSheet(); await remove(act); };
