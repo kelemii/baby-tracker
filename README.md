@@ -175,6 +175,11 @@ Leave **Back asleep** unset while the baby is still awake. A sleep that has ende
 from History, where its wakes can be changed the same way. Totals and the Home Assistant
 sensors count time actually asleep.
 
+Stopped a sleep by mistake, or the baby went back down? Open the latest sleep in History
+and tap **Resume this sleep** (shown while no other sleep is running). If it was stopped a
+few minutes ago it simply carries on; otherwise you choose whether the baby slept through
+the gap or woke, in which case the gap is logged as a night wake.
+
 ## Calories
 
 - **Bottles** use the calories per fl oz under **Settings → Nutrition**. The default is 20 kcal

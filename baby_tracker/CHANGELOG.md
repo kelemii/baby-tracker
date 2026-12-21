@@ -1,3 +1,6 @@
+## 1.14.1
+- **Resume a sleep you stopped.** Open the latest sleep in History and tap **Resume this sleep** (shown when no other sleep is running). If it was stopped only a few minutes ago it just carries on. Otherwise it asks whether he slept the whole time, or woke and is back asleep, in which case the time since it was stopped is logged as a night wake.
+
 ## 1.14.0
 - **Edit before you import.** Importing a CSV file now has **Review and edit**: every entry in the file is listed, grouped by day, with a tick box. Untick the ones you don't want (or use Select all / Select none), and tap any entry to open it in the same form as in History, where you can change the time, amounts, foods, calories, kind and note. Nothing is saved until you press Import. "Import all now, without reviewing" is still there for large files.
 - **Scanned notes use the same list.** Tapping a scanned entry opens its full form (before, you could only retype its text). The **Aa** button next to an entry still lets you retype it the way it is written on paper, which is the quick way to turn a misread line into a different kind of entry.

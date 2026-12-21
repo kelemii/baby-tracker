@@ -694,6 +694,7 @@ function timerSheet(type, entry) {
     ${isEdit && wakesOf(entry).length ? `${sleepStatsHtml(entry)}<div class="card" style="margin-bottom:14px">${sleepBar(entry)}</div>` : ''}
     <div class="two">${F.time('start', 'Start', entry?.start ?? Date.now() - HOUR)}${F.time('end', 'End', entry?.end ?? Date.now())}</div>
     ${type === 'sleep' ? wakesField(entry) : ''}
+    ${canResumeSleep(entry) ? '<button type="button" class="btn block" id="tResume" style="margin-bottom:14px">↺ Resume this sleep</button>' : ''}
     ${F.note(entry?.note)}${F.foot(entry)}`, entry, (fd) => {
     const start = needTime(fd.start, 'start time'), end = needTime(fd.end, 'end time');
     if (end < start) throw new Error('End must be after start');
@@ -702,6 +703,8 @@ function timerSheet(type, entry) {
     return { type, start, end, data, note: fd.note };
   });
   if (type === 'sleep') wireWakes($('#sheet'));
+  const res = $('#tResume');
+  if (res) res.onclick = () => resumeSleep(entry);
   const go = $('#tGo');
   if (go) go.onclick = async () => { closeSheet(); await save({ type, start: Date.now(), end: null, data: {} }); toast(`${TYPES[type].label} timer started`); };
 }

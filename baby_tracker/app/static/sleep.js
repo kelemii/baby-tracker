@@ -70,6 +70,36 @@ function sleepDetail(e) {
   return st.wakes ? `${fmtDur(st.asleep)} asleep · woke ${st.wakes}× · ${fmtDur(st.span)} in bed` : fmtDur(st.span);
 }
 
+// ---------------------------------------------------------------- resume a stopped sleep
+// Only the baby's latest sleep, only when no sleep is running, and not one that
+// ended in the future.
+const canResumeSleep = (e) => e?.type === 'sleep' && e.end != null && e.end <= Date.now()
+  && !activeOf('sleep') && S.last?.sleep?.id === e.id;
+
+// Puts the sleep back in progress. A gap of a few minutes is taken as a mistaken
+// Stop; for a longer one, asks whether he slept through it or the gap was a
+// night wake he's now back asleep from.
+async function resumeSleep(e) {
+  const now = Date.now(), gap = now - e.end;
+  const go = async (wakes) => {
+    closeSheet();
+    try {
+      await save({ id: e.id, end: null, data: { ...e.data, wakes } });
+      toast('Sleep resumed');
+    } catch (err) { toast(err.message); }
+  };
+  if (gap < 5 * MIN) return go(wakesOf(e));
+  openSheet(`<h3><span>${TYPES.sleep.icon}</span>Resume sleep</h3>
+    <p class="muted" style="margin:0 0 14px">It was stopped at ${fmtTime(e.end)}, ${fmtDur(gap)} ago. What happened since then?</p>
+    <button type="button" class="btn primary block" id="rsSlept" style="margin-bottom:10px">😴 He slept the whole time</button>
+    <button type="button" class="btn block" id="rsWoke" style="margin-bottom:10px">👀 He woke, and he's back asleep now<br><small>logs the ${fmtDur(gap)} as a night wake</small></button>
+    <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button></div>`, (el) => {
+    $('#rsSlept', el).onclick = () => go(wakesOf(e));
+    $('#rsWoke', el).onclick = () => go([...wakesOf(e), { start: e.end, end: now }]);
+    $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
+  });
+}
+
 // a horizontal bar: asleep pieces in the sleep colour, wakes in amber
 function sleepBar(e) {
   const st = sleepStats(e), span = Math.max(1, st.span);
