@@ -149,6 +149,9 @@ What the phone port does on its own, whichever plan you use:
 * **Requests from other websites are refused.** The sign-in cookie is only sent
   by the tracker's own pages, and a request that changes something is also
   refused if the browser says it came from another site.
+* **A paired phone can't destroy the log.** Deleting a baby from the phone port
+  hides it and keeps it for 30 days; removing it for good before then can only
+  be done from inside Home Assistant.
 * Strict security headers (no framing, no sniffing, HSTS). The pages can only
   load and run the add-on's own script files: script written into a page, for
   example inside a note, does not run.

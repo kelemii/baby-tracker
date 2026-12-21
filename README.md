@@ -211,6 +211,11 @@ past appointments too.
 
 **Settings → Import** reads a CSV file into any baby. It shows a preview first: how many
 entries of each kind, which rows it will skip, and any rows it can't read (by row number).
+From there, **Review and edit** lists every entry, grouped by day. Untick the ones you
+don't want, and tap any entry to open it in the same form History uses and change anything
+about it (time, amount, foods, calories, kind, note). Nothing is saved until you press
+**Import**. For a large file you can skip the list with **Import all now, without
+reviewing**.
 Entries that are already there are skipped, so importing the same file twice is safe.
 (Two entries count as the same when their type, start time and details match; for notes the
 text has to match too.) One file can hold up to 100,000 entries. If the add-on can't accept
@@ -277,8 +282,10 @@ entry before anything is saved.
 list of entries with what was written under each. Entries Claude wasn't sure about are
 marked in amber, with what it wasn't sure of (e.g. "portion could be 1/2"), and so are foods
 with no calories saved. Pick the day the notes are for (Today, Yesterday or another day),
-tap an entry to fix its time or retype it, untick any you don't want, then **Import**.
-Importing the same page twice skips repeats.
+untick any entries you don't want, and tap an entry to open it in its usual form and change
+anything about it. **Aa** next to an entry retypes it the way it is written on paper
+("5oz milk", "nap to 11:15"), which is the quick way to turn a misread line into a different
+kind of entry. Then **Import**. Importing the same page twice skips repeats.
 
 It reads times in order through the day (a smaller time means afternoon), joins words that
 wrap onto the next line, expands shorthand (brocc, spin, pb, pee/poop) and prefers the
@@ -296,6 +303,16 @@ can't run up a bill.
 **iPhone app:** the app version installed before this feature can't use the camera from
 this screen, so choose **Photo Library** there (take the photo with the Camera app first).
 The next build of the app adds camera access.
+
+## Deleting a baby
+
+**Settings → Babies → Edit → Delete** asks you to type the baby's name. The baby and
+everything logged for them then disappear from the app and from Home Assistant's sensors,
+but are kept for 30 days. During that time **Settings → Babies → Recently deleted →
+Restore** brings everything back; right after deleting there is also an **Undo**. After 30
+days they are removed for good. **Remove now**, which removes them for good straight away,
+is only offered inside Home Assistant: the iPhone app's own connection can delete and
+restore, but can never destroy the log.
 
 ## Data and backups
 

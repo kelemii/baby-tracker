@@ -1,5 +1,14 @@
 # Security and quality review (add-on 1.13.1)
 
+> **Since this was written (1.14.0):** three of the items under "Found but not
+> fixed" have been dealt with. The certificate pin is now exclusive (item 2,
+> Swift, not compiled). Deleting a baby now needs the name typed, keeps the
+> baby restorable for 30 days, and can only be made permanent from inside Home
+> Assistant (item 3). Watchdog has been turned on (item 7). Individual entries
+> are still deleted at once, so a paired phone can still delete entries one by
+> one; that is covered by "Deletes" in the rebuild notes. 1.14.0 also added
+> editing entries before a CSV or scan import is saved.
+
 December 2026. A pass over the whole repository before the iPhone app is rebuilt
 as a native iCloud app, after which the add-on stays on as an optional backup
 that one phone writes to over the phone port (8443).

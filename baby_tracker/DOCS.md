@@ -21,7 +21,8 @@ iPhone app, so the phone doesn't go through Home Assistant. To use it:
 Every request on that port needs a phone token (created only from inside Home
 Assistant, stored hashed, revocable). An IP that makes 10 unauthenticated requests
 in 10 minutes is ignored for an hour, and a connection that hasn't presented a valid
-token within 30 seconds is closed. A self-signed certificate is generated
+token within 30 seconds is closed. A paired phone can delete a baby (it stays restorable
+for 30 days) but only Home Assistant can remove one for good. A self-signed certificate is generated
 automatically and pinned by the app; to use your own, put it in `/ssl` and set
 **Certificate file** and **Private key file** (e.g. `fullchain.pem`, `privkey.pem`).
 
