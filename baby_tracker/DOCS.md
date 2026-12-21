@@ -20,7 +20,8 @@ iPhone app, so the phone doesn't go through Home Assistant. To use it:
 
 Every request on that port needs a phone token (created only from inside Home
 Assistant, stored hashed, revocable). An IP that makes 10 unauthenticated requests
-in 10 minutes is ignored for an hour. A self-signed certificate is generated
+in 10 minutes is ignored for an hour, and a connection that hasn't presented a valid
+token within 30 seconds is closed. A self-signed certificate is generated
 automatically and pinned by the app; to use your own, put it in `/ssl` and set
 **Certificate file** and **Private key file** (e.g. `fullchain.pem`, `privkey.pem`).
 
@@ -42,7 +43,7 @@ you review before importing. It uses Claude, Anthropic's AI model:
 
 A scan costs about 2–3¢ with **sonnet** (the default **Scan model**), or about
 0.1¢ with **haiku**, which makes more mistakes. Photos are sent to Anthropic
-only when you scan, and aren't stored here.
+only when you scan, and aren't stored here. One scan runs at a time, at most 30 an hour.
 
 ## Sensors
 

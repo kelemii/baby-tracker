@@ -142,10 +142,16 @@ What the phone port does on its own, whichever plan you use:
 * Tokens can only be created from inside Home Assistant; the pairing endpoints
   don't exist on the phone port.
 * **Lockout:** 10 unauthenticated requests from one IP within 10 minutes → that
-  IP is ignored for an hour.
-* **Connection limits:** 32 at once, 8 per IP, with short timeouts, so a slow or
-  noisy client can't hog it.
-* Strict security headers (no framing, no sniffing, HSTS, CSP).
+  IP is ignored for an hour. (When a phone has been removed, the app notices
+  the first refusal and stops asking, so it doesn't trip this by itself.)
+* **Connection limits:** 32 at once, 8 per IP, with short timeouts, and 30
+  seconds in all to present a valid token, so a slow or noisy client can't hog it.
+* **Requests from other websites are refused.** The sign-in cookie is only sent
+  by the tracker's own pages, and a request that changes something is also
+  refused if the browser says it came from another site.
+* Strict security headers (no framing, no sniffing, HSTS). The pages can only
+  load and run the add-on's own script files: script written into a page, for
+  example inside a note, does not run.
 
 ---
 

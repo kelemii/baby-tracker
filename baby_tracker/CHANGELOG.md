@@ -1,3 +1,20 @@
+## 1.13.1
+Security and reliability fixes from a review of the whole add-on. Nothing about how you log changes.
+
+- **Fixed: text in a diaper's note or colour could run as code on the Home screen.** The "Last diaper" card showed it without making it safe first. It is now shown as plain text everywhere, and pages no longer run scripts that are written into them at all, so the same mistake elsewhere could not run code either.
+- **Fixed: one malformed request could stop the add-on** until it was restarted. Requests with bad or missing values now get a clear error instead of a dropped connection.
+- **Fixed: Import dropped the second of two notes written at the same time.** Both are kept now. Rows the server can't accept are counted in the message after importing ("3 rejected") instead of failing the whole import.
+- **Export:** times are written to the millisecond, so an exported file imported back into the same baby adds nothing (sleeps started with the timer used to be added a second time). Babies with names outside Western European letters can be exported (it failed before). A note that starts with `=`, `+`, `-` or `@` gets an apostrophe in front in the file, so a spreadsheet shows it as text instead of running it as a formula; Import takes the apostrophe off again.
+- **Clock changes:** a baby's age in days was one day short between the spring and autumn clock changes. On the day of a clock change, scanned and imported times were an hour off and the Plan could miss a late-evening appointment.
+- **Import** refuses dates that don't exist (31 February used to become 3 March).
+- **Only sleep and tummy time can be "in progress".** Anything else saved without an end time is saved as a single moment.
+- **Phone app port:** requests sent by a web page on another site are refused, a connection that doesn't present a valid token within 30 seconds is closed, and when a phone has been removed in Home Assistant the app says so and stops retrying (retrying got the whole network locked out for an hour).
+- **Scanning:** what the model reads is checked field by field before the app uses it, only real photos are sent, one scan runs at a time and at most 30 an hour.
+- **Sensors** keep updating when one stored entry has an unexpected value.
+- The add-on's log notes when a phone is paired or removed and when a baby is deleted.
+- The image is built from a fixed base image and fixed, verified versions of the scanning library.
+- iPhone app (next build): asks before a setup link switches an already paired phone to another server.
+
 ## 1.13.0
 - **Morning pet feeding reminder** (Settings → Pet): set a time and the pet's name. From 3 hours before, Home shows a "Feed …" card with a **Fed** button; it stays until marked fed that day. The iPhone app (next build) sends a notification at that time and again an hour later, skipped once marked fed, with an on/off switch under Notifications on this phone.
 - iPhone widget (next build): while a sleep is running, the small widget, Lock Screen and inline widgets show it ("😴 1h 5m"), and during a night wake show how long he's been awake. Bottles of breast milk show as "Milk".

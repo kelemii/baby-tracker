@@ -61,6 +61,9 @@ a small fix.
 The setup link is shown once and works like a password. To sign a phone out,
 press **Remove** next to it in the same screen.
 
+If the app is already paired and a setup link is opened, it asks before
+switching to the server in that link. Say yes only to a link you just created.
+
 ## The widget
 
 Long-press the Home Screen (or Lock Screen → Customize) → **+** / **Add

@@ -212,6 +212,9 @@ past appointments too.
 **Settings → Import** reads a CSV file into any baby. It shows a preview first: how many
 entries of each kind, which rows it will skip, and any rows it can't read (by row number).
 Entries that are already there are skipped, so importing the same file twice is safe.
+(Two entries count as the same when their type, start time and details match; for notes the
+text has to match too.) One file can hold up to 100,000 entries. If the add-on can't accept
+some rows, the message after importing says how many were rejected.
 
 It understands two formats:
 
@@ -233,7 +236,11 @@ It understands two formats:
    Breastfeeding and pumping rows are skipped, but bottles of breast milk are kept.
 
 2. **This app's own Export CSV**, so you can restore a backup or move a baby's log to
-   another install.
+   another install. Times in the export are in UTC, to the millisecond. A note that starts
+   with `=`, `+`, `-` or `@` has an apostrophe in front of it in the file, so that a
+   spreadsheet shows it as text rather than running it as a formula; Import removes the
+   apostrophe again. The export holds the entries only, not appointments or settings; Home
+   Assistant's backups hold everything.
 
 ### Moving over from What to Expect
 
@@ -283,7 +290,8 @@ entries, as in the Solids form.
 flags fewer of them. The photo is shrunk on the phone and sent to Anthropic only when you
 scan; it isn't stored by the add-on. Along with it go the names of foods logged in the last
 few months, which help with spelling. The key stays in the add-on and is never sent to
-phones.
+phones. One scan runs at a time and at most 30 in an hour, so a mistake (or a lost phone)
+can't run up a bill.
 
 **iPhone app:** the app version installed before this feature can't use the camera from
 this screen, so choose **Photo Library** there (take the photo with the Camera app first).
@@ -302,3 +310,11 @@ cd baby_tracker/app
 DATA_DIR=./data python3 server.py     # then open http://localhost:8099
 ```
 It needs Python 3.9+ and nothing else. Sensors are off unless it runs under Home Assistant.
+(Scanning also needs `pip install -r baby_tracker/requirements.txt`.)
+
+Tests for the server (sign-in on the phone port, input checks, import and export, scan
+results, sensors) use only the standard library:
+
+```
+python3 -m unittest discover -s baby_tracker/tests
+```
