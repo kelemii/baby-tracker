@@ -8,12 +8,14 @@ import UserNotifications
 /// They are timed from the tracker's state: the rinse reminder `rinse_after`
 /// minutes after the last bottle (until marked rinsed), the bath reminder at
 /// bath time each day (skipped when a bath is logged that day) and, if turned
-/// on, a next-feed reminder `feed_interval` minutes after the last bottle.
+/// on, a next-feed reminder `feed_interval` minutes after the last bottle, and
+/// the morning pet-feeding reminder (at `pet_time` and an hour later, skipped
+/// once the pet is marked fed that day).
 /// The schedule is rebuilt whenever the app opens or goes to the background,
 /// whenever something is logged in the app, and when iOS gives the app a
 /// background refresh.
 enum Reminders {
-    enum Kind: String, CaseIterable { case rinse, bath, feed }
+    enum Kind: String, CaseIterable { case rinse, bath, feed, pet }
 
     /// Plan values the page sends (resolved to the baby's age defaults).
     struct Plan: Codable {
@@ -138,6 +140,26 @@ enum Reminders {
         if isOn(.feed), let bottle {
             add("feed", "Feed due", "It's been \(duration(p.feedInterval)) since \(name)'s last bottle.",
                 at: bottle.addingTimeInterval(Double(p.feedInterval) * 60))
+        }
+        // pet: each morning at pet_time, again an hour later, unless marked fed that day
+        let prefs = state["prefs"] as? [String: Any] ?? [:]
+        if isOn(.pet), let petTime = prefs["pet_time"] as? String {
+            let hm = petTime.split(separator: ":").compactMap { Int($0) }
+            let pet = (prefs["pet_name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "the pet"
+            let fedAt = time(prefs, "pet_fed_at")
+            let cal = Calendar.current
+            if hm.count == 2 {
+                for offset in 0..<7 {
+                    guard let day = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: now)),
+                          let at = cal.date(bySettingHour: hm[0], minute: hm[1], second: 0, of: day) else { continue }
+                    if let fedAt, fedAt >= day { continue }
+                    let key = cal.dateComponents([.year, .month, .day], from: day)
+                    let id = "pet-\(key.year ?? 0)-\(key.month ?? 0)-\(key.day ?? 0)"
+                    add(id, "Feed \(pet)", "Time for \(pet)'s breakfast.", at: at)
+                    add(id + "-again", "Still need to feed \(pet)?", "\(pet.prefix(1).uppercased() + pet.dropFirst()) hasn't been marked fed yet.",
+                        at: at.addingTimeInterval(3600))
+                }
+            }
         }
         // bath: today (unless already bathed) and the next 6 days, in case the app isn't opened
         if isOn(.bath) {

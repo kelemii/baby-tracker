@@ -483,3 +483,5 @@ label.settings-row { cursor: pointer; }
 .spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line, #ccc); border-top-color: var(--accent, #6b8afd); animation: spin 0.8s linear infinite; flex: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .scan-pick[hidden] { display: none; }
+.pet-card { border-left-color: var(--growth, #7a9a3a); }
+.pet-in { width: 140px; text-align: left; }

@@ -245,6 +245,14 @@ Two ways to get your history out:
   https://dsar.whattoexpect.com. What it sends back, and whether it includes the tracker
   logs, is up to them.
 
+## Pet feeding reminder
+
+**Settings → Pet** sets a morning feeding time and the pet's name (clear the time to turn
+it off). From 3 hours before that time, Home shows a **Feed …** card; tap **Fed** and it's
+gone for the day, on every phone. The iPhone app also sends a notification at that time and
+again an hour later unless the pet was marked fed that day (switch it off per phone under
+**Notifications on this phone**).
+
 ## Scanning handwritten notes (optional)
 
 **Settings → Scan handwritten notes** turns a photo of a paper log (for example one a

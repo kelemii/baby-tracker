@@ -525,6 +525,27 @@ class Handler(BaseHTTPRequestHandler):
                 if not 5 <= v <= 40:
                     raise BadRequest(f"{k} should be between 5 and 40")
                 prefs[k] = v
+        # morning pet-feeding reminder (household-wide): a time ("" turns it off), a name,
+        # and when the pet was last marked fed
+        if "pet_time" in b:
+            v = str(b["pet_time"] or "").strip()
+            if v and not TIME_RE.match(v):
+                raise BadRequest("pet_time must look like 07:30")
+            if v:
+                prefs["pet_time"] = v
+            else:
+                prefs.pop("pet_time", None)
+        if "pet_name" in b:
+            v = str(b["pet_name"] or "").strip()[:30]
+            if v:
+                prefs["pet_name"] = v
+            else:
+                prefs.pop("pet_name", None)
+        if "pet_fed_at" in b:
+            v = as_int(b["pet_fed_at"], "pet_fed_at")
+            if not 0 < v <= now_ms() + 60000:
+                raise BadRequest("pet_fed_at must not be in the future")
+            prefs["pet_fed_at"] = v
         x("INSERT OR REPLACE INTO settings (key,value) VALUES ('prefs',?)", (json.dumps(prefs),))
         self.send_json(prefs)
 

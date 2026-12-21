@@ -11,6 +11,7 @@ struct Snapshot: Codable, Equatable {
     var feed: Event?
     var diaper: Event?
     var sleepingSince: Date?   // a sleep timer is running
+    var nightWakeSince: Date?  // woke during that sleep and not back asleep yet
     var awakeSince: Date?      // end of the last sleep
 
     static let sample = Snapshot(
@@ -18,6 +19,7 @@ struct Snapshot: Codable, Equatable {
         feed: Event(time: Date().addingTimeInterval(-2 * 3600 - 14 * 60), detail: "4 oz Formula"),
         diaper: Event(time: Date().addingTimeInterval(-45 * 60), detail: "Wet"),
         sleepingSince: nil,
+        nightWakeSince: nil,
         awakeSince: Date().addingTimeInterval(-70 * 60))
 }
 
@@ -41,7 +43,10 @@ extension Snapshot {
             Event(time: $0, detail: Snapshot.diaperDetail(diaperEntry?["data"] as? [String: Any] ?? [:]))
         }
         let active = root["active"] as? [[String: Any]] ?? []
-        sleepingSince = Snapshot.time(active.first(where: { $0["type"] as? String == "sleep" }), "start")
+        let sleep = active.first(where: { $0["type"] as? String == "sleep" })
+        sleepingSince = Snapshot.time(sleep, "start")
+        let wakes = (sleep?["data"] as? [String: Any])?["wakes"] as? [[String: Any]] ?? []
+        nightWakeSince = wakes.last.flatMap { $0["end"] is NSNumber ? nil : Snapshot.time($0, "start") }
         awakeSince = sleepingSince == nil ? Snapshot.time(last["sleep"] as? [String: Any], "end") : nil
     }
 
@@ -57,7 +62,7 @@ extension Snapshot {
             parts.append(ounces ? "\((ml / 29.5735 * 10).rounded() / 10) oz".replacingOccurrences(of: ".0 ", with: " ")
                                 : "\(Int(ml.rounded())) ml")
         }
-        let contents = ["formula": "Formula", "breastmilk": "Breast milk", "mixed": "Mixed"]
+        let contents = ["formula": "Formula", "breastmilk": "Milk", "mixed": "Mixed"]
         if let c = data["contents"] as? String, let name = contents[c] { parts.append(name) }
         return parts.isEmpty ? "Bottle" : parts.joined(separator: " ")
     }

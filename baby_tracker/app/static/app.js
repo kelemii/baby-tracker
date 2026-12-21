@@ -226,6 +226,7 @@ function renderHome() {
   $('#view').innerHTML = `
     ${S.active.length ? `<h2>In progress</h2><div class="stack">${S.active.map(timerCard).join('')}</div>` : ''}
     ${rinseCard()}
+    ${petCard()}
     ${nextApptCard()}
     <h2>Log</h2>
     <div class="actions">
@@ -248,6 +249,7 @@ function renderHome() {
     ${kcalCard(kcalIn(T, startOfDay(Date.now()), Infinity))}
 `;
   if ($('#rinsedBtn')) $('#rinsedBtn').onclick = markRinsed;
+  if ($('#petFedBtn')) $('#petFedBtn').onclick = markPetFed;
   tick();
 }
 
@@ -365,6 +367,11 @@ function renderSettings() {
       <div class="settings-row"><span>Milk<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="breastmilk_kcal_oz" value="${S.prefs.breastmilk_kcal_oz ?? 20}"></div>
       <div class="settings-row"><span>Solid foods<div class="muted">${S.foods.length} foods with calories</div></span><button class="btn small" id="foodsBtn">Edit</button></div>
     </div>
+    <h2>Pet</h2>
+    <div class="card" id="pet">
+      <div class="settings-row"><span>Morning feeding<div class="muted">Shows on Home until marked fed. Clear the time to turn it off.</div></span><input class="mini pet-in" type="time" name="pet_time" value="${S.prefs.pet_time || ''}"></div>
+      <div class="settings-row"><span>Pet's name</span><input class="mini pet-in" type="text" name="pet_name" placeholder="the pet" maxlength="30" autocomplete="off" value="${esc(S.prefs.pet_name || '')}"></div>
+    </div>
     ${phoneSection()}
     ${notifySection()}
     <h2>Data</h2>
@@ -384,6 +391,11 @@ function renderSettings() {
     if (!ev.target.name) return;
     try { S.prefs = await api('PUT', 'prefs', { [ev.target.name]: ev.target.value }); toast('Saved'); }
     catch (err) { toast(err.message); ev.target.value = S.prefs[ev.target.name]; }
+  };
+  $('#pet').onchange = async (ev) => {
+    if (!ev.target.name) return;
+    try { S.prefs = await api('PUT', 'prefs', { [ev.target.name]: ev.target.value }); toast('Saved'); wireNotify(); }
+    catch (err) { toast(err.message); ev.target.value = S.prefs[ev.target.name] || ''; }
   };
   $$('[data-baby]').forEach((b) => (b.onclick = () => babySheet(S.babies.find((x) => x.id === +b.dataset.baby))));
   $('#units').onchange = async (ev) => {

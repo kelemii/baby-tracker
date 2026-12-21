@@ -316,3 +316,29 @@ async function markRinsed() {
   try { b.settings = await api('PUT', `schedule/${b.id}`, { rinsed_at: Date.now() }); render(); toast('Bottle rinsed'); }
   catch (err) { toast(err.message); }
 }
+
+// ---------------------------------------------------------------- morning pet feeding
+// Shown on Home from 3 hours before the pet's feeding time until it's marked fed that
+// day. The iPhone app sends the reminder at that time (and again an hour later).
+const petName = () => S.prefs.pet_name || 'the pet';
+function petDue() {
+  const t = S.prefs.pet_time;
+  if (!t) return null;
+  const today = startOfDay(Date.now()), at = atTime(today, t);
+  if (Date.now() < at - 3 * HOUR || (S.prefs.pet_fed_at || 0) >= today) return null;
+  return at;
+}
+function petCard() {
+  const at = petDue();
+  if (!at) return '';
+  const late = Date.now() >= at;
+  return `<div class="card rinse-card pet-card"><span class="ic">🐾</span>
+    <span class="main"><span class="ttl">Feed ${esc(petName())}</span>
+      <span class="det">${late ? `Due since ${fmtTime(at)} · ${fmtDur(Date.now() - at)} ago` : `Reminder at ${fmtTime(at)}`}</span></span>
+    <button type="button" class="btn small primary" id="petFedBtn">Fed</button></div>`;
+}
+async function markPetFed() {
+  try { S.prefs = await api('PUT', 'prefs', { pet_fed_at: Date.now() }); render(); toast(`${cap1(petName())} fed`); }
+  catch (err) { toast(err.message); }
+}
+const cap1 = (s) => s.charAt(0).toUpperCase() + s.slice(1);

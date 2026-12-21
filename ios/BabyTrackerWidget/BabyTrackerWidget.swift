@@ -103,12 +103,25 @@ struct SinceWidgetView: View {
         return Since.text(from: date, to: entry.date)
     }
 
-    // Home Screen, small: feed and diaper
+    /// The running sleep, if any: icon, label and time ("Asleep 1h 5m", or "Awake 12m" during a night wake).
+    private func sleepNow(_ s: Snapshot) -> (icon: String, label: String, value: String, detail: String)? {
+        guard let start = s.sleepingSince else { return nil }
+        if let woke = s.nightWakeSince { return ("👀", "Night wake", since(woke), "asleep since \(clock(start))") }
+        return ("😴", "Asleep", since(start), "since \(clock(start))")
+    }
+
+    private func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
+
+    // Home Screen, small: feed and diaper, plus the sleep while one is running
     private func small(_ s: Snapshot) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let sleep = sleepNow(s)
+        return VStack(alignment: .leading, spacing: sleep == nil ? 10 : 4) {
             header(s)
-            tile("🍼", "Feed", since(s.feed?.time))
-            tile("🧷", "Diaper", since(s.diaper?.time))
+            if let sleep {
+                tile(sleep.icon, sleep.label, sleep.value, compact: true).foregroundStyle(.purple)
+            }
+            tile("🍼", "Feed", since(s.feed?.time), compact: sleep != nil)
+            tile("🧷", "Diaper", since(s.diaper?.time), compact: sleep != nil)
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -121,8 +134,8 @@ struct SinceWidgetView: View {
             HStack(alignment: .top, spacing: 12) {
                 column("🍼", "Feed", since(s.feed?.time), s.feed?.detail)
                 column("🧷", "Diaper", since(s.diaper?.time), s.diaper?.detail)
-                if let start = s.sleepingSince {
-                    column("😴", "Asleep", since(start), "in progress")
+                if let sleep = sleepNow(s) {
+                    column(sleep.icon, sleep.label, sleep.value, sleep.detail)
                 } else {
                     column("☀️", "Awake", since(s.awakeSince), s.awakeSince == nil ? nil : "since last sleep")
                 }
@@ -134,7 +147,11 @@ struct SinceWidgetView: View {
     // Lock Screen
     private func rectangular(_ s: Snapshot) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(s.babyName).font(.headline).widgetAccentable()
+            if let sleep = sleepNow(s) {
+                Text("\(sleep.icon) \(sleep.label) \(sleep.value)").font(.headline).widgetAccentable()
+            } else {
+                Text(s.babyName).font(.headline).widgetAccentable()
+            }
             Text("Feed \(since(s.feed?.time)) ago")
             Text("Diaper \(since(s.diaper?.time)) ago")
         }
@@ -142,7 +159,11 @@ struct SinceWidgetView: View {
     }
 
     private func inline(_ s: Snapshot) -> some View {
-        Text("🍼 \(since(s.feed?.time)) · 🧷 \(since(s.diaper?.time))")
+        if let sleep = sleepNow(s) {
+            Text("\(sleep.icon) \(sleep.value) · 🍼 \(since(s.feed?.time))")
+        } else {
+            Text("🍼 \(since(s.feed?.time)) · 🧷 \(since(s.diaper?.time))")
+        }
     }
 
     private func header(_ s: Snapshot) -> some View {
@@ -155,10 +176,22 @@ struct SinceWidgetView: View {
         }
     }
 
-    private func tile(_ icon: String, _ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text("\(icon) \(label)").font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title3.weight(.bold)).minimumScaleFactor(0.7).lineLimit(1)
+    private func tile(_ icon: String, _ label: String, _ value: String, compact: Bool = false) -> some View {
+        Group {
+            if compact {
+                // one line each, so three fit in the small widget
+                HStack(spacing: 4) {
+                    Text(icon).font(.caption)
+                    Text(value).font(.headline).minimumScaleFactor(0.7).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .accessibilityLabel("\(label) \(value)")
+            } else {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("\(icon) \(label)").font(.caption).foregroundStyle(.secondary)
+                    Text(value).font(.title3.weight(.bold)).minimumScaleFactor(0.7).lineLimit(1)
+                }
+            }
         }
     }
 
@@ -198,7 +231,7 @@ struct SinceLastWidget: Widget {
             SinceWidgetView(entry: entry)
         }
         .configurationDisplayName("Since last")
-        .description("Time since the last feed and diaper change.")
+        .description("Time since the last feed and diaper change, and the sleep in progress.")
         .supportedFamilies([.systemSmall, .systemMedium, .accessoryRectangular, .accessoryInline])
     }
 }

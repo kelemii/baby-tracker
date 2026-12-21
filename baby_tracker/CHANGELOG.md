@@ -1,3 +1,7 @@
+## 1.13.0
+- **Morning pet feeding reminder** (Settings → Pet): set a time and the pet's name. From 3 hours before, Home shows a "Feed …" card with a **Fed** button; it stays until marked fed that day. The iPhone app (next build) sends a notification at that time and again an hour later, skipped once marked fed, with an on/off switch under Notifications on this phone.
+- iPhone widget (next build): while a sleep is running, the small widget, Lock Screen and inline widgets show it ("😴 1h 5m"), and during a night wake show how long he's been awake. Bottles of breast milk show as "Milk".
+
 ## 1.12.1
 - Scan notes: fixed "That file isn't a photo this browser can open" in the iPhone app. The photo is now read in a way the phone port's security settings allow.
 
