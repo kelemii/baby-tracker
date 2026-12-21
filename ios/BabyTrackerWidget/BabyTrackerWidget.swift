@@ -112,35 +112,47 @@ struct SinceWidgetView: View {
 
     private func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
 
-    // Home Screen, small: feed and diaper, plus the sleep while one is running
+    // Home Screen, small: feed and diaper, plus the sleep (in purple) while one
+    // is running, or the time awake. Spacers share out the height so the
+    // widget is filled top to bottom.
     private func small(_ s: Snapshot) -> some View {
-        let sleep = sleepNow(s)
-        return VStack(alignment: .leading, spacing: sleep == nil ? 10 : 4) {
+        VStack(alignment: .leading, spacing: 0) {
             header(s)
-            if let sleep {
-                tile(sleep.icon, sleep.label, sleep.value, compact: true).foregroundStyle(.purple)
+            Spacer(minLength: 2)
+            if let sleep = sleepNow(s) {
+                tile(sleep.icon, sleep.label, sleep.value).foregroundStyle(.purple)
+                Spacer(minLength: 2)
+                tile("🍼", "Feed", since(s.feed?.time), compact: true)
+                Spacer(minLength: 2)
+                tile("🧷", "Diaper", since(s.diaper?.time), compact: true)
+            } else {
+                tile("🍼", "Feed", since(s.feed?.time))
+                Spacer(minLength: 2)
+                tile("🧷", "Diaper", since(s.diaper?.time))
+                if s.awakeSince != nil {
+                    Spacer(minLength: 2)
+                    tile("☀️", "Awake", since(s.awakeSince), compact: true).foregroundStyle(.secondary)
+                }
             }
-            tile("🍼", "Feed", since(s.feed?.time), compact: sleep != nil)
-            tile("🧷", "Diaper", since(s.diaper?.time), compact: sleep != nil)
-            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    // Home Screen, medium: feed, diaper and sleep, with details
+    // Home Screen, medium: feed, diaper and sleep as three cards that fill the
+    // widget, with details. The sleep card is purple, as on the small widget.
     private func medium(_ s: Snapshot) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             header(s)
-            HStack(alignment: .top, spacing: 12) {
+            HStack(spacing: 8) {
                 column("🍼", "Feed", since(s.feed?.time), s.feed?.detail)
                 column("🧷", "Diaper", since(s.diaper?.time), s.diaper?.detail)
                 if let sleep = sleepNow(s) {
-                    column(sleep.icon, sleep.label, sleep.value, sleep.detail)
+                    column(sleep.icon, sleep.label, sleep.value, sleep.detail, tint: .purple)
                 } else {
                     column("☀️", "Awake", since(s.awakeSince), s.awakeSince == nil ? nil : "since last sleep")
                 }
             }
-            Spacer(minLength: 0)
+            .frame(maxHeight: .infinity)
         }
     }
 
@@ -179,31 +191,38 @@ struct SinceWidgetView: View {
     private func tile(_ icon: String, _ label: String, _ value: String, compact: Bool = false) -> some View {
         Group {
             if compact {
-                // one line each, so three fit in the small widget
+                // one line, so a big tile and two of these fit in the small widget
                 HStack(spacing: 4) {
                     Text(icon).font(.caption)
                     Text(value).font(.headline).minimumScaleFactor(0.7).lineLimit(1)
                     Spacer(minLength: 0)
                 }
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(label) \(value)")
             } else {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("\(icon) \(label)").font(.caption).foregroundStyle(.secondary)
-                    Text(value).font(.title3.weight(.bold)).minimumScaleFactor(0.7).lineLimit(1)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("\(icon) \(label)").font(.caption).opacity(0.75)
+                    Text(value).font(.title2.weight(.bold)).minimumScaleFactor(0.6).lineLimit(1)
                 }
             }
         }
     }
 
-    private func column(_ icon: String, _ label: String, _ value: String, _ detail: String?) -> some View {
+    private func column(_ icon: String, _ label: String, _ value: String, _ detail: String?, tint: Color? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("\(icon) \(label)").font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title3.weight(.bold)).minimumScaleFactor(0.7).lineLimit(1)
+            Text("\(icon) \(label)").font(.caption).foregroundStyle(tint ?? .secondary).lineLimit(1)
+            Spacer(minLength: 0)
+            Text(value).font(.title2.weight(.bold)).foregroundStyle(tint ?? .primary)
+                .minimumScaleFactor(0.6).lineLimit(1)
             if let detail, !detail.isEmpty {
                 Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
             }
+            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background((tint ?? Color.secondary).opacity(tint == nil ? 0.12 : 0.18),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var notSetUp: some View {
