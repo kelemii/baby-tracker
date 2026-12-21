@@ -25,6 +25,7 @@ import threading
 import time
 import unittest
 from datetime import datetime
+from urllib.parse import quote
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TMP = tempfile.mkdtemp(prefix="bt-test-")
@@ -95,6 +96,13 @@ def call(method, path, body=None, headers=None, tls=False, raw=None):
 
 def new_baby(name="Test"):
     return call("POST", "/api/babies", {"name": name})[2]["id"]
+
+
+def drop_baby(baby_id, forever=False, **kw):
+    """Deletes a baby the way the app does: the request repeats the baby's name."""
+    row = server.q("SELECT name FROM babies WHERE id=?", (baby_id,), one=True)
+    name = quote(row["name"] if row else "?", safe="")
+    return call("DELETE", f"/api/babies/{baby_id}?confirm={name}" + ("&forever=1" if forever else ""), **kw)
 
 
 def pair(name="Test phone"):
@@ -239,21 +247,13 @@ class InputChecks(unittest.TestCase):
         self.assertEqual(call("PUT", "/api/babies/987654", {"name": "A"})[0], 404)
         status, _, b = call("POST", "/api/babies", {"name": "A", "birth": "2026-03-14"})
         self.assertEqual((status, b["birth"]), (201, "2026-03-14"))
-        call("DELETE", f"/api/babies/{b['id']}")
+        drop_baby(b["id"])
 
     def test_state_falls_back_when_the_selected_baby_is_gone(self):
         gone = new_baby("Gone")
-        call("DELETE", f"/api/babies/{gone}")
+        drop_baby(gone)
         _, _, st = call("GET", f"/api/state?baby_id={gone}")
         self.assertIn(st["baby_id"], [b["id"] for b in st["babies"]])
-
-    def test_deleting_a_baby_removes_its_entries_and_appointments(self):
-        b = new_baby("Temp")
-        call("POST", "/api/entries", {"baby_id": b, "type": "bath", "start": T0})
-        call("POST", "/api/appointments", {"baby_id": b, "title": "Checkup", "start": T0})
-        self.assertEqual(call("DELETE", f"/api/babies/{b}")[0], 200)
-        self.assertEqual(server.q("SELECT COUNT(*) AS n FROM entries WHERE baby_id=?", (b,), one=True)["n"], 0)
-        self.assertEqual(server.q("SELECT COUNT(*) AS n FROM appointments WHERE baby_id=?", (b,), one=True)["n"], 0)
 
     def test_settings_checks(self):
         self.assertEqual(call("PUT", "/api/prefs", {"pet_time": "7:30pm"})[0], 400)
@@ -265,12 +265,109 @@ class InputChecks(unittest.TestCase):
         self.assertEqual(call("POST", "/api/appointments", {"baby_id": self.baby, "title": "x", "start": 5})[0], 400)
 
 
+class DeletingABaby(unittest.TestCase):
+    """Deleting hides a baby and keeps it for 30 days; only Home Assistant can
+    remove it for good, and only after that."""
+
+    def setUp(self):
+        self.baby = new_baby("Robin")
+        self.entry = call("POST", "/api/entries", {"baby_id": self.baby, "type": "bath", "start": T0})[2]["id"]
+        self.appt = call("POST", "/api/appointments", {"baby_id": self.baby, "title": "Checkup", "start": T0})[2]["id"]
+
+    def tearDown(self):
+        if server.q("SELECT 1 FROM babies WHERE id=?", (self.baby,), one=True):
+            drop_baby(self.baby)
+            drop_baby(self.baby, forever=True)
+
+    def counts(self):
+        one = lambda sql: server.q(sql, (self.baby,), one=True)["n"]
+        return (one("SELECT COUNT(*) AS n FROM babies WHERE id=?"), one("SELECT COUNT(*) AS n FROM entries WHERE baby_id=?"),
+                one("SELECT COUNT(*) AS n FROM appointments WHERE baby_id=?"))
+
+    def state(self):
+        return call("GET", "/api/state")[2]
+
+    def test_the_name_must_be_repeated(self):
+        for path in (f"/api/babies/{self.baby}", f"/api/babies/{self.baby}?confirm=", f"/api/babies/{self.baby}?confirm=Robyn",
+                     f"/api/babies/{self.baby}?forever=1", f"/api/babies/{self.baby}?confirm=Robyn&forever=1"):
+            status, _, out = call("DELETE", path)
+            self.assertEqual(status, 400, path)
+        self.assertEqual(call("DELETE", "/api/babies/987654?confirm=Robin")[0], 404)
+        self.assertIn(self.baby, [b["id"] for b in self.state()["babies"]])
+        self.assertEqual(self.counts(), (1, 1, 1))
+
+    def test_deleting_hides_the_baby_but_keeps_everything(self):
+        status, _, out = call("DELETE", f"/api/babies/{self.baby}?confirm=%20robin%20")  # spaces and case don't matter
+        self.assertEqual(status, 200)
+        self.assertGreater(out["restore_until"], int(time.time() * 1000) + 29 * 86_400_000)
+        st = self.state()
+        self.assertNotIn(self.baby, [b["id"] for b in st["babies"]])
+        gone = [d for d in st["deleted_babies"] if d["id"] == self.baby][0]
+        self.assertEqual((gone["name"], gone["entries"]), ("Robin", 1))
+        self.assertEqual(self.counts(), (1, 1, 1))
+        # nothing can be added to it or changed in it while it is deleted
+        self.assertEqual(call("POST", "/api/entries", {"baby_id": self.baby, "type": "bath", "start": T0})[0], 400)
+        self.assertEqual(call("POST", "/api/import", {"baby_id": self.baby, "entries": []})[0], 400)
+        self.assertEqual(call("PUT", f"/api/entries/{self.entry}", {"note": "x"})[0], 404)
+        self.assertEqual(call("PUT", f"/api/babies/{self.baby}", {"name": "X"})[0], 404)
+        self.assertEqual(call("PUT", f"/api/schedule/{self.baby}", {"bath": "18:00"})[0], 404)
+        self.assertEqual(call("PUT", f"/api/appointments/{self.appt}", {"title": "x", "start": T0})[0], 404)
+        call("DELETE", f"/api/entries/{self.entry}")
+        call("DELETE", f"/api/appointments/{self.appt}")
+        self.assertEqual(self.counts(), (1, 1, 1))
+        # and the Home Assistant sensors leave it out
+        s = sensors.Sensors(server.q, server.get_prefs, enabled=False)
+        self.assertFalse([k for k in s.build() if k.startswith("sensor.robin_")])
+
+    def test_a_deleted_baby_can_be_restored(self):
+        drop_baby(self.baby)
+        self.assertEqual(call("POST", f"/api/restore/{self.baby}")[0], 200)
+        self.assertEqual(call("POST", f"/api/restore/{self.baby}")[0], 200)  # again: still fine
+        self.assertEqual(call("POST", "/api/restore/987654")[0], 404)
+        st = self.state()
+        self.assertIn(self.baby, [b["id"] for b in st["babies"]])
+        self.assertNotIn(self.baby, [d["id"] for d in st["deleted_babies"]])
+        rows = call("GET", f"/api/entries?baby_id={self.baby}")[2]
+        self.assertEqual([r["id"] for r in rows], [self.entry])
+        self.assertEqual(call("PUT", f"/api/entries/{self.entry}", {"note": "back"})[0], 200)
+
+    def test_removing_for_good_needs_a_delete_first_and_home_assistant(self):
+        status, _, out = drop_baby(self.baby, forever=True)
+        self.assertEqual(status, 400)          # not deleted yet
+        self.assertEqual(self.counts(), (1, 1, 1))
+        drop_baby(self.baby)
+        self.assertEqual(drop_baby(self.baby, forever=True)[0], 200)
+        self.assertEqual(self.counts(), (0, 0, 0))
+
+    def test_deleted_babies_are_removed_after_thirty_days(self):
+        drop_baby(self.baby)
+        server.purge_deleted(force=True)
+        self.assertEqual(self.counts(), (1, 1, 1))
+        old = int(time.time() * 1000) - server.KEEP_DELETED_MS - 1000
+        server.x("UPDATE babies SET deleted_at=? WHERE id=?", (old, self.baby))
+        server.purge_deleted(force=True)
+        self.assertEqual(self.counts(), (0, 0, 0))
+
+    @unittest.skipUnless(shutil.which("openssl"), "needs the openssl command for a test certificate")
+    def test_a_paired_phone_can_delete_and_restore_but_never_remove_for_good(self):
+        direct.GUARD.fails.clear()
+        direct.GUARD.blocked.clear()
+        auth = {"Authorization": "Bearer " + pair("Phone for delete test")["token"]}
+        self.assertEqual(call("DELETE", f"/api/babies/{self.baby}", headers=auth, tls=True)[0], 400)
+        self.assertEqual(drop_baby(self.baby, forever=True, headers=auth, tls=True)[0], 403)
+        self.assertEqual(drop_baby(self.baby, headers=auth, tls=True)[0], 200)
+        self.assertEqual(drop_baby(self.baby, forever=True, headers=auth, tls=True)[0], 403)
+        self.assertEqual(self.counts(), (1, 1, 1))
+        self.assertEqual(call("POST", f"/api/restore/{self.baby}", headers=auth, tls=True)[0], 200)
+        self.assertIn(self.baby, [b["id"] for b in self.state()["babies"]])
+
+
 class ImportExport(unittest.TestCase):
     def setUp(self):
         self.baby = new_baby("Imp")
 
     def tearDown(self):
-        call("DELETE", f"/api/babies/{self.baby}")
+        drop_baby(self.baby)
 
     def imp(self, entries, baby=None):
         return call("POST", "/api/import", {"baby_id": baby or self.baby, "entries": entries})
@@ -301,7 +398,7 @@ class ImportExport(unittest.TestCase):
         self.imp([{"type": "bath", "start": T0, "baby_id": other}])
         rows = server.q("SELECT baby_id, end, created_by FROM entries WHERE baby_id IN (?,?)", (self.baby, other))
         self.assertEqual([(r["baby_id"], r["end"], r["created_by"]) for r in rows], [(self.baby, T0, "(import)")])
-        call("DELETE", f"/api/babies/{other}")
+        drop_baby(other)
 
     def test_limits(self):
         self.assertEqual(self.imp([{"type": "bath", "start": T0}], baby=987654)[0], 400)

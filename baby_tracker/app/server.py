@@ -46,6 +46,8 @@ MAX_IMPORT_ENTRIES = 100_000
 MAX_IMPORT_BYTES = 32_000_000
 MAX_SCAN_BYTES = 15_000_000
 SCANS_PER_HOUR = 30
+# A deleted baby is hidden at once but kept this long, so it can be brought back.
+KEEP_DELETED_MS = 30 * 86_400_000
 # API routes that only exist inside Home Assistant (never on the phone port).
 INGRESS_ONLY_ROUTES = {"devices"}
 # Sent with every response. Scripts and styles only load from the add-on itself,
@@ -143,6 +145,8 @@ _db.executescript(
 )
 if "settings" not in [r[1] for r in _db.execute("PRAGMA table_info(babies)")]:
     _db.execute("ALTER TABLE babies ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'")
+if "deleted_at" not in [r[1] for r in _db.execute("PRAGMA table_info(babies)")]:
+    _db.execute("ALTER TABLE babies ADD COLUMN deleted_at INTEGER")  # set while deleted but still restorable
 _db.commit()
 
 
@@ -415,8 +419,35 @@ def clean_entry(body, partial=False):
     return out
 
 
+# Everything the app can change belongs to a baby that has not been deleted.
+LIVE = "baby_id IN (SELECT id FROM babies WHERE deleted_at IS NULL)"
+
+
 def baby_exists(baby_id):
-    return q("SELECT 1 FROM babies WHERE id=?", (baby_id,), one=True) is not None
+    """True for a baby that is there and not deleted."""
+    return q("SELECT 1 FROM babies WHERE id=? AND deleted_at IS NULL", (baby_id,), one=True) is not None
+
+
+_last_purge = 0
+
+
+def purge_deleted(force=False):
+    """Removes, for good, babies deleted more than KEEP_DELETED_MS ago. Checked at
+    start and about once an hour."""
+    global _last_purge
+    if not force and time.time() - _last_purge < 3600:
+        return
+    _last_purge = time.time()
+    for r in q("SELECT id FROM babies WHERE deleted_at IS NOT NULL AND deleted_at<?", (now_ms() - KEEP_DELETED_MS,)):
+        remove_baby(r["id"], "30 days after it was deleted")
+
+
+def remove_baby(baby_id, why):
+    n = q("SELECT COUNT(*) AS n FROM entries WHERE baby_id=?", (baby_id,), one=True)["n"]
+    tx([("DELETE FROM entries WHERE baby_id=?", (baby_id,)),
+        ("DELETE FROM appointments WHERE baby_id=?", (baby_id,)),
+        ("DELETE FROM babies WHERE id=?", (baby_id,))])
+    print(f"removed baby {baby_id} and {n} entries for good ({why})", flush=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -632,7 +663,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json({"ok": True})
 
     def api_get_state(self, p):
-        babies = [baby_dict(r) for r in q("SELECT * FROM babies ORDER BY id")]
+        purge_deleted()
+        babies = [baby_dict(r) for r in q("SELECT * FROM babies WHERE deleted_at IS NULL ORDER BY id")]
+        deleted = [{"id": r["id"], "name": r["name"], "deleted_at": r["deleted_at"],
+                    "restore_until": r["deleted_at"] + KEEP_DELETED_MS, "entries": r["n"]} for r in q(
+            "SELECT b.id, b.name, b.deleted_at, (SELECT COUNT(*) FROM entries e WHERE e.baby_id=b.id) AS n "
+            "FROM babies b WHERE b.deleted_at IS NOT NULL ORDER BY b.deleted_at DESC")]
         baby_id = as_int(p.get("baby_id"), "baby_id", True) if p.get("baby_id") else None
         if baby_id not in [b["id"] for b in babies]:
             # none asked for, or one that was deleted on another phone: the first baby
@@ -653,7 +689,7 @@ class Handler(BaseHTTPRequestHandler):
                 "AND json_extract(data,'$.weight') IS NOT NULL ORDER BY start DESC LIMIT 1",
                 (baby_id,), one=True))
         self.send_json({
-            "babies": babies, "baby_id": baby_id, "prefs": get_prefs(), "foods": get_foods(),
+            "babies": babies, "deleted_babies": deleted, "baby_id": baby_id, "prefs": get_prefs(), "foods": get_foods(),
             # upcoming appointments (one that started within the last hour still counts)
             "appointments": [dict(r) for r in q(
                 "SELECT * FROM appointments WHERE baby_id=? AND start>=? ORDER BY start LIMIT 50",
@@ -743,7 +779,7 @@ class Handler(BaseHTTPRequestHandler):
     def api_put_entries(self, p, entry_id):
         entry_id = as_int(entry_id, "id")
         body = self.body()
-        cur = q("SELECT * FROM entries WHERE id=?", (entry_id,), one=True)
+        cur = q(f"SELECT * FROM entries WHERE id=? AND {LIVE}", (entry_id,), one=True)
         if cur is None:
             return self.send_json({"error": "not found"}, 404)
         if "data" in body:  # details are checked against the entry's type
@@ -765,7 +801,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(entry_dict(q("SELECT * FROM entries WHERE id=?", (entry_id,), one=True)))
 
     def api_delete_entries(self, p, entry_id):
-        x("DELETE FROM entries WHERE id=?", (as_int(entry_id, "id"),))
+        x(f"DELETE FROM entries WHERE id=? AND {LIVE}", (as_int(entry_id, "id"),))
         self.send_json({"ok": True})
 
     def _baby_fields(self):
@@ -792,14 +828,42 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json({"ok": True})
 
     def api_delete_babies(self, p, baby_id):
+        """Deleting a baby hides it and everything logged for it, and keeps it for
+        KEEP_DELETED_MS so it can be restored (POST /api/restore/<id>). The request
+        must repeat the baby's name (?confirm=...), so a wrong id or a stray call
+        deletes nothing. Removing it for good before then (?forever=1) can only be
+        done from inside Home Assistant, and only to a baby already deleted: a
+        paired phone, or a token taken from one, can never destroy the data."""
         baby_id = as_int(baby_id, "id")
-        row = q("SELECT name FROM babies WHERE id=?", (baby_id,), one=True)
-        n = q("SELECT COUNT(*) AS n FROM entries WHERE baby_id=?", (baby_id,), one=True)["n"]
-        tx([("DELETE FROM entries WHERE baby_id=?", (baby_id,)),
-            ("DELETE FROM appointments WHERE baby_id=?", (baby_id,)),
-            ("DELETE FROM babies WHERE id=?", (baby_id,))])
-        if row:  # the one change that can't be undone in the app: leave a trace of it
-            print(f"deleted baby {baby_id} and {n} entries (by {self.user() or 'unknown'})", flush=True)
+        row = q("SELECT name, deleted_at FROM babies WHERE id=?", (baby_id,), one=True)
+        if row is None:
+            return self.send_json({"error": "not found"}, 404)
+        if (p.get("confirm") or "").strip().casefold() != row["name"].strip().casefold():
+            raise BadRequest("type the baby's name to confirm")
+        who = self.user() or "unknown"
+        if p.get("forever") == "1":
+            if self.direct:
+                return self.send_json({"error": "a baby can only be removed for good from Home Assistant"}, 403)
+            if row["deleted_at"] is None:
+                raise BadRequest("delete the baby first; after that it can be removed for good")
+            remove_baby(baby_id, f"by {who}")
+            return self.send_json({"ok": True})
+        deleted_at = row["deleted_at"]
+        if deleted_at is None:
+            deleted_at = now_ms()
+            x("UPDATE babies SET deleted_at=? WHERE id=?", (deleted_at, baby_id))
+            print(f"deleted baby {baby_id} (by {who}); it can be restored for 30 days", flush=True)
+        self.send_json({"ok": True, "restore_until": deleted_at + KEEP_DELETED_MS})
+
+    def api_post_restore(self, p, baby_id):
+        """Brings a deleted baby back, with everything that was logged for it."""
+        baby_id = as_int(baby_id, "id")
+        row = q("SELECT deleted_at FROM babies WHERE id=?", (baby_id,), one=True)
+        if row is None:
+            return self.send_json({"error": "not found"}, 404)
+        if row["deleted_at"] is not None:
+            x("UPDATE babies SET deleted_at=NULL WHERE id=?", (baby_id,))
+            print(f"restored baby {baby_id} (by {self.user() or 'unknown'})", flush=True)
         self.send_json({"ok": True})
 
     def api_put_prefs(self, p):
@@ -865,7 +929,7 @@ class Handler(BaseHTTPRequestHandler):
     def api_put_schedule(self, p, baby_id):
         """Per-baby plan settings. Keys set to null go back to the age-based default."""
         baby_id = as_int(baby_id, "id")
-        r = q("SELECT settings FROM babies WHERE id=?", (baby_id,), one=True)
+        r = q("SELECT settings FROM babies WHERE id=? AND deleted_at IS NULL", (baby_id,), one=True)
         if r is None:
             return self.send_json({"error": "not found"}, 404)
         cur = stored_json(r["settings"], {})
@@ -931,14 +995,14 @@ class Handler(BaseHTTPRequestHandler):
     def api_put_appointments(self, p, appt_id):
         appt_id = as_int(appt_id, "id")
         a = self._appt_fields(self.body())
-        if not q("SELECT id FROM appointments WHERE id=?", (appt_id,), one=True):
+        if not q(f"SELECT id FROM appointments WHERE id=? AND {LIVE}", (appt_id,), one=True):
             return self.send_json({"error": "not found"}, 404)
         x("UPDATE appointments SET start=?, title=?, location=?, notes=?, updated_at=? WHERE id=?",
           (a["start"], a["title"], a["location"], a["notes"], now_ms(), appt_id))
         self.send_json(dict(q("SELECT * FROM appointments WHERE id=?", (appt_id,), one=True)))
 
     def api_delete_appointments(self, p, appt_id):
-        x("DELETE FROM appointments WHERE id=?", (as_int(appt_id, "id"),))
+        x(f"DELETE FROM appointments WHERE id=? AND {LIVE}", (as_int(appt_id, "id"),))
         self.send_json({"ok": True})
 
     def api_get_export_csv(self, p):
@@ -1021,6 +1085,7 @@ SENSORS = Sensors(q, get_prefs, enabled=load_options().get("sensors", True))
 
 
 def main():
+    purge_deleted(force=True)
     SENSORS.start()
     opts = load_options()
     if opts.get("direct_access") or os.environ.get("DIRECT_ACCESS") == "1":

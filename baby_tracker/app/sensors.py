@@ -178,7 +178,7 @@ class Sensors:
         midnight = int(local_now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
 
         out = {}
-        for b in self.query("SELECT * FROM babies ORDER BY id"):
+        for b in self.query("SELECT * FROM babies WHERE deleted_at IS NULL ORDER BY id"):
             slug = slugify(b["name"], f"baby_{b['id']}")
             name = b["name"]
             base = {"baby": name}
