@@ -87,14 +87,17 @@ function parseNotes(lines, day) {
     prev = minutes;
     const c = classify(g.text, flags);
     if (g.low) flags.push('Hard to read');
-    const start = day + minutes * MIN;
+    const start = dayAt(day, minutes);
     let end = start;
     if (c.type === 'sleep') {
-      if (c.endText) { let e = (c.endText[0] % 12) * 60 + c.endText[1]; while (e <= minutes) e += 12 * 60; end = day + e * MIN; } else end = start + 30 * MIN;
+      if (c.endText) { let e = (c.endText[0] % 12) * 60 + c.endText[1]; while (e <= minutes) e += 12 * 60; end = dayAt(day, e); } else end = start + 30 * MIN;
     }
     return { on: true, start, end, type: c.type, data: c.data, label: c.label, text: g.text.trim(), raw: g.raw.join(' / '), flags };
   });
 }
+
+// `minutes` after midnight on `day`, by the clock (so it is right on days with a clock change)
+const dayAt = (day, minutes) => { const d = new Date(day); d.setHours(0, minutes, 0, 0); return d.getTime(); };
 
 // ---------------------------------------------------------------- review
 let scan = null; // { build(day) -> rows, day, rows }
@@ -135,7 +138,7 @@ function openScanReview(build, note = '') {
     <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn primary" id="scanGo"></button></div>`, (el) => {
     renderScan();
     $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
-    const setDay = (d) => { const old = scan.rows, off = d - scan.day; scan.day = d; scan.rows = scan.build(d).map((r, i) => (old[i]?.edited ? { ...old[i], start: old[i].start + off, end: old[i].end + off } : { ...r, on: old[i]?.on ?? true })); renderScan(); };
+    const setDay = (d) => { const old = scan.rows, off = Math.round((d - scan.day) / DAY); scan.day = d; scan.rows = scan.build(d).map((r, i) => (old[i]?.edited ? { ...old[i], start: addDays(old[i].start, off), end: addDays(old[i].end, off) } : { ...r, on: old[i]?.on ?? true })); renderScan(); };
     $$('input[name="scanDay"]', el).forEach((r) => (r.onchange = () => { $('.scan-other span', el).textContent = 'Other day'; setDay(+r.value); }));
     $('.scan-other input', el).onchange = (ev) => {
       if (!ev.target.value) return;
@@ -199,14 +202,14 @@ const clock = (mins) => `${(Math.floor(mins / 60) % 12) || 12}:${pad(mins % 60)}
 // one entry as Claude read it -> a review row for `day`
 function aiRow(e, day) {
   const flags = [];
-  if (e.unsure) flags.push(e.unsure);
+  if (e.unsure) flags.push(String(e.unsure));
   let mins = scanHM(e.time);
   if (mins == null) { flags.push('No time found'); mins = 12 * 60; }
-  const start = day + mins * MIN;
-  const row = { on: true, start, end: start, raw: e.raw || '', flags };
-  const foods = (e.foods || []).map((f) => String(f).trim()).filter(Boolean);
+  const start = dayAt(day, mins);
+  const row = { on: true, start, end: start, raw: String(e.raw || ''), flags };
+  const foods = (Array.isArray(e.foods) ? e.foods : []).map((f) => String(f).trim()).filter(Boolean);
   if (e.type === 'diaper') {
-    const kind = DIAPER[e.diaper] ? e.diaper : 'wet';
+    const kind = ownKey(DIAPER, e.diaper) ? e.diaper : 'wet';
     return { ...row, type: 'diaper', data: { kind }, label: `Diaper · ${DIAPER[kind][1].toLowerCase()}`, text: { wet: 'pee', dirty: 'poop', mixed: 'pee/poop', dry: 'dry diaper' }[kind] };
   }
   if (e.type === 'bottle') {
@@ -218,11 +221,11 @@ function aiRow(e, day) {
   if (e.type === 'sleep') {
     let endM = scanHM(e.end_time), end = start + 30 * MIN;
     if (endM == null) flags.push('No end time');
-    else { while (endM <= mins) endM += 12 * 60; end = day + endM * MIN; }
+    else { while (endM <= mins) endM += 12 * 60; end = dayAt(day, endM); }
     return { ...row, end, type: 'sleep', data: {}, label: 'Nap', text: endM != null ? `nap to ${clock(endM % (24 * 60))}` : 'nap' };
   }
   if (e.type === 'solids' && foods.length) {
-    const portion = (e.portion || '').trim() || null;
+    const portion = String(e.portion || '').trim() || null;
     // a pouch is one item; separate foods are separate items, a portion only fits a single food
     const names = e.pouch ? [cap(`${listJoin(foods)} pouch`)] : foods.map(cap);
     const items = names.map((name) => {
@@ -290,8 +293,9 @@ async function scanSheet() {
         const [image] = await Promise.all([shrinkPhoto(f), loadRecentFoods().catch(() => null)]);
         const res = await api('POST', 'scan', { baby_id: S.babyId, image, media_type: 'image/jpeg' });
         if ($('#sheetWrap').hidden || !$('#scanBusy', el)) return; // closed while reading
-        if (!res.entries?.length) throw new Error('No entries found in that photo.');
-        openScanReview((day) => res.entries.map((e) => aiRow(e, day)),
+        const read = (Array.isArray(res.entries) ? res.entries : []).filter((e) => e && typeof e === 'object');
+        if (!read.length) throw new Error('No entries found in that photo.');
+        openScanReview((day) => read.map((e) => aiRow(e, day)),
           '<p class="muted" style="font-size:13px;margin-top:-6px">Read by Claude. Amber notes mark what it wasn\'t sure about.</p>');
       } catch (err) {
         toast(err.message);

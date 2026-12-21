@@ -40,8 +40,11 @@ function parseWhen(v) {
   }
   h = +h;
   if (ap) { const pm = /^p/i.test(ap); if (h === 12) h = pm ? 12 : 0; else if (pm) h += 12; }
-  const t = new Date(+y, +mo - 1, +d, h, +mi, +s).getTime();
-  return isNaN(t) ? null : t;
+  if (h > 23 || +mi > 59 || +s > 59) return null;
+  const dt = new Date(+y, +mo - 1, +d, h, +mi, +s);
+  // a date that doesn't exist (31 February) would quietly become another day
+  if (isNaN(dt.getTime()) || dt.getMonth() !== +mo - 1 || dt.getDate() !== +d) return null;
+  return dt.getTime();
 }
 
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return isNaN(n) ? null : n; };
@@ -101,7 +104,7 @@ function templateRow(r) {
     // time only: same day as start, or the next day for overnight sleeps ("23:30" → "01:15")
     const d = new Date(start);
     end = parseWhen(`${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()} ${r.end}`);
-    if (end != null && end < start) end += 86400e3;
+    if (end != null && end < start) end = addDays(end, 1);
   }
   const dur = num(r.duration_min);
   if (end == null && dur != null) end = start + dur * 60e3;
@@ -176,7 +179,9 @@ function exportRow(r) {
   if (type === 'feed' && !['bottle', 'solids'].includes(data.method)) return { skip: 'breastfeeding' };
   const start = parseWhen(r.start_utc); if (start == null) throw new Error('bad start_utc');
   const end = parseWhen(r.end_utc);
-  return { entry: { type, start, end: end ?? start, data, note: r.note || null } };
+  // the export puts an apostrophe before text a spreadsheet would run as a formula
+  const note = /^'[=+\-@]/.test(r.note || '') ? r.note.slice(1) : r.note;
+  return { entry: { type, start, end: end ?? start, data, note: note || null } };
 }
 
 function parseImport(text) {
@@ -231,7 +236,8 @@ function importSheet() {
       try {
         const res = await api('POST', 'import', { baby_id: +$('#impBaby', el).value, entries: parsed.entries });
         closeSheet(); await refresh();
-        toast(`Imported ${res.added}${res.duplicates ? ` · ${res.duplicates} already there` : ''}${res.errors.length ? ` · ${res.errors.length} rejected` : ''}`);
+        const rejected = res.rejected ?? res.errors.length;
+        toast(`Imported ${res.added}${res.duplicates ? ` · ${res.duplicates} already there` : ''}${rejected ? ` · ${rejected} rejected` : ''}`);
       } catch (err) { toast(err.message); $('#impGo', el).disabled = false; $('#impGo', el).textContent = 'Import'; }
     };
   });
