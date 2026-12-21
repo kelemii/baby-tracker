@@ -43,12 +43,41 @@ Follow [`docs/NETWORK.md`](../docs/NETWORK.md) (VPN, and turning on the add-on's
 **How long it lasts:** with a free Apple ID, apps you install yourself stop
 opening after **7 days**; plug in and press Run again to renew (your data is on
 the Pi, so nothing is lost). With the paid Apple Developer Program ($99/year) a
-build lasts a year, and you can send it to your partner's phone with
-**TestFlight** instead of plugging their phone into your Mac.
+build lasts a year, and **TestFlight** (below) sends builds to the family's
+phones without plugging them into your Mac.
 
 If Xcode shows a build error, copy the error text and send it over. The app
 was written without being able to compile it here, so the first build may need
 a small fix.
+
+### TestFlight (paid Apple Developer Program)
+
+1. Put the paid team's ID in `DEVELOPMENT_TEAM` in `Config/Signing.local.xcconfig`,
+   and a bundle ID you'll keep for good in `BT_BUNDLE_ID` (it can't be changed
+   after the first upload).
+2. In App Store Connect, create the app (**My Apps → + → New App**) with that
+   bundle ID. Its name there is the App Store name.
+3. Raise `CURRENT_PROJECT_VERSION` in `Config/Base.xcconfig` (every upload needs a
+   new build number), then from the `ios` folder:
+
+   ```
+   xcodebuild -project BabyTracker.xcodeproj -scheme BabyTracker -configuration Release \
+     -destination generic/platform=iOS -archivePath build/BabyTracker.xcarchive \
+     -allowProvisioningUpdates archive
+   xcodebuild -exportArchive -archivePath build/BabyTracker.xcarchive \
+     -exportOptionsPlist Config/ExportOptions.plist -exportPath build/export \
+     -allowProvisioningUpdates
+   ```
+
+   The second command uploads the build. It shows up in App Store Connect under
+   **TestFlight** after Apple processes it (usually 10 to 30 minutes).
+4. Family members join as **internal testers**: add them under **Users and
+   Access** (any role, such as Customer Support), then to the internal testing
+   group. Internal builds need no review. They install the **TestFlight** app
+   and accept the invite; builds last 90 days.
+
+A new bundle ID is a new app on the phone: pair it again (Home Assistant →
+Baby Tracker → Phone app access), then delete the old copy.
 
 ## 3. Pair the phone
 

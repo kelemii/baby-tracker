@@ -41,6 +41,9 @@
 	<array>
 		<string>fetch</string>
 	</array>
+	<!-- Only standard HTTPS is used, which is exempt from export paperwork -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Baby Tracker connects to your Home Assistant Raspberry Pi on your network.</string>
 </dict>

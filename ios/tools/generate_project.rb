@@ -22,7 +22,7 @@ app = project.new_target(:application, 'BabyTracker', :ios, ios)
 app_group = project.main_group.new_group('BabyTracker', 'BabyTracker')
 app_refs = Dir.glob(File.join(root, 'BabyTracker', '*.swift')).sort.map { |f| app_group.new_reference(File.basename(f)) }
 app.add_file_references(app_refs + shared_refs)
-app.add_resources([app_group.new_reference('Assets.xcassets')])
+app.add_resources([app_group.new_reference('Assets.xcassets'), app_group.new_reference('PrivacyInfo.xcprivacy')])
 app_group.new_reference('Info.plist')
 app_group.new_reference('BabyTracker.entitlements')
 
@@ -31,6 +31,7 @@ widget = project.new_target(:app_extension, 'BabyTrackerWidget', :ios, ios)
 widget_group = project.main_group.new_group('BabyTrackerWidget', 'BabyTrackerWidget')
 widget_refs = Dir.glob(File.join(root, 'BabyTrackerWidget', '*.swift')).sort.map { |f| widget_group.new_reference(File.basename(f)) }
 widget.add_file_references(widget_refs + shared_refs)
+widget.add_resources([widget_group.new_reference('PrivacyInfo.xcprivacy')])
 widget_group.new_reference('Info.plist')
 widget_group.new_reference('BabyTrackerWidget.entitlements')
 

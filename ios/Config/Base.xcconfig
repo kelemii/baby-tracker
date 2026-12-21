@@ -6,6 +6,6 @@
 BT_BUNDLE_ID = com.example.babytracker
 DEVELOPMENT_TEAM =
 MARKETING_VERSION = 1.4
-CURRENT_PROJECT_VERSION = 5
+CURRENT_PROJECT_VERSION = 6
 
 #include? "Signing.local.xcconfig"

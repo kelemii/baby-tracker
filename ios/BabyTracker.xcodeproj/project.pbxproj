@@ -8,6 +8,8 @@
 
 /* Begin PBXBuildFile section */
 		0A759756FE1887C78DD15E61 /* SetupView.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE4E377362027FD65C812153 /* SetupView.swift */; };
+		250023FD6D930473501AA6EA /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 22EE12065D53AD382D433B73 /* PrivacyInfo.xcprivacy */; };
+		43116FE576833F1E226CA5EF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 06D86E99603BE7E614AE716A /* PrivacyInfo.xcprivacy */; };
 		4AB281342E18E3EBC89FED6C /* ServerConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D50336900B9906B89E84EA2 /* ServerConfig.swift */; };
 		6E4388AEA62A03888402BCF7 /* BabyTrackerApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7061E3AD93BF587E88800E2B /* BabyTrackerApp.swift */; };
 		7D5B078E17B71E8F9095A867 /* Reminders.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6061FCDB0005FBD91811721 /* Reminders.swift */; };
@@ -48,10 +50,12 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		06D86E99603BE7E614AE716A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		07733FA26C5EE7404F292C60 /* BabyTrackerWidget.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = BabyTrackerWidget.entitlements; sourceTree = "<group>"; };
 		0EBFCAFF94BE0B29DF239B7F /* BabyTracker.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = BabyTracker.entitlements; sourceTree = "<group>"; };
 		1D1A8A7C802D1660BBAAA412 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		2014182464E050428DF07594 /* Signing.local.xcconfig.example */ = {isa = PBXFileReference; includeInIndex = 1; path = Signing.local.xcconfig.example; sourceTree = "<group>"; };
+		22EE12065D53AD382D433B73 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		3AC3C9641119BDD6D2CD1048 /* BabyTrackerWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BabyTrackerWidget.swift; sourceTree = "<group>"; };
 		432021D75A3F48F88549A994 /* AppModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		5059D7DE7F581BF136621576 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
@@ -106,6 +110,7 @@
 				3AC3C9641119BDD6D2CD1048 /* BabyTrackerWidget.swift */,
 				1D1A8A7C802D1660BBAAA412 /* Info.plist */,
 				07733FA26C5EE7404F292C60 /* BabyTrackerWidget.entitlements */,
+				06D86E99603BE7E614AE716A /* PrivacyInfo.xcprivacy */,
 			);
 			name = BabyTrackerWidget;
 			path = BabyTrackerWidget;
@@ -138,6 +143,7 @@
 				6219E365F9D11F923C9B05EC /* Assets.xcassets */,
 				B0621B4077B1B87670229702 /* Info.plist */,
 				0EBFCAFF94BE0B29DF239B7F /* BabyTracker.entitlements */,
+				22EE12065D53AD382D433B73 /* PrivacyInfo.xcprivacy */,
 			);
 			name = BabyTracker;
 			path = BabyTracker;
@@ -246,6 +252,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				43116FE576833F1E226CA5EF /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -254,6 +261,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E5701ECBA047BD347463AF14 /* Assets.xcassets in Resources */,
+				250023FD6D930473501AA6EA /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
