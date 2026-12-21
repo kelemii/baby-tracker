@@ -54,6 +54,16 @@ struct SetupView: View {
                 Text("Away from home? Make sure your VPN is connected first. The app talks directly to your Raspberry Pi; nothing goes through any other server.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+
+                Divider().padding(.vertical, 4)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Preview: use Naplet on this iPhone").font(.headline)
+                    Text("Keeps the log in this iPhone's own storage, with no server. Not shared with other phones or backed up yet; that comes with iCloud.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Button("Use on this iPhone") { model.setLocal(true) }
+                        .buttonStyle(.bordered)
+                }
             }
             .padding(24)
         }

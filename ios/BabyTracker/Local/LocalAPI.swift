@@ -1,0 +1,625 @@
+import Foundation
+
+/// The add-on's /api routes, answered on the phone from LocalStore. A port of
+/// baby_tracker/app/server.py: same paths, same checks, same answers, so the
+/// bundled web screens work unchanged. Keep the two in step.
+enum LocalAPI {
+    struct Reply {
+        var status: Int
+        var body: Any
+    }
+
+    struct BadRequest: Error {
+        let message: String
+        var status = 400
+        init(_ message: String, status: Int = 400) { self.message = message; self.status = status }
+    }
+
+    static let types: Set<String> = ["feed", "diaper", "sleep", "growth", "medicine", "temp", "tummy", "bath", "note"]
+    static let timerTypes: Set<String> = ["sleep", "tummy"]
+    static let minMS: Int64 = 946_684_800_000, maxMS: Int64 = 4_102_444_800_000
+    static let maxDataBytes = 20_000, maxNote = 2000, maxImport = 100_000
+    static let keepDeletedMS: Int64 = 30 * 86_400_000
+    static let defaultPrefs: [String: Any] = ["volume": "oz", "weight": "lb", "length": "in", "temp": "F",
+                                              "formula_kcal_oz": 20, "breastmilk_kcal_oz": 20]
+    static let foodUnits: Set<String> = ["tbsp", "tsp", "oz", "g", "cup", "piece", "pouch", "jar"]
+    static let defaultFoods: [[String: Any]] = [
+        ["id": "f1", "name": "Infant oatmeal cereal (dry)", "unit": "tbsp", "kcal": 15],
+        ["id": "f2", "name": "Avocado, mashed", "unit": "tbsp", "kcal": 24],
+        ["id": "f3", "name": "Banana, mashed", "unit": "tbsp", "kcal": 13],
+        ["id": "f4", "name": "Sweet potato puree", "unit": "tbsp", "kcal": 11],
+        ["id": "f5", "name": "Carrot puree", "unit": "tbsp", "kcal": 5],
+        ["id": "f6", "name": "Pea puree", "unit": "tbsp", "kcal": 9],
+        ["id": "f7", "name": "Butternut squash puree", "unit": "tbsp", "kcal": 6],
+        ["id": "f8", "name": "Applesauce, unsweetened", "unit": "tbsp", "kcal": 6],
+        ["id": "f9", "name": "Pear puree", "unit": "tbsp", "kcal": 7],
+        ["id": "f10", "name": "Whole-milk yogurt, plain", "unit": "tbsp", "kcal": 9],
+        ["id": "f11", "name": "Scrambled egg", "unit": "tbsp", "kcal": 22],
+        ["id": "f12", "name": "Chicken puree", "unit": "tbsp", "kcal": 20],
+        ["id": "f13", "name": "Peanut butter (thinned)", "unit": "tsp", "kcal": 31],
+        ["id": "f14", "name": "Blueberries, mashed", "unit": "tbsp", "kcal": 5],
+        ["id": "f15", "name": "Puffs", "unit": "piece", "kcal": 0.5],
+    ]
+    static let timeRE = try! NSRegularExpression(pattern: "^([01]\\d|2[0-3]):[0-5]\\d$")
+    static let dateRE = try! NSRegularExpression(pattern: "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$")
+
+    /// Who is logging. Filled in from the iCloud account once sharing exists.
+    static var user = ""
+
+    static var db: LocalStore { .shared }
+
+    // MARK: dispatch
+
+    /// method: GET/POST/PUT/DELETE; path: what follows "api/", query string included.
+    static func handle(method: String, path: String, body: Any?) -> Reply {
+        let comps = URLComponents(string: "x:/" + path)
+        let parts = (comps?.path ?? "").split(separator: "/").map(String.init)
+        var p: [String: String] = [:]
+        for item in comps?.queryItems ?? [] { p[item.name] = item.value ?? "" }
+        guard let name = parts.first else { return Reply(status: 404, body: ["error": "not found"]) }
+        let args = Array(parts.dropFirst())
+        let b = body as? [String: Any] ?? [:]
+        if body != nil, !(body is [String: Any]) { return Reply(status: 400, body: ["error": "expected an object"]) }
+        do {
+            switch (method.uppercased(), name, args.count) {
+            case ("GET", "health", 0): return ok(["ok": true])
+            case ("GET", "state", 0): return ok(try state(p))
+            case ("GET", "entries", 0): return ok(try entries(p))
+            case ("POST", "entries", 0): return Reply(status: 201, body: try addEntry(b))
+            case ("PUT", "entries", 1): return try updateEntry(args[0], b)
+            case ("DELETE", "entries", 1):
+                try db.run("DELETE FROM entries WHERE id=? AND \(live)", [try asInt(args[0], "id")])
+                return ok(["ok": true])
+            case ("POST", "import", 0): return ok(try importEntries(b))
+            case ("POST", "babies", 0): return Reply(status: 201, body: try addBaby(b))
+            case ("PUT", "babies", 1): return try updateBaby(args[0], b)
+            case ("DELETE", "babies", 1): return try deleteBaby(args[0], p)
+            case ("POST", "restore", 1): return try restoreBaby(args[0])
+            case ("PUT", "prefs", 0): return ok(try putPrefs(b))
+            case ("PUT", "foods", 0): return ok(try putFoods(b))
+            case ("PUT", "schedule", 1): return try putSchedule(args[0], b)
+            case ("GET", "appointments", 0):
+                return ok(try db.query("SELECT * FROM appointments WHERE baby_id=? ORDER BY start", [try asInt(p["baby_id"], "baby_id")]))
+            case ("POST", "appointments", 0): return Reply(status: 201, body: try addAppointment(b))
+            case ("PUT", "appointments", 1): return try updateAppointment(args[0], b)
+            case ("DELETE", "appointments", 1):
+                try db.run("DELETE FROM appointments WHERE id=? AND \(live)", [try asInt(args[0], "id")])
+                return ok(["ok": true])
+            case ("GET", "scan", 0):
+                // reading notes on the phone comes later; the page hides Scan meanwhile
+                return ok(["available": false, "configured": false, "model": "on-device"])
+            case ("GET", "devices", _), ("POST", "devices", _), ("DELETE", "devices", _):
+                return Reply(status: 403, body: ["error": "this app doesn't pair phones"])
+            default:
+                return Reply(status: 404, body: ["error": "not found"])
+            }
+        } catch let e as BadRequest {
+            return Reply(status: e.status, body: ["error": e.message])
+        } catch {
+            return Reply(status: 500, body: ["error": "internal error"])
+        }
+    }
+
+    private static func ok(_ body: Any) -> Reply { Reply(status: 200, body: body) }
+
+    static func nowMS() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    /// Everything the app can change belongs to a baby that has not been deleted.
+    static let live = "baby_id IN (SELECT id FROM babies WHERE deleted_at IS NULL)"
+
+    /// New ids are random (below 2^53, so JavaScript reads them exactly): phones
+    /// that sync through iCloud then never hand out the same id twice.
+    static func newID(_ table: String) throws -> Int64 {
+        for _ in 0..<10 {
+            let id = Int64.random(in: 1..<(1 << 53))
+            if try db.one("SELECT 1 FROM \(table) WHERE id=?", [id]) == nil { return id }
+        }
+        throw BadRequest("couldn't make a new id", status: 500)
+    }
+
+    // MARK: JSON helpers
+
+    static func jsonText(_ v: Any) throws -> String {
+        guard JSONSerialization.isValidJSONObject(["v": v]),
+              let data = try? JSONSerialization.data(withJSONObject: v, options: [.fragmentsAllowed]),
+              let s = String(data: data, encoding: .utf8) else { throw BadRequest("data is not valid JSON") }
+        return s
+    }
+
+    static func storedDict(_ v: Any?) -> [String: Any] {
+        guard let s = v as? String, let d = s.data(using: .utf8),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
+        return o
+    }
+
+    static func storedArray(_ v: Any?) -> [Any]? {
+        guard let s = v as? String, let d = s.data(using: .utf8) else { return nil }
+        return try? JSONSerialization.jsonObject(with: d) as? [Any]
+    }
+
+    static func entryDict(_ r: [String: Any]?) -> Any {
+        guard var d = r else { return NSNull() }
+        d["data"] = storedDict(d["data"])
+        return d
+    }
+
+    static func babyDict(_ r: [String: Any]) -> [String: Any] {
+        var d = r
+        d["settings"] = storedDict(d["settings"])
+        return d
+    }
+
+    static func matches(_ re: NSRegularExpression, _ s: String) -> Bool {
+        re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
+    }
+
+    static func clean(_ s: String, max: Int) -> String {
+        let noControl = s.unicodeScalars.map { $0.value < 0x20 || $0.value == 0x7f ? " " : String($0) }.joined()
+        return String(noControl.trimmingCharacters(in: .whitespacesAndNewlines).prefix(max))
+    }
+
+    // MARK: validation
+
+    static func isBool(_ v: Any) -> Bool {
+        guard let n = v as? NSNumber else { return false }
+        return CFGetTypeID(n) == CFBooleanGetTypeID()
+    }
+
+    static func number(_ v: Any?) -> Double? {
+        guard let v, !(v is NSNull), !isBool(v), let n = v as? NSNumber else { return nil }
+        let d = n.doubleValue
+        return d.isFinite ? d : nil
+    }
+
+    static func asInt(_ v: Any?, _ name: String) throws -> Int64 {
+        if let v, !isBool(v) {
+            if let n = v as? NSNumber, n.doubleValue.isFinite, abs(n.doubleValue) < 9.2e18 { return Int64(n.doubleValue) }
+            if let s = v as? String, let n = Int64(s.trimmingCharacters(in: .whitespaces)) { return n }
+        }
+        throw BadRequest("\(name) must be an integer")
+    }
+
+    static func asMS(_ v: Any?, _ name: String, allowNone: Bool = false) throws -> Int64? {
+        if allowNone, v == nil || v is NSNull { return nil }
+        let n = try asInt(v, name)
+        guard n >= minMS, n < maxMS else { throw BadRequest("\(name) must be a time in milliseconds") }
+        return n
+    }
+
+    static func checkNumber(_ v: Any?, _ name: String, _ lo: Double = 0, _ hi: Double = 1e7) throws {
+        guard let v, !(v is NSNull) else { return }
+        guard let d = number(v), d >= lo, d <= hi else {
+            throw BadRequest("\(name) must be a number between \(fmt(lo)) and \(fmt(hi))")
+        }
+    }
+
+    static func checkText(_ v: Any?, _ name: String, _ limit: Int = 200) throws {
+        guard let v, !(v is NSNull) else { return }
+        guard let s = v as? String, s.count <= limit else { throw BadRequest("\(name) must be text of at most \(limit) characters") }
+    }
+
+    private static func fmt(_ d: Double) -> String { d == d.rounded() ? String(Int64(d)) : String(d) }
+
+    /// An entry's details, checked for the fields the screens and widget rely on.
+    static func cleanData(_ type: String?, _ data: Any?) throws -> String {
+        guard let data = data as? [String: Any] else { throw BadRequest("data must be an object") }
+        switch type {
+        case "feed":
+            try checkText(data["method"], "method", 20)
+            try checkText(data["contents"], "contents", 20)
+            try checkText(data["food"], "food", 12_000)
+            try checkNumber(data["kcal"], "kcal", 0, 100_000)
+            if data["method"] as? String == "bottle" {
+                try checkNumber(data["amount"], "amount", 0, 5000)
+            } else if data["amount"] is String {
+                try checkText(data["amount"], "amount", 40)
+            } else {
+                try checkNumber(data["amount"], "amount", 0, 100_000)
+            }
+            if let items = data["items"], !(items is NSNull) {
+                guard let list = items as? [Any], list.count <= 50 else { throw BadRequest("items must be a list of at most 50 foods") }
+                for it in list {
+                    guard let f = it as? [String: Any], let n = f["name"] as? String,
+                          !n.trimmingCharacters(in: .whitespaces).isEmpty else { throw BadRequest("each food needs a name") }
+                    try checkText(n, "food name", 200)
+                    try checkText(f["unit"], "food unit", 20)
+                    if f["amount"] is String { try checkText(f["amount"], "food amount", 40) } else { try checkNumber(f["amount"], "food amount", 0, 100_000) }
+                    for k in ["kcal", "ate", "tsp"] { try checkNumber(f[k], k, 0, 100_000) }
+                }
+            }
+        case "diaper":
+            try checkText(data["kind"], "kind", 20)
+            try checkText(data["color"], "color", 20)
+        case "sleep":
+            if let wakes = data["wakes"], !(wakes is NSNull) {
+                guard let list = wakes as? [Any], list.count <= 100 else { throw BadRequest("wakes must be a list of at most 100 wakes") }
+                for w in list {
+                    guard let d = w as? [String: Any], let s = d["start"], !(s is NSNull) else { throw BadRequest("each wake needs a start time") }
+                    try checkNumber(s, "wake start", Double(minMS), Double(maxMS))
+                    try checkNumber(d["end"], "wake end", Double(minMS), Double(maxMS))
+                }
+            }
+        case "growth":
+            for k in ["weight", "length", "head"] { try checkNumber(data[k], k, 0, 1_000_000) }
+        case "medicine":
+            try checkText(data["name"], "name")
+            try checkText(data["dose"], "dose")
+        case "temp":
+            try checkNumber(data["value"], "value", -100, 1000)
+        default: break
+        }
+        let text = try jsonText(data)
+        guard text.utf8.count <= maxDataBytes else { throw BadRequest("data is too large") }
+        return text
+    }
+
+    /// Checks an entry. With `partial` (an update) only the fields sent come back.
+    static func cleanEntry(_ body: [String: Any], partial: Bool = false) throws -> [String: Any?] {
+        var out: [String: Any?] = [:]
+        if !partial || body["type"] != nil {
+            guard let t = body["type"] as? String, types.contains(t) else { throw BadRequest("invalid type") }
+            out["type"] = t
+        }
+        if !partial || body["baby_id"] != nil { out["baby_id"] = try asInt(body["baby_id"], "baby_id") }
+        if !partial || body["start"] != nil { out["start"] = try asMS(body["start"], "start") }
+        if body.keys.contains("end") { out["end"] = .some(try asMS(body["end"], "end", allowNone: true)) }
+        if body.keys.contains("data") { out["data"] = try cleanData(out["type"] as? String ?? body["type"] as? String, body["data"]) }
+        if body.keys.contains("note") {
+            let n = body["note"]
+            if let n, !(n is NSNull), !(n is String) { throw BadRequest("note must be text") }
+            let s = n as? String ?? ""
+            out["note"] = .some(s.isEmpty ? nil : String(s.prefix(maxNote)))
+        }
+        if let e = out["end"] as? Int64, let s = out["start"] as? Int64, e < s { throw BadRequest("end is before start") }
+        return out
+    }
+
+    static func babyExists(_ id: Int64) throws -> Bool {
+        try db.one("SELECT 1 FROM babies WHERE id=? AND deleted_at IS NULL", [id]) != nil
+    }
+
+    // MARK: settings
+
+    static func prefs() throws -> [String: Any] {
+        var p = defaultPrefs
+        if let r = try db.one("SELECT value FROM settings WHERE key='prefs'") {
+            p.merge(storedDict(r["value"])) { _, new in new }
+        }
+        return p
+    }
+
+    static func foods() throws -> [Any] {
+        if let r = try db.one("SELECT value FROM settings WHERE key='foods'"),
+           let list = storedArray(r["value"]), list.allSatisfy({ $0 is [String: Any] }) { return list }
+        return defaultFoods
+    }
+
+    // MARK: routes
+
+    static func purgeDeleted() throws {
+        for r in try db.query("SELECT id FROM babies WHERE deleted_at IS NOT NULL AND deleted_at<?", [nowMS() - keepDeletedMS]) {
+            let id = r["id"] as! Int64
+            try db.transaction { run in
+                try run("DELETE FROM entries WHERE baby_id=?", [id])
+                try run("DELETE FROM appointments WHERE baby_id=?", [id])
+                try run("DELETE FROM babies WHERE id=?", [id])
+            }
+        }
+    }
+
+    static func state(_ p: [String: String]) throws -> [String: Any] {
+        try purgeDeleted()
+        let babies = try db.query("SELECT * FROM babies WHERE deleted_at IS NULL ORDER BY created_at, id").map(babyDict)
+        let deleted: [[String: Any]] = try db.query(
+            "SELECT b.id, b.name, b.deleted_at, (SELECT COUNT(*) FROM entries e WHERE e.baby_id=b.id) AS n " +
+            "FROM babies b WHERE b.deleted_at IS NOT NULL ORDER BY b.deleted_at DESC").map {
+            ["id": $0["id"]!, "name": $0["name"]!, "deleted_at": $0["deleted_at"]!,
+             "restore_until": ($0["deleted_at"] as! Int64) + keepDeletedMS, "entries": $0["n"]!]
+        }
+        var babyID: Int64? = nil
+        if let s = p["baby_id"], !s.isEmpty { babyID = try asInt(s, "baby_id") }
+        let ids = babies.compactMap { $0["id"] as? Int64 }
+        if babyID == nil || !ids.contains(babyID!) { babyID = ids.first }
+        var active: [Any] = [], last: [String: Any] = [:], appts: [Any] = []
+        if let id = babyID {
+            active = try db.query("SELECT * FROM entries WHERE baby_id=? AND end IS NULL ORDER BY start", [id]).map(entryDict)
+            for t in ["feed", "diaper", "sleep", "bath"] {
+                last[t] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type=? AND end IS NOT NULL ORDER BY start DESC LIMIT 1", [id, t]))
+            }
+            last["bottle"] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL AND json_extract(data,'$.method')='bottle' ORDER BY start DESC LIMIT 1", [id]))
+            last["weight"] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type='growth' AND json_extract(data,'$.weight') IS NOT NULL ORDER BY start DESC LIMIT 1", [id]))
+            appts = try db.query("SELECT * FROM appointments WHERE baby_id=? AND start>=? ORDER BY start LIMIT 50", [id, nowMS() - 3_600_000])
+        }
+        return ["babies": babies, "deleted_babies": deleted, "baby_id": babyID.map { $0 as Any } ?? NSNull(),
+                "prefs": try prefs(), "foods": try foods(), "appointments": appts, "active": active, "last": last,
+                // "direct" hides what only makes sense inside Home Assistant (pairing phones, Remove now)
+                "user": user, "direct": true, "local": true, "now": nowMS()]
+    }
+
+    static func entries(_ p: [String: String]) throws -> [Any] {
+        var sql = "SELECT * FROM entries WHERE baby_id=?"
+        var args: [Any?] = [try asInt(p["baby_id"], "baby_id")]
+        if let f = p["from"], !f.isEmpty {
+            let v = try asInt(f, "from")
+            sql += " AND (start>=? OR end IS NULL OR end>=?)"; args += [v, v]
+        }
+        if let t = p["to"], !t.isEmpty { sql += " AND start<?"; args.append(try asInt(t, "to")) }
+        if let t = p["type"], !t.isEmpty { sql += " AND type=?"; args.append(t) }
+        let limit = try asInt(p["limit"] ?? "2000", "limit")
+        sql += " ORDER BY start DESC LIMIT ?"; args.append(max(1, min(limit, 10000)))
+        return try db.query(sql, args).map(entryDict)
+    }
+
+    static func addEntry(_ b: [String: Any]) throws -> Any {
+        var e = try cleanEntry(b)
+        let babyID = e["baby_id"] as! Int64
+        guard try babyExists(babyID) else { throw BadRequest("unknown baby") }
+        let type = e["type"] as! String
+        if (e["end"] ?? nil) == nil, !timerTypes.contains(type) { e["end"] = e["start"] }
+        let id = try newID("entries"), t = nowMS()
+        try db.run("INSERT INTO entries (id,baby_id,type,start,end,data,note,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                   [id, babyID, type, e["start"]!, e["end"] ?? nil, (e["data"] ?? nil) ?? "{}", e["note"] ?? nil, user, t, t])
+        return entryDict(try db.one("SELECT * FROM entries WHERE id=?", [id]))
+    }
+
+    static func updateEntry(_ idText: String, _ body: [String: Any]) throws -> Reply {
+        let id = try asInt(idText, "id")
+        guard let cur = try db.one("SELECT * FROM entries WHERE id=? AND \(live)", [id]) else {
+            return Reply(status: 404, body: ["error": "not found"])
+        }
+        var b = body
+        if b["data"] != nil, b["type"] == nil { b["type"] = cur["type"] }
+        var e = try cleanEntry(b, partial: true)
+        guard !e.isEmpty else { throw BadRequest("nothing to update") }
+        if let bid = e["baby_id"] as? Int64, try !babyExists(bid) { throw BadRequest("unknown baby") }
+        let start = e["start"] as? Int64 ?? cur["start"] as! Int64
+        var end: Int64? = e.keys.contains("end") ? (e["end"] ?? nil) as? Int64 : cur["end"] as? Int64
+        let type = e["type"] as? String ?? cur["type"] as! String
+        if end == nil, !timerTypes.contains(type) { end = start; e["end"] = start }
+        if let end, end < start { throw BadRequest("end is before start") }
+        e["updated_at"] = nowMS()
+        let keys = Array(e.keys)
+        try db.run("UPDATE entries SET \(keys.map { "\($0)=?" }.joined(separator: ", ")) WHERE id=?",
+                   keys.map { e[$0] ?? nil } + [id])
+        return ok(entryDict(try db.one("SELECT * FROM entries WHERE id=?", [id])))
+    }
+
+    static func importEntries(_ b: [String: Any]) throws -> [String: Any] {
+        let babyID = try asInt(b["baby_id"], "baby_id")
+        guard let items = b["entries"] as? [Any], items.count <= maxImport else {
+            throw BadRequest("entries must be a list of at most \(maxImport)")
+        }
+        guard try babyExists(babyID) else { throw BadRequest("unknown baby") }
+        func canonical(_ text: String) -> String {
+            let o = storedDict(text)
+            guard let d = try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]) else { return text }
+            return String(decoding: d, as: UTF8.self)
+        }
+        func key(_ type: String, _ start: Int64, _ data: String, _ note: String?) -> String {
+            "\(type)|\(start)|\(canonical(data))|\(type == "note" ? note ?? "" : "")"
+        }
+        var seen = Set(try db.query("SELECT type,start,data,note FROM entries WHERE baby_id=?", [babyID]).map {
+            key($0["type"] as! String, $0["start"] as! Int64, $0["data"] as? String ?? "{}", $0["note"] as? String)
+        })
+        var rows: [[Any?]] = [], errors: [[String: Any]] = [], dupes = 0
+        let t = nowMS(), who = (user + " (import)").trimmingCharacters(in: .whitespaces)
+        for (i, item) in items.enumerated() {
+            do {
+                guard var d = item as? [String: Any] else { throw BadRequest("each entry must be an object") }
+                d["baby_id"] = NSNumber(value: babyID)
+                var e = try cleanEntry(d)
+                let type = e["type"] as! String
+                if (e["end"] ?? nil) == nil, !timerTypes.contains(type) { e["end"] = e["start"] }
+                let data = ((e["data"] ?? nil) as? String) ?? "{}"
+                let k = key(type, e["start"] as! Int64, data, (e["note"] ?? nil) as? String)
+                if seen.contains(k) { dupes += 1; continue }
+                seen.insert(k)
+                rows.append([nil, babyID, type, e["start"]!, e["end"] ?? nil, data, e["note"] ?? nil, who, t, t])
+            } catch let err as BadRequest {
+                if errors.count < 200 { errors.append(["index": i, "error": err.message]) }
+            }
+        }
+        try db.transaction { run in
+            for var r in rows {
+                r[0] = Int64.random(in: 1..<(1 << 53))
+                try run("INSERT INTO entries (id,baby_id,type,start,end,data,note,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)", r)
+            }
+        }
+        return ["added": rows.count, "duplicates": dupes, "errors": errors, "rejected": items.count - rows.count - dupes]
+    }
+
+    static func babyFields(_ b: [String: Any]) throws -> (String, String?) {
+        let name = clean(b["name"] as? String ?? "", max: 100)
+        guard !name.isEmpty else { throw BadRequest("name is required") }
+        let birth = (b["birth"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        if !birth.isEmpty, !matches(dateRE, birth) { throw BadRequest("birth must be a date like 2026-03-14") }
+        return (name, birth.isEmpty ? nil : birth)
+    }
+
+    static func addBaby(_ b: [String: Any]) throws -> [String: Any] {
+        let (name, birth) = try babyFields(b)
+        let id = try newID("babies")
+        try db.run("INSERT INTO babies (id,name,birth,created_at) VALUES (?,?,?,?)", [id, name, birth, nowMS()])
+        return babyDict(try db.one("SELECT * FROM babies WHERE id=?", [id])!)
+    }
+
+    static func updateBaby(_ idText: String, _ b: [String: Any]) throws -> Reply {
+        let id = try asInt(idText, "id")
+        let (name, birth) = try babyFields(b)
+        guard try babyExists(id) else { return Reply(status: 404, body: ["error": "not found"]) }
+        try db.run("UPDATE babies SET name=?, birth=? WHERE id=?", [name, birth, id])
+        return ok(["ok": true])
+    }
+
+    /// Hides the baby and its log, restorable for 30 days. The request repeats
+    /// the baby's name, so a stray call deletes nothing.
+    static func deleteBaby(_ idText: String, _ p: [String: String]) throws -> Reply {
+        let id = try asInt(idText, "id")
+        guard let row = try db.one("SELECT name, deleted_at FROM babies WHERE id=?", [id]) else {
+            return Reply(status: 404, body: ["error": "not found"])
+        }
+        let name = (row["name"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        guard (p["confirm"] ?? "").trimmingCharacters(in: .whitespaces).caseInsensitiveCompare(name) == .orderedSame else {
+            throw BadRequest("type the baby's name to confirm")
+        }
+        if p["forever"] == "1" { return Reply(status: 403, body: ["error": "a deleted baby is removed for good after 30 days"]) }
+        var deletedAt = row["deleted_at"] as? Int64
+        if deletedAt == nil {
+            deletedAt = nowMS()
+            try db.run("UPDATE babies SET deleted_at=? WHERE id=?", [deletedAt, id])
+        }
+        return ok(["ok": true, "restore_until": deletedAt! + keepDeletedMS])
+    }
+
+    static func restoreBaby(_ idText: String) throws -> Reply {
+        let id = try asInt(idText, "id")
+        guard try db.one("SELECT 1 FROM babies WHERE id=?", [id]) != nil else { return Reply(status: 404, body: ["error": "not found"]) }
+        try db.run("UPDATE babies SET deleted_at=NULL WHERE id=?", [id])
+        return ok(["ok": true])
+    }
+
+    static func putPrefs(_ b: [String: Any]) throws -> [String: Any] {
+        var p = try prefs()
+        let allowed: [String: Set<String>] = ["volume": ["oz", "ml"], "weight": ["lb", "kg"], "length": ["in", "cm"], "temp": ["F", "C"]]
+        for (k, opts) in allowed { if let v = b[k] as? String, opts.contains(v) { p[k] = v } }
+        for k in ["formula_kcal_oz", "breastmilk_kcal_oz"] where b[k] != nil {
+            guard let v = number(b[k]) ?? Double(b[k] as? String ?? "") else { throw BadRequest("\(k) must be a number") }
+            guard v >= 5, v <= 40 else { throw BadRequest("\(k) should be between 5 and 40") }
+            p[k] = v
+        }
+        if b.keys.contains("pet_time") {
+            let v = (b["pet_time"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+            if !v.isEmpty, !matches(timeRE, v) { throw BadRequest("pet_time must look like 07:30") }
+            if v.isEmpty { p.removeValue(forKey: "pet_time") } else { p["pet_time"] = v }
+        }
+        if b.keys.contains("pet_name") {
+            let v = clean(b["pet_name"] as? String ?? "", max: 30)
+            if v.isEmpty { p.removeValue(forKey: "pet_name") } else { p["pet_name"] = v }
+        }
+        if b.keys.contains("pet_fed_at") {
+            let v = try asInt(b["pet_fed_at"], "pet_fed_at")
+            guard v > 0, v <= nowMS() + 60_000 else { throw BadRequest("pet_fed_at must not be in the future") }
+            p["pet_fed_at"] = v
+        }
+        try db.run("INSERT OR REPLACE INTO settings (key,value) VALUES ('prefs',?)", [try jsonText(p)])
+        return p
+    }
+
+    static func putFoods(_ b: [String: Any]) throws -> [Any] {
+        guard let list = b["foods"] as? [Any], list.count <= 500 else { throw BadRequest("foods must be a list") }
+        var out: [[String: Any]] = []
+        for (i, item) in list.enumerated() {
+            guard let f = item as? [String: Any] else { throw BadRequest("each food must be an object") }
+            let name = clean("\(f["name"] ?? "")", max: 60)
+            guard let kcal = number(f["kcal"]) ?? Double(f["kcal"] as? String ?? "") else {
+                throw BadRequest("\(name.isEmpty ? "food" : name): calories must be a number")
+            }
+            guard !name.isEmpty, let unit = f["unit"] as? String, foodUnits.contains(unit), kcal >= 0, kcal <= 2000 else {
+                throw BadRequest("\(name.isEmpty ? "food" : name): needs a name, a unit and calories")
+            }
+            let id = (f["id"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "f\(nowMS())\(i)"
+            out.append(["id": String(id.prefix(40)), "name": name, "unit": unit, "kcal": kcal])
+        }
+        try db.run("INSERT OR REPLACE INTO settings (key,value) VALUES ('foods',?)", [try jsonText(out)])
+        return out
+    }
+
+    static func putSchedule(_ idText: String, _ b: [String: Any]) throws -> Reply {
+        let id = try asInt(idText, "id")
+        guard let r = try db.one("SELECT settings FROM babies WHERE id=? AND deleted_at IS NULL", [id]) else {
+            return Reply(status: 404, body: ["error": "not found"])
+        }
+        var cur = storedDict(r["settings"])
+        let ranges: [String: (Int64, Int64)] = ["wake_window": (10, 600), "nap_min": (10, 300), "feed_interval": (60, 480),
+                                                "naps": (0, 6), "solid_meals": (0, 4), "rinse_after": (5, 720)]
+        for (k, v) in b {
+            if v is NSNull || (v as? String) == "" {
+                cur.removeValue(forKey: k)
+            } else if k == "bedtime" || k == "bath" {
+                guard let s = v as? String, matches(timeRE, s) else { throw BadRequest("\(k) must look like 19:30") }
+                cur[k] = s
+            } else if let (lo, hi) = ranges[k] {
+                let n = try asInt(v, k)
+                guard n >= lo, n <= hi else { throw BadRequest("\(k) must be between \(lo) and \(hi)") }
+                cur[k] = n
+            } else if k == "rinsed_at" {
+                let n = try asInt(v, k)
+                guard n > 0, n <= nowMS() + 60_000 else { throw BadRequest("rinsed_at must not be in the future") }
+                cur[k] = n
+            } else if k == "wake_today" {
+                guard let d = v as? [String: Any], let time = d["time"] as? String, let date = d["date"] as? String,
+                      matches(timeRE, time), matches(dateRE, date) else { throw BadRequest("wake_today needs a date and time") }
+                cur[k] = ["date": date, "time": time]
+            } else {
+                throw BadRequest("unknown setting \(k)")
+            }
+        }
+        try db.run("UPDATE babies SET settings=? WHERE id=?", [try jsonText(cur), id])
+        return ok(cur)
+    }
+
+    static func appointmentFields(_ b: [String: Any]) throws -> [String: Any?] {
+        let title = String((b["title"] as? String ?? "").trimmingCharacters(in: .whitespaces).prefix(100))
+        guard !title.isEmpty else { throw BadRequest("title is required") }
+        var out: [String: Any?] = ["title": title, "start": try asMS(b["start"], "start")]
+        for (k, n) in [("location", 200), ("notes", 2000)] {
+            let v = String((b[k] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(n))
+            out[k] = .some(v.isEmpty ? nil : v)
+        }
+        return out
+    }
+
+    static func addAppointment(_ b: [String: Any]) throws -> Any {
+        let babyID = try asInt(b["baby_id"], "baby_id")
+        guard try babyExists(babyID) else { throw BadRequest("unknown baby") }
+        let a = try appointmentFields(b)
+        let id = try newID("appointments"), t = nowMS()
+        try db.run("INSERT INTO appointments (id,baby_id,start,title,location,notes,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                   [id, babyID, a["start"]!, a["title"]!, a["location"] ?? nil, a["notes"] ?? nil, user, t, t])
+        return try db.one("SELECT * FROM appointments WHERE id=?", [id]) ?? [:]
+    }
+
+    static func updateAppointment(_ idText: String, _ b: [String: Any]) throws -> Reply {
+        let id = try asInt(idText, "id")
+        let a = try appointmentFields(b)
+        guard try db.one("SELECT id FROM appointments WHERE id=? AND \(live)", [id]) != nil else {
+            return Reply(status: 404, body: ["error": "not found"])
+        }
+        try db.run("UPDATE appointments SET start=?, title=?, location=?, notes=?, updated_at=? WHERE id=?",
+                   [a["start"]!, a["title"]!, a["location"] ?? nil, a["notes"] ?? nil, nowMS(), id])
+        return ok(try db.one("SELECT * FROM appointments WHERE id=?", [id]) ?? [:])
+    }
+
+    // MARK: export
+
+    /// The CSV file the add-on's Export gives, written to a temporary file.
+    static func exportCSV(babyID: Int64) throws -> URL {
+        let baby = try db.one("SELECT name FROM babies WHERE id=?", [babyID])
+        func cell(_ s: String) -> String {
+            s.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
+        }
+        func text(_ v: Any?) -> String {
+            let s = v as? String ?? ""
+            return ["=", "+", "-", "@", "\t", "\r"].contains(String(s.prefix(1))) ? "'" + s : s
+        }
+        func iso(_ v: Any?) -> String {
+            guard let ms = v as? Int64 else { return "" }
+            let f = ISO8601DateFormatter()
+            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            return f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000))
+        }
+        var lines = ["id,type,start_utc,end_utc,details,note,logged_by"]
+        for r in try db.query("SELECT * FROM entries WHERE baby_id=? ORDER BY start", [babyID]) {
+            lines.append([String(describing: r["id"]!), r["type"] as? String ?? "", iso(r["start"]), iso(r["end"]),
+                          r["data"] as? String ?? "{}", text(r["note"]), text(r["created_by"])].map(cell).joined(separator: ","))
+        }
+        let name = (baby?["name"] as? String ?? "export").lowercased()
+            .replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("naplet-\(name.isEmpty ? "export" : name).csv")
+        try (lines.joined(separator: "\r\n") + "\r\n").write(to: url, atomically: true, encoding: .utf8)
+        return url
+    }
+}

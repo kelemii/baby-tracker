@@ -75,7 +75,9 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if let config = model.config {
+            if model.local {
+                LocalScreen()
+            } else if let config = model.config {
                 TrackerScreen(config: config)
                     .id(config.token) // fresh web view after re-pairing
             } else {

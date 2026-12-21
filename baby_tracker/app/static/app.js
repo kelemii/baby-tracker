@@ -10,14 +10,26 @@ const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const MIN = 60e3, HOUR = 3600e3, DAY = 86400e3;
 const OZ = 29.5735, LB = 453.592, IN = 2.54;
 
+// Inside the Naplet app used on its own (no server), the app answers these
+// requests itself from the phone's database, through this bridge.
+const localApi = () => window.webkit?.messageHandlers?.napletApi;
+
 async function api(method, path, body) {
   const opts = { method, headers: {} };
   if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
   try {
-    const r = await fetch('api/' + path, opts);
-    const data = await r.json().catch(() => ({}));
-    if (r.status === 401) signedOut();
-    if (!r.ok) throw new Error(data.error || r.statusText);
+    let status, data, ok;
+    if (localApi()) {
+      // a JSON round trip gives the app plain values (no undefined, no Dates)
+      const r = await localApi().postMessage({ method, path, body: body === undefined ? null : JSON.parse(JSON.stringify(body)) });
+      ({ status, data } = r); ok = status >= 200 && status < 300;
+    } else {
+      const r = await fetch('api/' + path, opts);
+      data = await r.json().catch(() => ({})); status = r.status; ok = r.ok;
+      if (!ok && !data.error) data.error = r.statusText;
+    }
+    if (status === 401) signedOut();
+    if (!ok) throw new Error(data.error || 'Something went wrong');
     $('#sync').classList.remove('err');
     if (method !== 'GET') nativeChanged();
     return data;
@@ -158,7 +170,7 @@ const solidItems = (d) => (Array.isArray(d?.items) ? d.items.filter((i) => i && 
 // ---------------------------------------------------------------- data loading
 async function loadState() {
   const st = await api('GET', `state${S.babyId ? `?baby_id=${S.babyId}` : ''}`);
-  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: st.prefs, foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, user: st.user, direct: !!st.direct });
+  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: st.prefs, foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, user: st.user, direct: !!st.direct, local: !!st.local });
   if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
   if (S.babyId) S.today = await entries(startOfDay(Date.now()));
   if (S.nativeBaby !== S.babyId) { S.nativeBaby = S.babyId; nativeChanged(); } // the app times reminders for this baby
@@ -436,6 +448,8 @@ function renderSettings() {
   $('#scanBtn').onclick = () => scanSheet();
   $('#foodsBtn').onclick = () => foodsSheet();
   $('#phoneBtn')?.addEventListener('click', phoneSheet);
+  $('#leaveLocal')?.addEventListener('click', () => nativeSend({ type: 'leaveLocal' }));
+  $('#useLocal')?.addEventListener('click', () => nativeSend({ type: 'useLocal' }));
   wireNotify();
   $('#nutrition').onchange = async (ev) => {
     if (!ev.target.name) return;

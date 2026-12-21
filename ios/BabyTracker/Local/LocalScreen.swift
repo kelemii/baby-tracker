@@ -1,0 +1,171 @@
+import SwiftUI
+import UIKit
+import WebKit
+
+/// Naplet used on its own: the same screens as the add-on, bundled in the app
+/// (the "static" folder) and served from naplet://app/, with their data
+/// requests answered on the phone by LocalAPI.
+struct LocalScreen: View {
+    var body: some View {
+        ZStack {
+            Color(.systemBackground).ignoresSafeArea()
+            LocalWebView().ignoresSafeArea()
+        }
+    }
+}
+
+enum LocalWeb {
+    static let scheme = "naplet"
+    static let home = URL(string: "naplet://app/index.html")!
+    /// Where the bundled screens are (a folder reference to baby_tracker/app/static).
+    static var root: URL? { Bundle.main.url(forResource: "static", withExtension: nil) }
+}
+
+struct LocalWebView: UIViewRepresentable {
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> WKWebView {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .default()
+        configuration.setURLSchemeHandler(BundleSchemeHandler(), forURLScheme: LocalWeb.scheme)
+        let content = configuration.userContentController
+        content.addScriptMessageHandler(LocalAPIBridge(), contentWorld: .page, name: "napletApi")
+        content.addScriptMessageHandler(ScriptBridge(localScheme: LocalWeb.scheme), contentWorld: .page, name: "bt")
+        let web = WKWebView(frame: .zero, configuration: configuration)
+        web.navigationDelegate = context.coordinator
+        web.uiDelegate = context.coordinator
+        web.isOpaque = false
+        web.backgroundColor = .systemBackground
+        web.scrollView.backgroundColor = .systemBackground
+        web.allowsLinkPreview = false
+        let refresh = UIRefreshControl()
+        refresh.addTarget(context.coordinator, action: #selector(Coordinator.pulledToRefresh(_:)), for: .valueChanged)
+        web.scrollView.refreshControl = refresh
+        context.coordinator.web = web
+        web.load(URLRequest(url: LocalWeb.home))
+        return web
+    }
+
+    func updateUIView(_ web: WKWebView, context: Context) {}
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
+        weak var web: WKWebView?
+
+        @objc func pulledToRefresh(_ sender: UIRefreshControl) {
+            web?.evaluateJavaScript("typeof refresh === 'function' ? (refresh(), true) : false") { _, _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { sender.endRefreshing() }
+            }
+        }
+
+        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            guard let url = action.request.url else { return decisionHandler(.allow) }
+            if url.scheme == LocalWeb.scheme {
+                // Export: build the CSV here and offer it in the share sheet
+                if url.path.hasSuffix("/api/export.csv") {
+                    decisionHandler(.cancel)
+                    let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+                        .queryItems?.first(where: { $0.name == "baby_id" })?.value.flatMap { Int64($0) }
+                    if let id, let file = try? LocalAPI.exportCSV(babyID: id) { share(file) }
+                    return
+                }
+                return decisionHandler(.allow)
+            }
+            if ["http", "https", "mailto", "tel", "maps"].contains(url.scheme ?? "") {
+                UIApplication.shared.open(url) // e.g. a clinic's address
+            }
+            decisionHandler(.cancel)
+        }
+
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+
+        private func share(_ file: URL) {
+            guard let web else { return }
+            let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+            sheet.popoverPresentationController?.sourceView = web
+            present(sheet, from: web)
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler() })
+            if !present(alert, from: webView) { completionHandler() }
+        }
+
+        func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+            let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in completionHandler(false) })
+            alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in completionHandler(true) })
+            if !present(alert, from: webView) { completionHandler(false) }
+        }
+
+        @discardableResult
+        private func present(_ controller: UIViewController, from view: UIView) -> Bool {
+            guard var top = view.window?.rootViewController else { return false }
+            while let next = top.presentedViewController { top = next }
+            top.present(controller, animated: true)
+            return true
+        }
+    }
+}
+
+/// Serves the bundled screens for naplet://app/<file>. Only files inside the
+/// bundled folder, and only reading.
+final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
+    private static let types = ["html": "text/html", "js": "text/javascript", "css": "text/css",
+                                "png": "image/png", "svg": "image/svg+xml", "json": "application/json",
+                                "csv": "text/csv", "ico": "image/x-icon"]
+
+    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+        guard let url = task.request.url, let root = LocalWeb.root?.standardizedFileURL else {
+            return task.didFailWithError(URLError(.fileDoesNotExist))
+        }
+        let name = url.path.isEmpty || url.path == "/" ? "index.html" : String(url.path.dropFirst())
+        let file = root.appendingPathComponent(name).standardizedFileURL
+        guard file.path.hasPrefix(root.path + "/"), let data = try? Data(contentsOf: file) else {
+            let r = HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: [:])!
+            task.didReceive(r); task.didReceive(Data("Not found".utf8)); task.didFinish()
+            return
+        }
+        let type = Self.types[file.pathExtension.lowercased()] ?? "application/octet-stream"
+        let headers = [
+            "Content-Type": type.hasPrefix("text/") || type.hasSuffix("javascript") ? "\(type); charset=utf-8" : type,
+            "Content-Length": String(data.count),
+            "Cache-Control": "no-cache",
+            // the same rule the add-on sends: no script written into the page runs
+            "Content-Security-Policy": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'self'",
+        ]
+        task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!)
+        task.didReceive(data)
+        task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+}
+
+/// window.webkit.messageHandlers.napletApi: the page's api() calls, answered by
+/// LocalAPI off the main thread. Only the bundled page may call it.
+final class LocalAPIBridge: NSObject, WKScriptMessageHandlerWithReply {
+    private let queue = DispatchQueue(label: "naplet.api")
+
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler: @escaping (Any?, String?) -> Void) {
+        guard message.frameInfo.isMainFrame,
+              message.frameInfo.securityOrigin.protocol == LocalWeb.scheme,
+              let body = message.body as? [String: Any],
+              let method = body["method"] as? String,
+              let path = body["path"] as? String else {
+            replyHandler(nil, "not allowed")
+            return
+        }
+        let payload = body["body"].flatMap { $0 is NSNull ? nil : $0 }
+        queue.async {
+            let reply = LocalAPI.handle(method: method, path: path, body: payload)
+            DispatchQueue.main.async {
+                replyHandler(["status": reply.status, "data": reply.body], nil)
+            }
+        }
+    }
+}

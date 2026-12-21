@@ -367,19 +367,32 @@ struct TrackerWebView: UIViewRepresentable {
 final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
     private let host: String?
     private let port: Int
+    private let localScheme: String?
 
     init(host: String?, port: Int?) {
         self.host = host?.lowercased()
         self.port = port ?? 443
+        self.localScheme = nil
+    }
+
+    /// For the screens bundled in the app (Naplet used on its own).
+    init(localScheme: String) {
+        self.host = nil
+        self.port = 0
+        self.localScheme = localScheme
+    }
+
+    private func trusted(_ origin: WKSecurityOrigin) -> Bool {
+        if let localScheme { return origin.protocol == localScheme }
+        return origin.protocol == "https" && origin.host.lowercased() == host
+            // WebKit reports 0 for a scheme's default port
+            && (origin.port == 0 ? 443 : origin.port) == port
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
         guard message.frameInfo.isMainFrame,
-              message.frameInfo.securityOrigin.protocol == "https",
-              message.frameInfo.securityOrigin.host.lowercased() == host,
-              // WebKit reports 0 for a scheme's default port
-              (message.frameInfo.securityOrigin.port == 0 ? 443 : message.frameInfo.securityOrigin.port) == port,
+              trusted(message.frameInfo.securityOrigin),
               let body = message.body as? [String: Any],
               let type = body["type"] as? String else {
             replyHandler(nil, "not allowed")
@@ -406,6 +419,14 @@ final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
                     _ = await UIApplication.shared.open(url)
                 }
                 replyHandler(true, nil)
+            case "leaveLocal" where localScheme != nil:
+                // the data stays on the phone; this only switches what the app opens
+                NotificationCenter.default.post(name: .napletLeaveLocal, object: nil)
+                replyHandler(true, nil)
+            case "useLocal" where localScheme == nil:
+                // the pairing is kept, so "Use my server" comes straight back
+                NotificationCenter.default.post(name: .napletUseLocal, object: nil)
+                replyHandler(true, nil)
             case "caps":
                 // what this build can do, so the page can offer it (older builds answer "unknown message")
                 replyHandler(["camera": true], nil)
@@ -420,4 +441,10 @@ final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
         for kind in Reminders.Kind.allCases { out[kind.rawValue] = Reminders.isOn(kind) }
         return out
     }
+}
+
+
+extension Notification.Name {
+    static let napletLeaveLocal = Notification.Name("napletLeaveLocal")
+    static let napletUseLocal = Notification.Name("napletUseLocal")
 }

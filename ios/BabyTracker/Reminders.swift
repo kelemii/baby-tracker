@@ -82,7 +82,8 @@ enum Reminders {
     /// Fetches the latest state and replaces this app's pending reminders.
     static func refresh() async {
         let center = UNUserNotificationCenter.current()
-        guard let config = ConfigStore.load() else {
+        let config = ConfigStore.load()
+        guard AppMode.isLocal || config != nil else {
             await removeAll()
             return
         }
@@ -90,7 +91,11 @@ enum Reminders {
         let p = plan
         let state: [String: Any]
         do {
-            state = try await TrackerAPI.state(config, babyID: p.baby)
+            if AppMode.isLocal {
+                state = try LocalAPI.state(p.baby.map { ["baby_id": String($0)] } ?? [:])
+            } else {
+                state = try await TrackerAPI.state(config!, babyID: p.baby)
+            }
         } catch {
             return // keep what's scheduled; try again next time
         }

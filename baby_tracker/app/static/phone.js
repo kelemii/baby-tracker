@@ -4,7 +4,12 @@
    direct port refuses these endpoints. Uses helpers from app.js. */
 
 function phoneSection() {
-  if (S.direct) return '';
+  if (S.local) return `<h2>This iPhone</h2>
+    <div class="card"><div class="settings-row"><span>Stored on this iPhone<div class="muted">Preview: not shared or backed up yet</div></span>
+      <button class="btn small" id="leaveLocal">Use my server</button></div></div>`;
+  if (S.direct) return native() ? `<h2>Preview</h2>
+    <div class="card"><div class="settings-row"><span>Use Naplet on this iPhone<div class="muted">A separate, empty log kept on this phone. Your server's log is not changed.</div></span>
+      <button class="btn small" id="useLocal">Try it</button></div></div>` : '';
   return `<h2>Phone app</h2>
     <div class="card"><div class="settings-row"><span>iPhone app<div class="muted">Connect the Naplet iPhone app without Home Assistant</div></span>
       <button class="btn small" id="phoneBtn">Manage</button></div></div>`;

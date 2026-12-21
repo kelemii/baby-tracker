@@ -23,6 +23,13 @@ app_group = project.main_group.new_group('BabyTracker', 'BabyTracker')
 app_refs = Dir.glob(File.join(root, 'BabyTracker', '*.swift')).sort.map { |f| app_group.new_reference(File.basename(f)) }
 app.add_file_references(app_refs + shared_refs)
 app.add_resources([app_group.new_reference('Assets.xcassets'), app_group.new_reference('PrivacyInfo.xcprivacy')])
+local_group = app_group.new_group('Local', 'Local')
+app.add_file_references(Dir.glob(File.join(root, 'BabyTracker', 'Local', '*.swift')).sort.map { |f| local_group.new_reference(File.basename(f)) })
+# the add-on's web screens, bundled for Naplet used on its own (served as naplet://app/)
+web = project.main_group.new_reference('../baby_tracker/app/static')
+web.last_known_file_type = 'folder'
+web.name = 'static'
+app.add_resources([web])
 app_group.new_reference('Info.plist')
 app_group.new_reference('BabyTracker.entitlements')
 
