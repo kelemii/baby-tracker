@@ -482,6 +482,15 @@ class Handler(BaseHTTPRequestHandler):
         if n < 0:
             raise BadRequest("bad Content-Length")
         if n > limit:
+            # Read the body anyway (in pieces, keeping none of it): if the connection
+            # is closed with data still arriving, the client gets a broken connection
+            # instead of this answer. Past 64 MB, just close.
+            left = n if n <= 64_000_000 else 0
+            while left > 0:
+                chunk = self.rfile.read(min(left, 65536))
+                if not chunk:
+                    break
+                left -= len(chunk)
             raise TooLarge("body too large")
         raw = self.rfile.read(n) if n else b"{}"
         try:

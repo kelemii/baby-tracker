@@ -41,6 +41,7 @@ import server  # noqa: E402
 T0 = 1_796_000_000_000  # a fixed time in late 2026, in milliseconds
 HOUR = 3_600_000
 INGRESS = DIRECT = None  # ports
+DIRECT_SERVER = None
 
 
 def free_port():
@@ -50,14 +51,15 @@ def free_port():
 
 
 def setUpModule():
-    global INGRESS, DIRECT
+    global INGRESS, DIRECT, DIRECT_SERVER
     srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
     srv.daemon_threads = True
     INGRESS = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     if shutil.which("openssl"):
         direct.PORT = free_port()
-        if direct.start(server.Handler, server.q, server.x, {}, TMP):
+        DIRECT_SERVER = direct.start(server.Handler, server.q, server.x, {}, TMP)
+        if DIRECT_SERVER:
             DIRECT = direct.PORT
 
 
@@ -169,8 +171,9 @@ class InputChecks(unittest.TestCase):
         self.assertEqual(call("GET", "/api/health")[0], 200)  # and the server is still there
 
     def test_body_size_limit(self):
-        status, _, out = call("POST", "/api/babies", raw=b" " * 1_000_001)
-        self.assertEqual(status, 413, out)
+        for size in (1_000_001, 5_000_000):
+            status, _, out = call("POST", "/api/babies", raw=b" " * size)
+            self.assertEqual((status, out), (413, {"error": "body too large"}))
 
     def test_only_timers_can_be_left_running(self):
         _, _, diaper = self.post(type="diaper", start=T0 + 1, data={"kind": "wet"})
@@ -363,6 +366,12 @@ class PhonePort(unittest.TestCase):
         cls.auth = {"Authorization": "Bearer " + cls.phone["token"]}
 
     def setUp(self):
+        # wait for the server to finish with earlier connections (a cut-off one is
+        # counted as a failed attempt a moment after the client has gone), then
+        # forget failed attempts so each test starts unblocked
+        deadline = time.time() + 5
+        while DIRECT_SERVER.per_ip and time.time() < deadline:
+            time.sleep(0.01)
         direct.GUARD.fails.clear()
         direct.GUARD.blocked.clear()
 
