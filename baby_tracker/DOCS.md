@@ -30,6 +30,20 @@ automatically and pinned by the app; to use your own, put it in `/ssl` and set
 Reach this port over a VPN rather than forwarding it to the internet. See
 `docs/NETWORK.md` in the repository for a UniFi walkthrough.
 
+## Scanning handwritten notes (optional)
+
+**Settings → Scan handwritten notes** reads a photo of a paper log into entries
+you review before importing. It uses Claude, Anthropic's AI model:
+
+1. At console.anthropic.com, create an account (separate from claude.ai), add
+   some credit and create an API key.
+2. Paste the key into **Anthropic API key** on this Configuration tab, save and
+   restart the add-on.
+
+A scan costs about 2–3¢ with **sonnet** (the default **Scan model**), or about
+0.1¢ with **haiku**, which makes more mistakes. Photos are sent to Anthropic
+only when you scan, and aren't stored here.
+
 ## Sensors
 
 When `sensors` is on (the default), each baby gets entities such as

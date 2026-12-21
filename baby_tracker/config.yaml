@@ -1,5 +1,5 @@
 name: Baby Tracker
-version: "1.11.2"
+version: "1.12.0"
 slug: baby_tracker
 description: Track feeds, diapers, sleep and growth from your phone.
 url: https://github.com/kelemii/baby-tracker
@@ -27,8 +27,12 @@ options:
   direct_access: false
   direct_certfile: ""
   direct_keyfile: ""
+  anthropic_api_key: ""
+  scan_model: sonnet
 schema:
   sensors: bool
   direct_access: bool
   direct_certfile: str?
   direct_keyfile: str?
+  anthropic_api_key: password?
+  scan_model: list(sonnet|haiku)?

@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, urlparse
 
 from sensors import Sensors
 import direct
+import scan_ai
 
 DATA_DIR = os.environ.get("DATA_DIR", "/data")
 PORT = int(os.environ.get("PORT", "8099"))
@@ -314,6 +315,37 @@ class Handler(BaseHTTPRequestHandler):
     # ---------- api ----------
     def api_get_health(self, p):
         self.send_json({"ok": True})
+
+    # ---------- scan handwritten notes (sent to Anthropic; nothing saved here) ----------
+    def api_get_scan(self, p):
+        o = load_options()
+        self.send_json({"available": scan_ai.available(), "configured": bool((o.get("anthropic_api_key") or "").strip()),
+                        "model": o.get("scan_model") or "sonnet"})
+
+    def api_post_scan(self, p):
+        b = self.body(limit=15_000_000)
+        image, media_type = b.get("image"), b.get("media_type", "image/jpeg")
+        if not isinstance(image, str) or not image or len(image) > 14_000_000:
+            raise BadRequest("image must be a base64 string under 10 MB")
+        if media_type not in ("image/jpeg", "image/png", "image/webp", "image/gif"):
+            raise BadRequest("unsupported image type")
+        baby_id = as_int(b.get("baby_id"), "baby_id")
+        # food names to steer the reading: recently logged solids first, then the food list
+        names = []
+        for r in q("SELECT data FROM entries WHERE baby_id=? AND type='feed' AND start>=? ORDER BY start DESC",
+                   (baby_id, now_ms() - 120 * 86_400_000)):
+            d = json.loads(r["data"] or "{}")
+            if d.get("method") == "solids":
+                names += [str(i.get("name", "")).strip() for i in d.get("items") or [] if isinstance(i, dict)]
+        names += [str(f.get("name", "")).strip() for f in get_foods()]
+        foods = list(dict.fromkeys(n for n in names if n and len(n) <= 60))[:80]
+        o = load_options()
+        try:
+            out = scan_ai.read_notes((o.get("anthropic_api_key") or "").strip(), o.get("scan_model") or "sonnet",
+                                     image, media_type, foods)
+        except scan_ai.ScanError as e:
+            return self.send_json({"error": str(e)}, e.status)
+        self.send_json(out)
 
     # ---------- phone app pairing (ingress only; blocked on the direct port) ----------
     def api_get_devices(self, p):

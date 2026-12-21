@@ -1,3 +1,8 @@
+## 1.12.0
+- **Scan handwritten notes** (Settings → Scan): photograph a paper log and Claude reads it into entries (bottles, solids, diapers, naps) for you to check, fix and import. Uncertain readings are flagged in amber. Needs an Anthropic API key in the add-on's Configuration tab; about 2–3¢ a scan with the default model.
+- Solids: counted portions with no unit scale their calories (1 egg last time → 1½ eggs now).
+- iPhone app (next build): camera access for scanning. Until then, choose Photo Library when scanning in the app.
+
 ## 1.11.2
 - Docs and the tracker's phone setup steps now use the option names shown in Home Assistant (**Phone app access**, **Certificate file**, **Private key file**) instead of their internal names (`direct_access`, etc.), which only appear when editing the configuration as YAML.
 

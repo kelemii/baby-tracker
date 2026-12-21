@@ -455,3 +455,31 @@ label.settings-row { cursor: pointer; }
 .two .when-btn .wsep { display: none; }
 .two .when-btn .wt { font-weight: 600; }
 .two .when-btn .wd { font-size: 12px; color: var(--muted); }
+
+/* ---------- scanned notes review (scan.js) ---------- */
+.scan-list { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 12px; }
+.scan-row { display: flex; align-items: stretch; background: var(--card); border-radius: 14px; box-shadow: var(--shadow); border-left: 4px solid var(--c, var(--line)); }
+.scan-row.flag { box-shadow: var(--shadow), inset 0 0 0 1.5px var(--awake); }
+.scan-row.off { opacity: .45; }
+.scan-on { display: flex; align-items: center; padding: 0 4px 0 10px; }
+.scan-on input { width: 20px; height: 20px; accent-color: var(--accent); }
+.scan-main { flex: 1; display: flex; align-items: center; gap: 10px; border: 0; background: none; text-align: left; padding: 10px 10px 10px 4px; font: inherit; color: inherit; min-width: 0; }
+.scan-main .ic { font-size: 22px; flex: none; }
+.scan-txt { flex: 1; min-width: 0; font-size: 15px; line-height: 1.35; }
+.scan-txt b { font-variant-numeric: tabular-nums; margin-right: 2px; }
+.scan-txt small { color: var(--muted); }
+.scan-raw { display: block; font-size: 12px; color: var(--muted); font-style: italic; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scan-flag { display: inline-block; margin: 4px 4px 0 0; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px;
+  color: color-mix(in srgb, var(--awake) 75%, var(--ink)); background: color-mix(in srgb, var(--awake) 16%, var(--card)); }
+.scan-main .chev { color: var(--muted); font-size: 22px; flex: none; }
+.scan-other { position: relative; }
+.scan-other input { position: absolute; inset: 0; opacity: 0; width: 100%; }
+.scan-preview { padding: 0; margin-bottom: 4px; box-shadow: none; }
+.scan-preview .scan-row { box-shadow: none; }
+.scan-pick { display: block; text-align: center; margin: 14px 0; cursor: pointer; }
+.scan-warn { border-left: 4px solid var(--awake); font-size: 14px; }
+#scanBusy { display: flex; align-items: center; gap: 10px; margin: 18px 4px; }
+#scanBusy[hidden] { display: none; }
+.spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line, #ccc); border-top-color: var(--accent, #6b8afd); animation: spin 0.8s linear infinite; flex: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.scan-pick[hidden] { display: none; }

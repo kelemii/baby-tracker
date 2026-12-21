@@ -16,3 +16,14 @@ configuration:
   direct_keyfile:
     name: Private key file (optional)
     description: The matching key in /ssl, e.g. privkey.pem.
+  anthropic_api_key:
+    name: Anthropic API key (for scanning notes)
+    description: >-
+      Lets the tracker read photos of handwritten notes with Claude. Create a key
+      in the Claude Console (console.anthropic.com). Photos are sent to Anthropic
+      only when you scan one. Leave empty to turn scanning off.
+  scan_model:
+    name: Model for scanning notes
+    description: >-
+      sonnet (recommended) reads messy handwriting more reliably, about 2-3 cents
+      a photo. haiku is cheaper (about 0.1 cent) but makes more mistakes.

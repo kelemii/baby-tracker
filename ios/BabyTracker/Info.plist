@@ -34,6 +34,9 @@
 	<array>
 		<string>$(BT_BUNDLE_ID).refresh</string>
 	</array>
+	<!-- "Scan handwritten notes" lets you take a photo of a paper log -->
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo of handwritten notes to import them.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>

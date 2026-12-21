@@ -388,6 +388,9 @@ final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
                     _ = await UIApplication.shared.open(url)
                 }
                 replyHandler(true, nil)
+            case "caps":
+                // what this build can do, so the page can offer it (older builds answer "unknown message")
+                replyHandler(["camera": true], nil)
             default:
                 replyHandler(nil, "unknown message")
             }

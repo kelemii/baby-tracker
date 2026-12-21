@@ -23,6 +23,8 @@ function parseAmount(a) {
   if (typeof a === 'number') return a;
   const m = String(a).trim().match(/^(\d+)\s*\/\s*(\d+)$/);
   if (m) return +m[1] / +m[2];
+  const mixed = String(a).trim().match(/^(\d+)\s+(\d+)\s*\/\s*(\d+)$/); // "1 1/2"
+  if (mixed) return +mixed[1] + +mixed[2] / +mixed[3];
   const n = parseFloat(a);
   return Number.isFinite(n) ? n : null;
 }
@@ -80,6 +82,9 @@ function kcalFor(name, portion) {
   if (h?.perTsp && t) return { kcal: Math.round(h.perTsp * t), from: 'last time' };
   if (h?.kcal != null && portionKey(h.kcalItem.amount, h.kcalItem.unit) === portionKey(portion?.amount, portion?.unit))
     return { kcal: Math.round(h.kcal), from: 'last time' };
+  // counted portions with no unit (1 egg last time, 1 1/2 now) scale
+  const pa = parseAmount(portion?.amount), ha = parseAmount(h?.kcalItem?.amount);
+  if (h?.kcal != null && pa && ha && !portion?.unit && !h.kcalItem.unit) return { kcal: Math.round((h.kcal / ha) * pa), from: 'last time' };
   const f = (S.foods || []).find((x) => foodKey(x.name) === k);
   if (f && UNIT_TSP[f.unit] && t) return { kcal: Math.round((f.kcal / UNIT_TSP[f.unit]) * t), from: 'food list' };
   if (f && f.unit === portion?.unit && parseAmount(portion?.amount)) return { kcal: Math.round(f.kcal * parseAmount(portion.amount)), from: 'food list' };

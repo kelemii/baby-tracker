@@ -245,6 +245,42 @@ Two ways to get your history out:
   https://dsar.whattoexpect.com. What it sends back, and whether it includes the tracker
   logs, is up to them.
 
+## Scanning handwritten notes (optional)
+
+**Settings → Scan handwritten notes** turns a photo of a paper log (for example one a
+sitter kept) into entries. Claude, Anthropic's AI model, reads the photo; you check every
+entry before anything is saved.
+
+**Setup (once):**
+1. At [console.anthropic.com](https://console.anthropic.com), create an account (it is
+   separate from a claude.ai account), add some prepaid credit under Billing and create an
+   API key. You can set a monthly spend limit there too.
+2. In Home Assistant, open this add-on's **Configuration** tab, paste the key into
+   **Anthropic API key**, save and restart the add-on.
+
+**Using it:** take or choose a photo of one day's page. After about half a minute you get a
+list of entries with what was written under each. Entries Claude wasn't sure about are
+marked in amber, with what it wasn't sure of (e.g. "portion could be 1/2"), and so are foods
+with no calories saved. Pick the day the notes are for (Today, Yesterday or another day),
+tap an entry to fix its time or retype it, untick any you don't want, then **Import**.
+Importing the same page twice skips repeats.
+
+It reads times in order through the day (a smaller time means afternoon), joins words that
+wrap onto the next line, expands shorthand (brocc, spin, pb, pee/poop) and prefers the
+spelling of foods you've logged before. Calories are filled in from your food list and past
+entries, as in the Solids form.
+
+**Cost and privacy:** with the default model, **sonnet**, a scan costs about 2–3¢. The
+**Scan model** option can be set to **haiku** (about 0.1¢), which makes more mistakes and
+flags fewer of them. The photo is shrunk on the phone and sent to Anthropic only when you
+scan; it isn't stored by the add-on. Along with it go the names of foods logged in the last
+few months, which help with spelling. The key stays in the add-on and is never sent to
+phones.
+
+**iPhone app:** the app version installed before this feature can't use the camera from
+this screen, so choose **Photo Library** there (take the photo with the Camera app first).
+The next build of the app adds camera access.
+
 ## Data and backups
 
 Data lives in a SQLite file at `/data/baby_tracker.db` inside the add-on. Home Assistant
