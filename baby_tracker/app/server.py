@@ -79,6 +79,17 @@ TIME_RE = re.compile(r"([01]\d|2[0-3]):[0-5]\d")       # use with fullmatch
 DATE_RE = re.compile(r"\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])")
 CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
+# Each request runs in its own thread. On Alpine (the add-on's image) a thread
+# gets a 128 KB stack unless told otherwise, which is too small for Python to
+# notice runaway recursion before the stack is gone: one request holding 100,000
+# nested "[" ended the whole add-on with a segmentation fault. With 4 MB, Python
+# raises RecursionError instead. (Requests nested that deeply are also refused
+# before they are parsed, see too_deep.)
+try:
+    threading.stack_size(4 * 1024 * 1024)
+except (ValueError, RuntimeError):
+    pass
+
 os.makedirs(DATA_DIR, exist_ok=True)
 DB_PATH = os.path.join(DATA_DIR, "baby_tracker.db")
 _lock = threading.Lock()
@@ -192,8 +203,30 @@ def _finite_or_none(text):
     return f if math.isfinite(f) else None
 
 
+MAX_JSON_DEPTH = 32  # the app's own requests nest about five levels
+_JSON_STRING = re.compile(rb'"(?:[^"\\]|\\.)*"')
+_NOT_BRACKETS = bytes(set(range(256)) - set(b"[]{}"))
+
+
+def too_deep(raw, limit=MAX_JSON_DEPTH):
+    """True if JSON text nests lists and objects more than `limit` deep.
+    Works on the raw bytes, so nothing is parsed (and nothing recurses) first."""
+    text = _JSON_STRING.sub(b"", raw)  # brackets inside strings don't count
+    if text.count(b"[") + text.count(b"{") <= limit:
+        return False
+    text = text.translate(None, _NOT_BRACKETS)
+    for _ in range(limit):  # each round removes the innermost pairs
+        peeled = text.replace(b"[]", b"").replace(b"{}", b"")
+        if len(peeled) == len(text):
+            break
+        text = peeled
+    return bool(text)
+
+
 def parse_json(raw):
     """Strict parse for request bodies. Raises ValueError."""
+    if too_deep(raw):
+        raise ValueError("nested too deeply")
     try:
         return json.loads(raw, parse_constant=_reject_constant, parse_float=_finite)
     except RecursionError:

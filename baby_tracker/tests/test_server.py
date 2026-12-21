@@ -154,6 +154,20 @@ class InputChecks(unittest.TestCase):
         self.assertEqual(call("POST", "/api/babies", raw=b"{}", headers={"Content-Length": "abc"})[0], 400)
         self.assertEqual(call("POST", "/api/babies", raw=b"", headers={"Content-Length": "-5"})[0], 400)
 
+    def test_deeply_nested_json_is_refused_before_it_is_parsed(self):
+        deep = lambda n: b"[" * n + b"]" * n
+        self.assertFalse(server.too_deep(deep(server.MAX_JSON_DEPTH)))
+        self.assertTrue(server.too_deep(deep(server.MAX_JSON_DEPTH + 1)))
+        self.assertTrue(server.too_deep(b'{"a":' * 40 + b"1" + b"}" * 40))
+        self.assertTrue(server.too_deep(b"[" * 100_000))
+        # brackets inside text are not nesting, and wide is not deep
+        self.assertFalse(server.too_deep(json.dumps({"note": "[" * 5000 + '"\\'}).encode()))
+        self.assertFalse(server.too_deep(json.dumps({"entries": [{"data": {"items": [{"n": [1]}]}}] * 5000}).encode()))
+        for raw in (deep(33), b"[" * 100_000, b'{"a":' * 100_000, b'{"data":' + deep(50) + b"}"):
+            status, _, out = call("POST", "/api/babies", raw=raw)
+            self.assertEqual((status, out), (400, {"error": "invalid JSON"}))
+        self.assertEqual(call("GET", "/api/health")[0], 200)  # and the server is still there
+
     def test_body_size_limit(self):
         status, _, out = call("POST", "/api/babies", raw=b" " * 1_000_001)
         self.assertEqual(status, 413, out)
