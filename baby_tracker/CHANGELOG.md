@@ -1,3 +1,6 @@
+## 1.12.1
+- Scan notes: fixed "That file isn't a photo this browser can open" in the iPhone app. The photo is now read in a way the phone port's security settings allow.
+
 ## 1.12.0
 - **Scan handwritten notes** (Settings → Scan): photograph a paper log and Claude reads it into entries (bottles, solids, diapers, naps) for you to check, fix and import. Uncertain readings are flagged in amber. Needs an Anthropic API key in the add-on's Configuration tab; about 2–3¢ a scan with the default model.
 - Solids: counted portions with no unit scale their calories (1 egg last time → 1½ eggs now).

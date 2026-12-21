@@ -240,18 +240,24 @@ function aiRow(e, day) {
   return { ...row, type: 'note', data: {}, label: `Note · ${e.raw || ''}`, text: e.raw || '' };
 }
 
-// shrink the photo to what Claude reads anyway (about 1.2 megapixels), as JPEG
+// shrink the photo to what Claude reads anyway (about 1.2 megapixels), as JPEG.
+// Decoded without a blob: URL, which the phone port's security policy doesn't allow.
+async function decodePhoto(file) {
+  if (window.createImageBitmap) {
+    try { return await createImageBitmap(file); } catch { /* fall back to a data: URL */ }
+  }
+  const url = await new Promise((ok, fail) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => fail(r.error); r.readAsDataURL(file); });
+  return new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fail(new Error('That file isn\'t a photo this browser can open.')); i.src = url; });
+}
 async function shrinkPhoto(file) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => fail(new Error('That file isn\'t a photo this browser can open.')); i.src = url; });
-    const w = img.naturalWidth, h = img.naturalHeight;
-    const k = Math.min(1, 2576 / Math.max(w, h), Math.sqrt((4700 * 784) / (w * h)));
-    const c = document.createElement('canvas');
-    c.width = Math.round(w * k); c.height = Math.round(h * k);
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL('image/jpeg', 0.85).split(',')[1];
-  } finally { URL.revokeObjectURL(url); }
+  const img = await decodePhoto(file);
+  const w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+  const k = Math.min(1, 2576 / Math.max(w, h), Math.sqrt((4700 * 784) / (w * h)));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  img.close?.();
+  return c.toDataURL('image/jpeg', 0.85).split(',')[1];
 }
 
 async function scanSheet() {
