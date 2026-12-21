@@ -119,11 +119,3 @@ enum Connection {
 }
 
 
-/// Which tracker the app opens: the phone's own database, or a paired server.
-enum AppMode {
-    private static let key = "useLocalStore"
-    static var isLocal: Bool {
-        get { UserDefaults.standard.bool(forKey: key) }
-        set { UserDefaults.standard.set(newValue, forKey: key) }
-    }
-}

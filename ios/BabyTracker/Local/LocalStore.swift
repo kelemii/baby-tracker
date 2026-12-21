@@ -15,8 +15,10 @@ final class LocalStore {
         let description: String
     }
 
+    /// In the app group's folder, so the widget reads the same database.
     static var fileURL: URL {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = AppMode.groupFolder
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir.appendingPathComponent("naplet.sqlite")
     }
@@ -27,7 +29,9 @@ final class LocalStore {
         }
         // The database holds the family's log: keep it out of reach while the
         // phone is locked, except that a running app can keep using it.
+        #if os(iOS)
         try? (url as NSURL).setResourceValue(URLFileProtection.completeUntilFirstUserAuthentication, forKey: .fileProtectionKey)
+        #endif
         try? exec("""
             PRAGMA journal_mode = WAL;
             PRAGMA foreign_keys = ON;

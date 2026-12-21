@@ -24,7 +24,8 @@ app_refs = Dir.glob(File.join(root, 'BabyTracker', '*.swift')).sort.map { |f| ap
 app.add_file_references(app_refs + shared_refs)
 app.add_resources([app_group.new_reference('Assets.xcassets'), app_group.new_reference('PrivacyInfo.xcprivacy')])
 local_group = app_group.new_group('Local', 'Local')
-app.add_file_references(Dir.glob(File.join(root, 'BabyTracker', 'Local', '*.swift')).sort.map { |f| local_group.new_reference(File.basename(f)) })
+local_refs = Dir.glob(File.join(root, 'BabyTracker', 'Local', '*.swift')).sort.map { |f| local_group.new_reference(File.basename(f)) }
+app.add_file_references(local_refs)
 # the add-on's web screens, bundled for Naplet used on its own (served as naplet://app/)
 web = project.main_group.new_reference('../baby_tracker/app/static')
 web.last_known_file_type = 'folder'
@@ -37,7 +38,8 @@ app_group.new_reference('BabyTracker.entitlements')
 widget = project.new_target(:app_extension, 'BabyTrackerWidget', :ios, ios)
 widget_group = project.main_group.new_group('BabyTrackerWidget', 'BabyTrackerWidget')
 widget_refs = Dir.glob(File.join(root, 'BabyTrackerWidget', '*.swift')).sort.map { |f| widget_group.new_reference(File.basename(f)) }
-widget.add_file_references(widget_refs + shared_refs)
+# the widget reads the on-phone database too (Naplet used on its own)
+widget.add_file_references(widget_refs + shared_refs + local_refs.select { |r| %w[LocalStore.swift LocalAPI.swift].include?(r.path) })
 widget.add_resources([widget_group.new_reference('PrivacyInfo.xcprivacy')])
 widget_group.new_reference('Info.plist')
 widget_group.new_reference('BabyTrackerWidget.entitlements')

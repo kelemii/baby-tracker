@@ -1,0 +1,20 @@
+import Foundation
+
+/// Which tracker the app opens: the phone's own database (Naplet on its own),
+/// or a paired server. Kept in the app group, so the widget follows the app.
+enum AppMode {
+    private static let key = "useLocalStore"
+
+    static var groupID: String? { Bundle.main.object(forInfoDictionaryKey: "BTAppGroup") as? String }
+
+    static var groupFolder: URL? {
+        groupID.flatMap { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) }
+    }
+
+    private static var defaults: UserDefaults { groupID.flatMap { UserDefaults(suiteName: $0) } ?? .standard }
+
+    static var isLocal: Bool {
+        get { defaults.bool(forKey: key) }
+        set { defaults.set(newValue, forKey: key) }
+    }
+}

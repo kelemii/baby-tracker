@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import WebKit
+import WidgetKit
 
 /// Naplet used on its own: the same screens as the add-on, bundled in the app
 /// (the "static" folder) and served from naplet://app/, with their data
@@ -165,7 +166,17 @@ final class LocalAPIBridge: NSObject, WKScriptMessageHandlerWithReply {
             let reply = LocalAPI.handle(method: method, path: path, body: payload)
             DispatchQueue.main.async {
                 replyHandler(["status": reply.status, "data": reply.body], nil)
+                if method.uppercased() != "GET", reply.status < 300 { self.widgetsChanged() }
             }
         }
+    }
+
+    /// Something was logged: refresh the widget, at most once every few seconds.
+    private var widgetReload: DispatchWorkItem?
+    private func widgetsChanged() {
+        widgetReload?.cancel()
+        let work = DispatchWorkItem { WidgetCenter.shared.reloadAllTimelines() }
+        widgetReload = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
     }
 }
