@@ -112,6 +112,28 @@ struct TrackerWebView: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
+    /// Adds "Try it" above "Notifications on this phone" each time Settings is drawn.
+    static let previewButtonScript = """
+    (() => {
+      const view = document.getElementById('view');
+      if (!view) return;
+      const add = () => {
+        const notify = document.getElementById('notify');
+        if (!notify || document.getElementById('useLocal')) return;
+        const box = document.createElement('div');
+        box.innerHTML = '<h2>Preview</h2><div class="card"><div class="settings-row">'
+          + '<span>Use Naplet on this iPhone<div class="muted">A separate, empty log kept on this phone. Your server\'s log is not changed.</div></span>'
+          + '<button class="btn small" id="useLocal">Try it</button></div></div>';
+        const heading = notify.previousElementSibling || notify;
+        heading.before(...box.childNodes);
+        document.getElementById('useLocal').addEventListener('click', () =>
+          window.webkit.messageHandlers.bt.postMessage({ type: 'useLocal' }));
+      };
+      new MutationObserver(add).observe(view, { childList: true, subtree: true });
+      add();
+    })();
+    """
+
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
@@ -119,6 +141,10 @@ struct TrackerWebView: UIViewRepresentable {
         // (to reschedule reminders) and reads/sets the reminder switches.
         configuration.userContentController.addScriptMessageHandler(
             ScriptBridge(host: config.url.host, port: config.url.port), contentWorld: .page, name: "bt")
+        // Settings comes from the server, which may not offer the on-phone
+        // preview yet, so the app adds that button itself.
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: Self.previewButtonScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
