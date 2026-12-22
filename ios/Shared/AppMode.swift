@@ -25,6 +25,12 @@ enum AppMode {
         set { defaults.set(newValue, forKey: "userID") }
     }
 
+    /// On a phone that never chose: the on-phone log, unless it's already
+    /// paired with a server.
+    static func chooseDefault(paired: Bool) {
+        if defaults.object(forKey: key) == nil { isLocal = !paired }
+    }
+
     static var isLocal: Bool {
         get { defaults.bool(forKey: key) }
         set { defaults.set(newValue, forKey: key) }

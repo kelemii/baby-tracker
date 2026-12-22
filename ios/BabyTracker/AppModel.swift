@@ -33,7 +33,7 @@ final class AppModel: ObservableObject {
     /// link never replaces a working setup by itself: that would point the app
     /// at whatever server the link names and forget the real one.
     func open(link text: String) async {
-        if config != nil, let candidate = ServerConfig(pairingLink: text) {
+        if config != nil || local, let candidate = ServerConfig(pairingLink: text) {
             pendingLink = candidate
             return
         }
@@ -58,6 +58,8 @@ final class AppModel: ObservableObject {
             await clearWebData()
             ConfigStore.save(candidate)
             config = candidate
+            AppMode.isLocal = false
+            local = false
             WidgetCenter.shared.reloadAllTimelines()
             await Reminders.requestPermissionIfNeeded()
             await Reminders.refresh()

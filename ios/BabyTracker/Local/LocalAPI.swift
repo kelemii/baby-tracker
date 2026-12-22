@@ -114,6 +114,16 @@ enum LocalAPI {
     /// Changes a person a child was shared with may not make.
     private static func refusal(_ method: String, _ name: String, _ args: [String], _ b: [String: Any]) throws -> Reply? {
         guard method != "GET" else { return nil }
+        // a shared pet reminder follows the child's permissions
+        if name == "prefs", petKeys.contains(where: { b.keys.contains($0) }) {
+            for pet in try sharedPets() {
+                guard let access = try sharedAccess(pet.baby) else { continue }
+                if !access.writable { return Reply(status: 403, body: ["error": "You can view this log, but not change it"]) }
+                if access.addOnly, b.keys.contains("pet_time") || b.keys.contains("pet_name") {
+                    return Reply(status: 403, body: ["error": "You can mark the pet fed, but not change the reminder"])
+                }
+            }
+        }
         var baby: Int64?, row: [String: Any]?
         switch name {
         case "entries", "appointments":
@@ -331,7 +341,50 @@ enum LocalAPI {
 
     // MARK: settings
 
+    static let petKeys = ["pet_time", "pet_name", "pet_fed_at"]
+
+    /// Children whose log carries the pet reminder, so it's shared with their
+    /// family: it lives in the child's settings as "pet".
+    static func sharedPets() throws -> [(baby: Int64, settings: [String: Any], pet: [String: Any])] {
+        try db.query("SELECT id, settings FROM babies WHERE deleted_at IS NULL ORDER BY created_at, id").compactMap {
+            let settings = storedDict($0["settings"])
+            guard let pet = settings["pet"] as? [String: Any] else { return nil }
+            return ($0["id"] as! Int64, settings, pet)
+        }
+    }
+
+    static func isPetShared(_ babyID: Int64) throws -> Bool {
+        try sharedPets().contains { $0.baby == babyID }
+    }
+
+    /// Adds the pet reminder to a child's shared log, or takes it out again.
+    static func setPetShared(_ on: Bool, babyID: Int64) throws {
+        guard let r = try db.one("SELECT settings FROM babies WHERE id = ?", [babyID]) else { return }
+        var settings = storedDict(r["settings"])
+        let current = try prefs()
+        if on {
+            settings["pet"] = current.filter { petKeys.contains($0.key) }
+        } else {
+            // keep what the others marked
+            var mine = try householdPrefs()
+            for k in petKeys { if let v = current[k] { mine[k] = v } }
+            try db.run("INSERT OR REPLACE INTO settings (key,value) VALUES ('prefs',?)", [try jsonText(mine)])
+            settings.removeValue(forKey: "pet")
+        }
+        try db.run("UPDATE babies SET settings = ? WHERE id = ?", [try jsonText(settings), babyID])
+    }
+
+    /// This person's settings, with a shared pet reminder in place of their own.
     static func prefs() throws -> [String: Any] {
+        var p = try householdPrefs()
+        if let shared = try sharedPets().first {
+            for k in petKeys { p.removeValue(forKey: k) }
+            p.merge(shared.pet) { _, new in new }
+        }
+        return p
+    }
+
+    static func householdPrefs() throws -> [String: Any] {
         var p = defaultPrefs
         if let r = try db.one("SELECT value FROM settings WHERE key='prefs'") {
             p.merge(storedDict(r["value"])) { _, new in new }
@@ -537,6 +590,7 @@ enum LocalAPI {
     }
 
     static func putPrefs(_ b: [String: Any]) throws -> [String: Any] {
+        // the person's own settings, showing a shared pet so one field can change at a time
         var p = try prefs()
         let allowed: [String: Set<String>] = ["volume": ["oz", "ml"], "weight": ["lb", "kg"], "length": ["in", "cm"], "temp": ["F", "C"]]
         for (k, opts) in allowed { if let v = b[k] as? String, opts.contains(v) { p[k] = v } }
@@ -559,8 +613,23 @@ enum LocalAPI {
             guard v > 0, v <= nowMS() + 60_000 else { throw BadRequest("pet_fed_at must not be in the future") }
             p["pet_fed_at"] = v
         }
-        try db.run("INSERT OR REPLACE INTO settings (key,value) VALUES ('prefs',?)", [try jsonText(p)])
-        return p
+        var own = p
+        let shared = try sharedPets()
+        if !shared.isEmpty, petKeys.contains(where: { b.keys.contains($0) }) {
+            let pet = p.filter { petKeys.contains($0.key) }
+            for s in shared {
+                var settings = s.settings
+                settings["pet"] = pet
+                try db.run("UPDATE babies SET settings = ? WHERE id = ?", [try jsonText(settings), s.baby])
+            }
+        }
+        // someone else's pet doesn't become part of this person's own settings
+        if try shared.contains(where: { try sharedAccess($0.baby) != nil }) {
+            let before = try householdPrefs()
+            for k in petKeys { own[k] = before[k] }
+        }
+        try db.run("INSERT OR REPLACE INTO settings (key,value) VALUES ('prefs',?)", [try jsonText(own)])
+        return try prefs()
     }
 
     static func putFoods(_ b: [String: Any]) throws -> [Any] {

@@ -53,6 +53,6 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Naplet connects to your Home Assistant Raspberry Pi on your network.</string>
+	<string>Naplet uses your local network only if you connect it to your own server.</string>
 </dict>
 </plist>

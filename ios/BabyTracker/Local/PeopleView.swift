@@ -9,6 +9,8 @@ struct PeopleView: View {
     @State private var people: [CloudSync.Person]?
     @State private var problem: String?
     @State private var saving = false
+    @State private var petName: String?
+    @State private var petShared = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -42,6 +44,18 @@ struct PeopleView: View {
                 } else if problem == nil {
                     ProgressView()
                 }
+                if let petName {
+                    Section {
+                        Toggle("Share \(petName)'s feeding reminder", isOn: Binding(
+                            get: { petShared },
+                            set: { on in
+                                petShared = on
+                                try? LocalAPI.setPetShared(on, babyID: babyID)
+                                CloudSync.shared.push()
+                                NotificationCenter.default.post(name: CloudSync.changed, object: nil)
+                            }))
+                    }
+                }
                 if let problem { Text(problem).foregroundStyle(.red) }
             }
             .navigationTitle("Who can do what")
@@ -52,6 +66,9 @@ struct PeopleView: View {
     }
 
     private func load() async {
+        let prefs = (try? LocalAPI.prefs()) ?? [:]
+        if prefs["pet_time"] != nil || prefs["pet_name"] != nil { petName = prefs["pet_name"] as? String ?? "the pet" }
+        petShared = (try? LocalAPI.isPetShared(babyID)) ?? false
         do {
             people = try await CloudSync.shared.people(babyID: babyID)
         } catch {

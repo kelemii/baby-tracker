@@ -13,6 +13,12 @@ final class Sharing: NSObject, UICloudSharingControllerDelegate {
     func present(babyID: Int64) async -> [String: Any] {
         guard let row = try? LocalStore.shared.one("SELECT name FROM babies WHERE id = ?", [babyID]),
               let name = row["name"] as? String else { return ["ok": false, "message": "Choose a child first"] }
+        let prefs = (try? LocalAPI.prefs()) ?? [:]
+        if prefs["pet_time"] != nil || prefs["pet_name"] != nil {
+            let pet = prefs["pet_name"] as? String ?? "the pet"
+            guard let include = await askAboutPet(pet, child: name) else { return ["ok": true] }
+            try? LocalAPI.setPetShared(include, babyID: babyID)
+        }
         do {
             let (share, container) = try await CloudSync.shared.share(babyID: babyID, name: name)
             title = "\(name)'s log"
@@ -37,6 +43,21 @@ final class Sharing: NSObject, UICloudSharingControllerDelegate {
         while let next = top.presentedViewController { top = next }
         top.present(UIHostingController(rootView: PeopleView(babyID: babyID, childName: name)), animated: true)
         return ["ok": true]
+    }
+
+    /// nil: cancelled.
+    private func askAboutPet(_ pet: String, child: String) async -> Bool? {
+        guard var top = Self.window?.rootViewController else { return nil }
+        while let next = top.presentedViewController { top = next }
+        return await withCheckedContinuation { done in
+            let alert = UIAlertController(title: "Share the pet reminder too?",
+                                          message: "The people you share \(child)'s log with would also see when to feed \(pet), and can mark \(pet) fed.",
+                                          preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "Share pet reminder", style: .default) { _ in done.resume(returning: true) })
+            alert.addAction(UIAlertAction(title: "Only \(child)'s log", style: .default) { _ in done.resume(returning: false) })
+            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in done.resume(returning: nil) })
+            top.present(alert, animated: true)
+        }
     }
 
     private static var window: UIWindow? {

@@ -6,7 +6,7 @@
 function phoneSection() {
   if (S.local) return `<h2>This iPhone</h2>
     <div class="card"><div class="settings-row"><span>Stored on this iPhone<div class="muted">${esc(S.sync)}</div></span>
-      <button class="btn small" id="leaveLocal">Use my server</button></div>
+      <button class="btn small" id="leaveLocal">Own server</button></div>
       ${baby()?.shared ? `<div class="settings-row"><span>${esc(baby().name)}<div class="muted">Shared with you${baby().readonly ? ', view only' : baby().addonly ? ', you can add and change what you added' : ''}</div></span></div>`
         : baby() ? `<div class="settings-row"><span>Share ${esc(baby().name)}<div class="muted">Invite family to view or add to this log</div></span>
         <button class="btn small" id="shareBaby">Share</button></div>
@@ -14,9 +14,9 @@ function phoneSection() {
         <button class="btn small" id="peopleBaby">Set</button></div>` : ''}
       <div class="settings-row"><span>Copy my server's log<div class="muted">Brings children, history, appointments and settings onto this iPhone. The server isn't changed.</div></span>
       <button class="btn small" id="importServer">Copy</button></div></div>`;
-  if (S.direct) return native() ? `<h2>Preview</h2>
-    <div class="card"><div class="settings-row"><span>Use Naplet on this iPhone<div class="muted">A separate, empty log kept on this phone. Your server's log is not changed.</div></span>
-      <button class="btn small" id="useLocal">Try it</button></div></div>` : '';
+  if (S.direct) return native() ? `<h2>This iPhone</h2>
+    <div class="card"><div class="settings-row"><span>Use Naplet on this iPhone<div class="muted">Keeps the log on this iPhone and in iCloud. Your server's log is not changed.</div></span>
+      <button class="btn small" id="useLocal">Switch</button></div></div>` : '';
   return `<h2>Phone app</h2>
     <div class="card"><div class="settings-row"><span>iPhone app<div class="muted">Connect the Naplet iPhone app without Home Assistant</div></span>
       <button class="btn small" id="phoneBtn">Manage</button></div></div>`;

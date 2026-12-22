@@ -157,5 +157,21 @@ check(try! LocalAPI.sharedAccess(copied)!.addOnly, "a later sync keeps the role"
 try! a.setShared("baby-\(copied)", owner: "someone", addOnly: false)
 check(call("DELETE", "entries/\(theirsID)").status == 200, "full access can delete anything")
 
+// ---------- the pet reminder, shared with a child ----------
+try! LocalStore.shared.run("DELETE FROM sync_zones")
+_ = call("PUT", "prefs", ["pet_time": "07:30", "pet_name": "Rex"])
+func petPrefs() -> [String: Any] { (call("GET", "state?baby_id=\(copied)").body as! [String: Any])["prefs"] as! [String: Any] }
+try! LocalAPI.setPetShared(true, babyID: copied)
+check(try! LocalAPI.isPetShared(copied) && petPrefs()["pet_name"] as? String == "Rex", "the pet goes into the shared child's log")
+check(call("PUT", "prefs", ["pet_time": "08:00"]).status == 200 && petPrefs()["pet_time"] as? String == "08:00", "the owner's edits reach the shared copy")
+try! a.setShared("baby-\(copied)", owner: "someone", writable: true, addOnly: true)
+check(call("PUT", "prefs", ["pet_fed_at": now]).status == 200 && (petPrefs()["pet_fed_at"] as? NSNumber)?.int64Value == now, "add only can mark the pet fed")
+check(call("PUT", "prefs", ["pet_name": "x"]).status == 403, "but not rename it")
+try! a.setShared("baby-\(copied)", owner: "someone", writable: false, addOnly: false)
+check(call("PUT", "prefs", ["pet_fed_at": now]).status == 403, "view only can't mark it fed")
+try! LocalStore.shared.run("DELETE FROM sync_zones")
+try! LocalAPI.setPetShared(false, babyID: copied)
+check(!(try! LocalAPI.isPetShared(copied)) && petPrefs()["pet_name"] as? String == "Rex", "unsharing keeps the owner's pet")
+
 print(fails == 0 ? "ALL PASSED" : "\(fails) FAILED")
 exit(fails == 0 ? 0 : 1)

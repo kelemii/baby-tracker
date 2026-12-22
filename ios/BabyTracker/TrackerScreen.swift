@@ -121,9 +121,9 @@ struct TrackerWebView: UIViewRepresentable {
         const notify = document.getElementById('notify');
         if (!notify || document.getElementById('useLocal')) return;
         const box = document.createElement('div');
-        box.innerHTML = '<h2>Preview</h2><div class="card"><div class="settings-row">'
-          + '<span>Use Naplet on this iPhone<div class="muted">A separate, empty log kept on this phone. The log on your server is not changed.</div></span>'
-          + '<button class="btn small" id="useLocal">Try it</button></div></div>';
+        box.innerHTML = '<h2>This iPhone</h2><div class="card"><div class="settings-row">'
+          + '<span>Use Naplet on this iPhone<div class="muted">Keeps the log on this iPhone and in iCloud. The log on your server is not changed.</div></span>'
+          + '<button class="btn small" id="useLocal">Switch</button></div></div>';
         const heading = notify.previousElementSibling || notify;
         heading.before(...box.childNodes);
         document.getElementById('useLocal').addEventListener('click', () =>
