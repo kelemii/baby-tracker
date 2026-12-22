@@ -6,7 +6,9 @@
 function phoneSection() {
   if (S.local) return `<h2>This iPhone</h2>
     <div class="card"><div class="settings-row"><span>Stored on this iPhone<div class="muted">${esc(S.sync)}</div></span>
-      <button class="btn small" id="leaveLocal">Use my server</button></div></div>`;
+      <button class="btn small" id="leaveLocal">Use my server</button></div>
+      <div class="settings-row"><span>Copy my server's log<div class="muted">Brings children, history, appointments and settings onto this iPhone. The server isn't changed.</div></span>
+      <button class="btn small" id="importServer">Copy</button></div></div>`;
   if (S.direct) return native() ? `<h2>Preview</h2>
     <div class="card"><div class="settings-row"><span>Use Naplet on this iPhone<div class="muted">A separate, empty log kept on this phone. Your server's log is not changed.</div></span>
       <button class="btn small" id="useLocal">Try it</button></div></div>` : '';

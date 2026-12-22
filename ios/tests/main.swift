@@ -98,5 +98,25 @@ check(p.deletedZones.map(\.zoneName) == ["baby-\(baby)"] && p.deletes.isEmpty, "
 try! b.applyZoneDeletion("baby-\(baby)")
 check(count(other, "babies") == 0 && count(other, "entries") == 0, "and the other phone removes the child")
 
+// ---------- copying a server's log ----------
+let sb: [[String: Any]] = [["id": 1, "name": "Theo", "birth": "2026-06-14", "created_at": 5, "settings": ["bedtime": "19:30"]]]
+var se: [[String: Any]] = [
+    ["id": 1, "baby_id": 1, "type": "feed", "start": now - 5000, "end": now - 5000, "data": ["method": "bottle", "amount": 100], "updated_at": 10],
+    ["id": 2, "baby_id": 1, "type": "sleep", "start": now - 9000, "end": NSNull(), "data": ["wakes": []], "note": NSNull(), "updated_at": 10],
+]
+let sa: [[String: Any]] = [["id": 1, "baby_id": 1, "title": "Checkup", "start": now + 1000, "updated_at": 10]]
+func copy() -> ImportStore.Result {
+    try! ImportStore.apply(to: .shared, salt: 7, babies: sb, entries: se, appointments: sa, prefs: ["volume": "oz"], foods: [])
+}
+check(copy() == ImportStore.Result(babies: 1, entries: 2, appointments: 1), "a server's log is copied")
+check(copy() == ImportStore.Result(), "copying again doubles nothing")
+let copied = ImportStore.localID(7, 1)
+let cs = call("GET", "state?baby_id=\(copied)").body as! [String: Any]
+check((cs["active"] as! [Any]).count == 1 && (cs["appointments"] as! [Any]).count == 1, "the running sleep and appointment arrive")
+_ = call("DELETE", "entries/\(copied)")
+se[1]["updated_at"] = 4_000_000_000_000; se[1]["note"] = "edited on server"
+check(copy() == ImportStore.Result(babies: 0, entries: 1, appointments: 0), "server edits come over; phone deletes stay deleted")
+check(try! a.pending().saves.contains { $0.recordName == "e\(ImportStore.localID(7, 2))" }, "copied entries are queued for iCloud")
+
 print(fails == 0 ? "ALL PASSED" : "\(fails) FAILED")
 exit(fails == 0 ? 0 : 1)

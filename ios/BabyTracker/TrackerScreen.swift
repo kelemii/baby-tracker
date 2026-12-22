@@ -453,6 +453,8 @@ final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
                 // the pairing is kept, so "Use my server" comes straight back
                 NotificationCenter.default.post(name: .napletUseLocal, object: nil)
                 replyHandler(true, nil)
+            case "importServer" where localScheme != nil:
+                replyHandler(await ServerImport.run(), nil)
             case "caps":
                 // what this build can do, so the page can offer it (older builds answer "unknown message")
                 replyHandler(["camera": true], nil)

@@ -449,6 +449,14 @@ function renderSettings() {
   $('#foodsBtn').onclick = () => foodsSheet();
   $('#phoneBtn')?.addEventListener('click', phoneSheet);
   $('#leaveLocal')?.addEventListener('click', () => nativeSend({ type: 'leaveLocal' }));
+  $('#importServer')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true; btn.textContent = 'Copying…';
+    const r = await nativeSend({ type: 'importServer' });
+    btn.disabled = false; btn.textContent = 'Copy';
+    toast(r?.message || "Couldn't copy");
+    if (r?.ok) await refresh();
+  });
   $('#useLocal')?.addEventListener('click', () => nativeSend({ type: 'useLocal' }));
   wireNotify();
   $('#nutrition').onchange = async (ev) => {
