@@ -63,7 +63,7 @@ struct LocalWebView: UIViewRepresentable {
         /// Another phone's changes arrived: redraw, unless a form is open.
         func watchCloud() {
             cloudObserver = NotificationCenter.default.addObserver(forName: CloudSync.changed, object: nil, queue: .main) { [weak self] _ in
-                self?.web?.evaluateJavaScript("if (typeof refresh === 'function' && document.getElementById('sheetWrap').hidden) refresh();", completionHandler: nil)
+                self?.web?.evaluateJavaScript("if (typeof refresh === 'function' && document.getElementById('sheetWrap').hidden && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) refresh();", completionHandler: nil)
             }
         }
 

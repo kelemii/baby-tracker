@@ -54,6 +54,28 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         engine.state.add(pendingDatabaseChanges: database)
         engine.state.add(pendingRecordZoneChanges: p.saves.map { .saveRecord($0) } + p.deletes.map { .deleteRecord($0) })
         updateStatus()
+        if !database.isEmpty || !p.saves.isEmpty || !p.deletes.isEmpty { sendSoon(engine) }
+    }
+
+    /// Left alone, the engine uploads when iOS thinks it's a good moment, which
+    /// can be many minutes. Ask for it a couple of seconds after a change.
+    private var sending: Task<Void, Never>?
+    private func sendSoon(_ engine: CKSyncEngine) {
+        lock.lock(); defer { lock.unlock() }
+        sending?.cancel()
+        // detached: sendChanges must not be called from inside the engine's own callbacks
+        sending = Task.detached { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if Task.isCancelled { return }
+            do {
+                try await engine.sendChanges()
+            } catch let error as CKError where error.code != .partialFailure && error.code != .operationCancelled {
+                self?.failure = error.localizedDescription
+            } catch {
+                // single records that failed are reported to handleEvent
+            }
+            self?.updateStatus()
+        }
     }
 
     // MARK: status shown in Settings
@@ -69,7 +91,12 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         }
     }
 
-    private func setStatus(_ text: String) { AppMode.syncStatus = text }
+    private func setStatus(_ text: String) {
+        guard text != AppMode.syncStatus else { return }
+        AppMode.syncStatus = text
+        // so Settings shows it without being reopened
+        DispatchQueue.main.async { NotificationCenter.default.post(name: Self.changed, object: nil) }
+    }
 
     private func applied() {
         WidgetCenter.shared.reloadAllTimelines()
