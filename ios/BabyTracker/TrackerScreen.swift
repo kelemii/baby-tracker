@@ -459,6 +459,9 @@ final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
                 replyHandler(await Sharing.shared.present(babyID: (body["baby"] as? NSNumber)?.int64Value ?? 0), nil)
             case "people" where localScheme != nil:
                 replyHandler(Sharing.shared.presentPeople(babyID: (body["baby"] as? NSNumber)?.int64Value ?? 0), nil)
+            case "setName" where localScheme != nil:
+                AppMode.userName = body["name"] as? String ?? ""
+                replyHandler(true, nil)
             case "caps":
                 // what this build can do, so the page can offer it (older builds answer "unknown message")
                 replyHandler(["camera": true], nil)

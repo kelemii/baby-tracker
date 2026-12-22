@@ -1,5 +1,6 @@
 import CloudKit
 import Foundation
+import UserNotifications
 import WidgetKit
 
 /// Keeps the on-phone database and the private iCloud database the same, using
@@ -116,6 +117,32 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         _ = try result.saveResults[share.recordID]?.get()
     }
 
+    /// A notification for what someone else logged, then the reminders are
+    /// re-timed, since they follow what everyone logs.
+    private func tell(_ news: [SyncStore.News]) async {
+        if Reminders.isOn(.others), await Reminders.permission() == "granted" {
+            let items = news.count > 3
+                ? [SyncStore.News(child: news[0].child, text: "\(news.count) new things were logged")] : news
+            for item in items {
+                let content = UNMutableNotificationContent()
+                content.title = item.child
+                content.body = item.text
+                content.sound = .default
+                content.threadIdentifier = "baby-tracker"
+                try? await UNUserNotificationCenter.current().add(
+                    UNNotificationRequest(identifier: "other.\(UUID().uuidString)", content: content, trigger: nil))
+            }
+        }
+        await Reminders.refresh()
+    }
+
+    /// Takes the name from the iCloud invitation until the person types their own.
+    private func learnName(_ share: CKShare?) {
+        guard AppMode.userName.isEmpty,
+              let name = share?.currentUserParticipant?.userIdentity.nameComponents?.givenName else { return }
+        AppMode.userName = name
+    }
+
     func fetch() async {
         for engine in engines() { try? await engine.fetchChanges() }
     }
@@ -180,6 +207,7 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         share.publicPermission = .none
         let result = try await database.modifyRecords(saving: [share], deleting: [])
         guard let saved = try result.saveResults[share.recordID]?.get() as? CKShare else { throw CKError(.internalError) }
+        learnName(saved)
         return (saved, container)
     }
 
@@ -188,6 +216,7 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         guard let container, invitation.participantRole != .owner else { return }
         _ = try await container.accept(invitation)
         await identify()
+        learnName(invitation.share)
         let zone = invitation.share.recordID.zoneID
         try store.setShared(zone.zoneName, owner: zone.ownerName, writable: invitation.participantPermission == .readWrite,
                             addOnly: Self.isAddOnly(invitation.share))
@@ -265,6 +294,7 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
                     for r in records {
                         // the invitation itself says what this person may do
                         let share = r as? CKShare
+                        learnName(share)
                         try store.setShared(r.recordID.zoneID.zoneName, owner: r.recordID.zoneID.ownerName,
                                             writable: share?.currentUserParticipant.map { $0.permission == .readWrite },
                                             addOnly: share.map(Self.isAddOnly))
@@ -275,7 +305,9 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
                     records.removeAll { elsewhere[$0.recordID.zoneID.zoneName] != nil }
                     deletions.removeAll { elsewhere[$0.zoneID.zoneName] != nil }
                 }
+                let news = store.news(in: records)
                 try store.apply(records, deletions: deletions)
+                await tell(news)
                 if !e.modifications.isEmpty || !e.deletions.isEmpty { applied() }
 
             case .sentDatabaseChanges(let e):

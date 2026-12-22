@@ -189,6 +189,59 @@ struct SyncStore {
         try db.run("DELETE FROM sync_meta WHERE zone = ?", [zone])
     }
 
+    // MARK: what someone else just did
+
+    struct News: Equatable {
+        var child: String
+        var text: String
+    }
+
+    /// What in these fetched records is new and someone else's, worth telling
+    /// this person about. Call before apply().
+    func news(in records: [CKRecord], now: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) -> [News] {
+        var out: [News] = []
+        let recent: Int64 = 3_600_000 // old entries arriving on a first sync are not news
+        for r in records where r.recordType == "Entry" || r.recordType == "Appointment" {
+            guard let (t, key) = Self.table(for: r.recordID.recordName) else { continue }
+            let baby: Int64? = r.encryptedValues["v_baby_id"]
+            let child = baby.flatMap { try? db.one("SELECT name FROM babies WHERE id = ?", [$0]) }?["name"] as? String ?? "Baby"
+            let author: String = r.encryptedValues["v_author"] ?? ""
+            let by: String = r.encryptedValues["v_created_by"] ?? ""
+            let who = by.isEmpty ? "Someone" : by
+            let type: String = r.encryptedValues["v_type"] ?? ""
+            let end: Int64? = r.encryptedValues["v_end"]
+            let mine = !author.isEmpty && author == AppMode.userID
+            if let row = try? db.one("SELECT * FROM \(t.name) WHERE id = ?", [key]) {
+                let updated: Int64 = r.encryptedValues["v_updated_at"] ?? 0
+                if type == "sleep", row["end"] is NSNull, end != nil, now - updated < recent {
+                    out.append(News(child: child, text: "\(child) is up: the sleep was ended"))
+                }
+                continue
+            }
+            let created: Int64 = r.encryptedValues["v_created_at"] ?? 0
+            guard !mine, !author.isEmpty, now - created < recent else { continue }
+            if r.recordType == "Appointment" {
+                out.append(News(child: child, text: "\(who) added an appointment"))
+                continue
+            }
+            let data: String = r.encryptedValues["v_data"] ?? ""
+            let what: String
+            switch type {
+            case "feed": what = data.contains("\"solids\"") ? "logged solids" : "logged a bottle"
+            case "diaper": what = "logged a diaper"
+            case "sleep": what = end == nil ? "started a sleep" : "logged a sleep"
+            case "growth": what = "logged a measurement"
+            case "medicine": what = "logged medicine"
+            case "temp": what = "logged a temperature"
+            case "tummy": what = "logged tummy time"
+            case "bath": what = "logged a bath"
+            default: what = "added a note"
+            }
+            out.append(News(child: child, text: "\(who) \(what)"))
+        }
+        return out
+    }
+
     // MARK: changes from iCloud
 
     /// Applies records fetched from iCloud. Where this phone has a newer change

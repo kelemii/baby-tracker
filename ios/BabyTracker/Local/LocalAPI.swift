@@ -43,8 +43,8 @@ enum LocalAPI {
     static let timeRE = try! NSRegularExpression(pattern: "^([01]\\d|2[0-3]):[0-5]\\d$")
     static let dateRE = try! NSRegularExpression(pattern: "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$")
 
-    /// Who is logging. Filled in from the iCloud account once sharing exists.
-    static var user = ""
+    /// Who is logging, as others see it.
+    static var user: String { AppMode.userName }
 
     static var db: LocalStore { .shared }
 
@@ -444,7 +444,7 @@ enum LocalAPI {
         return ["babies": babies, "deleted_babies": deleted, "baby_id": babyID.map { $0 as Any } ?? NSNull(),
                 "prefs": try prefs(), "foods": try foods(), "appointments": appts, "active": active, "last": last,
                 // "direct" hides what only makes sense inside Home Assistant (pairing phones, Remove now)
-                "user": user, "direct": true, "local": true, "sync": AppMode.syncStatus, "now": nowMS()]
+                "user": user, "direct": true, "local": true, "sync": AppMode.syncStatus, "my_name": AppMode.userName, "now": nowMS()]
     }
 
     static func entries(_ p: [String: String]) throws -> [Any] {

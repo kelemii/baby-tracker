@@ -12,6 +12,8 @@ function phoneSection() {
         <button class="btn small" id="shareBaby">Share</button></div>
         <div class="settings-row"><span>Who can do what<div class="muted">Full access, add only, or view only for each person</div></span>
         <button class="btn small" id="peopleBaby">Set</button></div>` : ''}
+      <label class="settings-row"><span>Your name<div class="muted">Shown to others on what you log</div></span>
+        <input type="text" id="myName" value="${esc(S.myName)}" placeholder="Your name" maxlength="40"></label>
       <div class="settings-row"><span>Copy my server's log<div class="muted">Brings children, history, appointments and settings onto this iPhone. The server isn't changed.</div></span>
       <button class="btn small" id="importServer">Copy</button></div></div>`;
   if (S.direct) return native() ? `<h2>This iPhone</h2>
@@ -140,6 +142,7 @@ async function wireNotify() {
   box.innerHTML = `${row('rinse', 'Rinse the bottle', `${hm(c.rinse_after)} after each bottle`)}
     ${row('bath', 'Bath time', `Every day at ${fmtTime(atTime(startOfDay(Date.now()), c.bath))} unless a bath is logged`)}
     ${row('feed', 'Next feed', `${hm(c.feed_interval)} after the last bottle (Plan settings)`)}
+    ${S.local ? row('others', 'What others log', 'When someone you share with adds something') : ''}
     ${S.prefs.pet_time ? row('pet', `Feed ${esc(petName())}`, `Every day at ${fmtTime(atTime(startOfDay(Date.now()), S.prefs.pet_time))}, again an hour later, until marked fed`) : ''}
     ${st.permission === 'denied' ? `<div class="settings-row"><span class="warn">Notifications are turned off for Baby Tracker in iPhone Settings.</span>
       <button class="btn small" id="nSettings">Open</button></div>` : ''}

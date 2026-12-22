@@ -173,5 +173,20 @@ try! LocalStore.shared.run("DELETE FROM sync_zones")
 try! LocalAPI.setPetShared(false, babyID: copied)
 check(!(try! LocalAPI.isPetShared(copied)) && petPrefs()["pet_name"] as? String == "Rex", "unsharing keeps the owner's pet")
 
+// ---------- telling the others ----------
+try! LocalStore.shared.run("DELETE FROM sync_zones")
+let news0 = SyncStore(db: LocalStore(url: URL(fileURLWithPath: LocalStore.fileURL.path + ".c")))
+AppMode.userID = "tina"; AppMode.userName = "Tina"
+r = call("POST", "entries", ["baby_id": copied, "type": "diaper", "start": now, "data": ["kind": "wet"]])
+let tinas = (r.body as! [String: Any])["id"] as! Int64
+let rec = a.record(for: CKRecord.ID(recordName: "e\(tinas)", zoneID: SyncStore.zoneID("baby-\(copied)")))!
+AppMode.userID = "me"
+check(news0.news(in: [rec]).first?.text == "Tina logged a diaper", "someone else's new entry is news")
+check(news0.news(in: [rec], now: now + 7_200_000).isEmpty, "an old one arriving late is not")
+check(a.news(in: [rec]).isEmpty, "nor is one already on this phone")
+AppMode.userID = "tina"
+check(news0.news(in: [rec]).isEmpty, "nor your own from another device")
+AppMode.userName = ""
+
 print(fails == 0 ? "ALL PASSED" : "\(fails) FAILED")
 exit(fails == 0 ? 0 : 1)

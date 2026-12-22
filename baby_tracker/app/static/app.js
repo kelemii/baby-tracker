@@ -170,7 +170,7 @@ const solidItems = (d) => (Array.isArray(d?.items) ? d.items.filter((i) => i && 
 // ---------------------------------------------------------------- data loading
 async function loadState() {
   const st = await api('GET', `state${S.babyId ? `?baby_id=${S.babyId}` : ''}`);
-  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: st.prefs, foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, user: st.user, direct: !!st.direct, local: !!st.local, sync: st.sync || '' });
+  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: st.prefs, foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, user: st.user, direct: !!st.direct, local: !!st.local, sync: st.sync || '', myName: st.my_name || '' });
   if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
   if (S.babyId) S.today = await entries(startOfDay(Date.now()));
   if (S.nativeBaby !== S.babyId) { S.nativeBaby = S.babyId; nativeChanged(); } // the app times reminders for this baby
@@ -458,6 +458,10 @@ function renderSettings() {
     if (!r?.ok) toast(r?.message || "Couldn't share");
   });
   $('#peopleBaby')?.addEventListener('click', () => nativeSend({ type: 'people', baby: S.babyId }));
+  $('#myName')?.addEventListener('change', async (ev) => {
+    await nativeSend({ type: 'setName', name: ev.target.value });
+    await refresh();
+  });
   $('#importServer')?.addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
     btn.disabled = true; btn.textContent = 'Copying…';

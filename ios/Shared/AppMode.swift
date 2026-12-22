@@ -19,6 +19,12 @@ enum AppMode {
         set { defaults.set(newValue, forKey: "syncStatus") }
     }
 
+    /// The name others see on what this person logs.
+    static var userName: String {
+        get { defaults.string(forKey: "userName") ?? "" }
+        set { defaults.set(String(newValue.trimmingCharacters(in: .whitespacesAndNewlines).prefix(40)), forKey: "userName") }
+    }
+
     /// This person's iCloud user id in this app, to tell their entries apart.
     static var userID: String {
         get { defaults.string(forKey: "userID") ?? "" }

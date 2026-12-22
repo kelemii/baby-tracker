@@ -15,7 +15,8 @@ import UserNotifications
 /// whenever something is logged in the app, and when iOS gives the app a
 /// background refresh.
 enum Reminders {
-    enum Kind: String, CaseIterable { case rinse, bath, feed, pet }
+    /// `others` is not timed: someone sharing the log added something.
+    enum Kind: String, CaseIterable { case rinse, bath, feed, pet, others }
 
     /// Plan values the page sends (resolved to the baby's age defaults).
     struct Plan: Codable {
