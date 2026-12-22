@@ -3,6 +3,9 @@
 <plist version="1.0">
 <dict>
 	<!-- Keychain group shared with the widget (see Shared/ServerConfig.swift) -->
+	<!-- invitations to a child's log open this app -->
+	<key>CKSharingSupported</key>
+	<true/>
 	<key>BTCloudContainer</key>
 	<string>iCloud.$(BT_BUNDLE_ID)</string>
 	<key>BTAppGroup</key>

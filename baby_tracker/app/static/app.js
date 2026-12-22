@@ -449,6 +449,10 @@ function renderSettings() {
   $('#foodsBtn').onclick = () => foodsSheet();
   $('#phoneBtn')?.addEventListener('click', phoneSheet);
   $('#leaveLocal')?.addEventListener('click', () => nativeSend({ type: 'leaveLocal' }));
+  $('#shareBaby')?.addEventListener('click', async () => {
+    const r = await nativeSend({ type: 'share', baby: S.babyId });
+    if (!r?.ok) toast(r?.message || "Couldn't share");
+  });
   $('#importServer')?.addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
     btn.disabled = true; btn.textContent = 'Copying…';

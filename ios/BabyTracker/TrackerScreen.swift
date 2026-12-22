@@ -455,6 +455,8 @@ final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
                 replyHandler(true, nil)
             case "importServer" where localScheme != nil:
                 replyHandler(await ServerImport.run(), nil)
+            case "share" where localScheme != nil:
+                replyHandler(await Sharing.shared.present(babyID: (body["baby"] as? NSNumber)?.int64Value ?? 0), nil)
             case "caps":
                 // what this build can do, so the page can offer it (older builds answer "unknown message")
                 replyHandler(["camera": true], nil)

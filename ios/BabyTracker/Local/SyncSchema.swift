@@ -26,6 +26,7 @@ enum SyncSchema {
         var sql = """
             CREATE TABLE IF NOT EXISTS sync_flags (id INTEGER PRIMARY KEY CHECK (id = 1), applying INTEGER NOT NULL);
             INSERT OR IGNORE INTO sync_flags VALUES (1, 0);
+            CREATE TABLE IF NOT EXISTS sync_zones (zone TEXT PRIMARY KEY, owner TEXT NOT NULL, writable INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS sync_outbox (name TEXT NOT NULL, zone TEXT NOT NULL, deleted INTEGER NOT NULL,
                 modified INTEGER NOT NULL, PRIMARY KEY (name, zone));
             CREATE TABLE IF NOT EXISTS sync_meta (name TEXT NOT NULL, zone TEXT NOT NULL, fields TEXT NOT NULL,

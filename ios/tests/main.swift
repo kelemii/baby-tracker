@@ -118,5 +118,24 @@ se[1]["updated_at"] = 4_000_000_000_000; se[1]["note"] = "edited on server"
 check(copy() == ImportStore.Result(babies: 0, entries: 1, appointments: 0), "server edits come over; phone deletes stay deleted")
 check(try! a.pending().saves.contains { $0.recordName == "e\(ImportStore.localID(7, 2))" }, "copied entries are queued for iCloud")
 
+// ---------- a child shared with someone else ----------
+try! LocalStore.shared.run("DELETE FROM sync_outbox")
+try! a.setShared("baby-\(copied)", owner: "someone", writable: true)
+r = call("POST", "entries", ["baby_id": copied, "type": "diaper", "start": now, "data": ["kind": "wet"]])
+check(r.status == 201, "with edit access they can log")
+check(try! a.pending(shared: true).saves.first?.zoneID.ownerName == "someone" && a.pending().saves.isEmpty, "and it goes to the owner's zone, not their own")
+r = call("DELETE", "babies/\(copied)?confirm=theo")
+check(r.status == 403, "only the owner can delete the child")
+try! a.setShared("baby-\(copied)", owner: "someone", writable: false)
+for (m, path, body) in [("POST", "entries", ["baby_id": copied, "type": "diaper", "start": now] as [String: Any]),
+                        ("PUT", "entries/\(ImportStore.localID(7, 2))", ["note": "x"]),
+                        ("PUT", "schedule/\(copied)", ["naps": 1]),
+                        ("POST", "import", ["baby_id": copied, "entries": []])] {
+    check(call(m, path, body).status == 403, "view only refuses \(m) \(path.prefix(8))")
+}
+let shownBaby = ((call("GET", "state").body as! [String: Any])["babies"] as! [[String: Any]]).first { $0["id"] as? Int64 == copied }
+check(shownBaby?["readonly"] as? Bool == true, "the screens are told it is view only")
+check(try! a.pending(shared: true).saves.isEmpty, "nothing is uploaded from a view-only phone")
+
 print(fails == 0 ? "ALL PASSED" : "\(fails) FAILED")
 exit(fails == 0 ? 0 : 1)

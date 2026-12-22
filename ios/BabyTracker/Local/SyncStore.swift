@@ -34,12 +34,29 @@ struct SyncStore {
         return nil
     }
 
-    static func zoneID(_ zone: String) -> CKRecordZone.ID {
-        CKRecordZone.ID(zoneName: zone, ownerName: CKCurrentUserDefaultName)
+    static func zoneID(_ zone: String, owner: String = CKCurrentUserDefaultName) -> CKRecordZone.ID {
+        CKRecordZone.ID(zoneName: zone, ownerName: owner)
     }
 
-    private static func recordID(_ name: String, _ zone: String) -> CKRecord.ID {
-        CKRecord.ID(recordName: name, zoneID: zoneID(zone))
+    // MARK: children shared with this person (their zones belong to someone else)
+
+    func sharedZones() -> [String: (owner: String, writable: Bool)] {
+        var out: [String: (owner: String, writable: Bool)] = [:]
+        for r in (try? db.query("SELECT zone, owner, writable FROM sync_zones")) ?? [] {
+            out[r["zone"] as! String] = (r["owner"] as! String, r["writable"] as? Int64 == 1)
+        }
+        return out
+    }
+
+    /// Remembers a zone someone shared. Without `writable`, what's known is kept.
+    func setShared(_ zone: String, owner: String, writable: Bool? = nil) throws {
+        let w = writable ?? sharedZones()[zone]?.writable ?? true
+        try db.run("INSERT OR REPLACE INTO sync_zones (zone, owner, writable) VALUES (?, ?, ?)", [zone, owner, w])
+    }
+
+    /// Drops changes that may not be uploaded (view only).
+    func discardChanges(in zone: String) throws {
+        try db.run("DELETE FROM sync_outbox WHERE zone = ?", [zone])
     }
 
     // MARK: what to upload
@@ -51,25 +68,42 @@ struct SyncStore {
         var deletes: [CKRecord.ID] = []
     }
 
-    func pending() throws -> Pending {
+    /// `shared`: the changes for children shared with this person, otherwise
+    /// those for this person's own.
+    func pending(shared: Bool = false) throws -> Pending {
+        let theirs = sharedZones()
+        if shared {
+            var p = Pending()
+            for r in try db.query("SELECT name, zone, deleted FROM sync_outbox") {
+                let name = r["name"] as! String, zone = r["zone"] as! String
+                guard let z = theirs[zone] else { continue }
+                if !z.writable { try discardChanges(in: zone); continue }
+                let id = CKRecord.ID(recordName: name, zoneID: Self.zoneID(zone, owner: z.owner))
+                if r["deleted"] as! Int64 == 0 { p.saves.append(id) } else { p.deletes.append(id) }
+            }
+            return p
+        }
         var p = Pending()
         // a removed child takes its whole zone with it
         for r in try db.query("SELECT zone FROM sync_outbox WHERE deleted = 1 AND name LIKE 'b%'") {
             let zone = r["zone"] as! String
+            if theirs[zone] != nil { continue }
             p.deletedZones.append(Self.zoneID(zone))
             try db.run("DELETE FROM sync_outbox WHERE zone = ? AND name NOT LIKE 'b%'", [zone])
         }
         var zones = Set<String>()
         for r in try db.query("SELECT name, zone, deleted FROM sync_outbox") {
             let name = r["name"] as! String, zone = r["zone"] as! String
+            if theirs[zone] != nil { continue }
+            let id = CKRecord.ID(recordName: name, zoneID: Self.zoneID(zone))
             if r["deleted"] as! Int64 == 0 {
                 zones.insert(zone)
-                p.saves.append(Self.recordID(name, zone))
+                p.saves.append(id)
             } else if !(name.hasPrefix("b") && zone.hasPrefix("baby-")) {
-                p.deletes.append(Self.recordID(name, zone))
+                p.deletes.append(id)
             }
         }
-        p.zones = zones.map(Self.zoneID)
+        p.zones = zones.map { Self.zoneID($0) }
         return p
     }
 
@@ -208,6 +242,7 @@ struct SyncStore {
             try run("DELETE FROM babies WHERE id = ?", [baby])
             try run("DELETE FROM sync_outbox WHERE zone = ?", [zone])
             try run("DELETE FROM sync_meta WHERE zone = ?", [zone])
+            try run("DELETE FROM sync_zones WHERE zone = ?", [zone])
             try run("UPDATE sync_flags SET applying = 0", [])
         }
     }

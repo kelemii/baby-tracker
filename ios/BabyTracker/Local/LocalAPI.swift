@@ -61,6 +61,7 @@ enum LocalAPI {
         let b = body as? [String: Any] ?? [:]
         if body != nil, !(body is [String: Any]) { return Reply(status: 400, body: ["error": "expected an object"]) }
         do {
+            if let refusal = try refusal(method.uppercased(), name, args, b) { return refusal }
             switch (method.uppercased(), name, args.count) {
             case ("GET", "health", 0): return ok(["ok": true])
             case ("GET", "state", 0): return ok(try state(p))
@@ -101,6 +102,33 @@ enum LocalAPI {
     }
 
     private static func ok(_ body: Any) -> Reply { Reply(status: 200, body: body) }
+
+    /// nil: this person's own child. Otherwise whether they may change it.
+    static func sharedAccess(_ babyID: Int64) throws -> Bool? {
+        try db.one("SELECT writable FROM sync_zones WHERE zone = ?", ["baby-\(babyID)"]).map { $0["writable"] as? Int64 == 1 }
+    }
+
+    /// Changes a person a child was shared with may not make.
+    private static func refusal(_ method: String, _ name: String, _ args: [String], _ b: [String: Any]) throws -> Reply? {
+        guard method != "GET" else { return nil }
+        var baby: Int64?
+        switch name {
+        case "entries", "appointments":
+            if let first = args.first, let id = Int64(first) {
+                baby = try db.one("SELECT baby_id FROM \(name) WHERE id = ?", [id])?["baby_id"] as? Int64
+            } else {
+                baby = try? asInt(b["baby_id"], "baby_id")
+            }
+        case "import": baby = try? asInt(b["baby_id"], "baby_id")
+        case "babies", "restore", "schedule": baby = args.first.flatMap { Int64($0) }
+        default: break
+        }
+        guard let baby, let writable = try sharedAccess(baby) else { return nil }
+        if name == "babies", method == "DELETE" {
+            return Reply(status: 403, body: ["error": "Only the person who shared this child can delete them"])
+        }
+        return writable ? nil : Reply(status: 403, body: ["error": "You can view this log, but not change it"])
+    }
 
     static func nowMS() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
@@ -299,6 +327,7 @@ enum LocalAPI {
     static func purgeDeleted() throws {
         for r in try db.query("SELECT id FROM babies WHERE deleted_at IS NOT NULL AND deleted_at<?", [nowMS() - keepDeletedMS]) {
             let id = r["id"] as! Int64
+            if try sharedAccess(id) != nil { continue } // the owner removes it
             try db.transaction { run in
                 try run("DELETE FROM entries WHERE baby_id=?", [id])
                 try run("DELETE FROM appointments WHERE baby_id=?", [id])
@@ -309,7 +338,11 @@ enum LocalAPI {
 
     static func state(_ p: [String: String]) throws -> [String: Any] {
         try purgeDeleted()
-        let babies = try db.query("SELECT * FROM babies WHERE deleted_at IS NULL ORDER BY created_at, id").map(babyDict)
+        let babies: [[String: Any]] = try db.query("SELECT * FROM babies WHERE deleted_at IS NULL ORDER BY created_at, id").map {
+            var d = babyDict($0)
+            if let writable = try sharedAccess($0["id"] as! Int64) { d["shared"] = true; d["readonly"] = !writable }
+            return d
+        }
         let deleted: [[String: Any]] = try db.query(
             "SELECT b.id, b.name, b.deleted_at, (SELECT COUNT(*) FROM entries e WHERE e.baby_id=b.id) AS n " +
             "FROM babies b WHERE b.deleted_at IS NOT NULL ORDER BY b.deleted_at DESC").map {

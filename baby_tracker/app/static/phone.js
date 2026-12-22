@@ -7,6 +7,9 @@ function phoneSection() {
   if (S.local) return `<h2>This iPhone</h2>
     <div class="card"><div class="settings-row"><span>Stored on this iPhone<div class="muted">${esc(S.sync)}</div></span>
       <button class="btn small" id="leaveLocal">Use my server</button></div>
+      ${baby()?.shared ? `<div class="settings-row"><span>${esc(baby().name)}<div class="muted">Shared with you${baby().readonly ? ', view only' : ''}</div></span></div>`
+        : baby() ? `<div class="settings-row"><span>Share ${esc(baby().name)}<div class="muted">Invite family to view or add to this log</div></span>
+        <button class="btn small" id="shareBaby">Share</button></div>` : ''}
       <div class="settings-row"><span>Copy my server's log<div class="muted">Brings children, history, appointments and settings onto this iPhone. The server isn't changed.</div></span>
       <button class="btn small" id="importServer">Copy</button></div></div>`;
   if (S.direct) return native() ? `<h2>Preview</h2>
