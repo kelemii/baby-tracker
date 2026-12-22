@@ -6,6 +6,7 @@ import WidgetKit
 
 @main
 struct BabyTrackerApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var scenePhase
 
@@ -15,6 +16,9 @@ struct BabyTrackerApp: App {
 
     init() {
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
+        AppMode.chooseDefault(paired: ConfigStore.load() != nil)
+        // also when iOS wakes the app for a change made on another phone
+        CloudSync.shared.start()
     }
 
     var body: some Scene {
@@ -26,7 +30,7 @@ struct BabyTrackerApp: App {
             switch phase {
             case .active:
                 Task {
-                    if model.config != nil { await Reminders.requestPermissionIfNeeded() }
+                    if model.config != nil || model.local { await Reminders.requestPermissionIfNeeded() }
                     await Reminders.refresh()
                 }
             case .background:
@@ -75,7 +79,9 @@ struct RootView: View {
 
     var body: some View {
         Group {
-            if let config = model.config {
+            if model.local {
+                LocalScreen()
+            } else if let config = model.config {
                 TrackerScreen(config: config)
                     .id(config.token) // fresh web view after re-pairing
             } else {
@@ -96,7 +102,7 @@ struct RootView: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: { link in
-            Text("A setup link for \(link.url.host ?? "another server") was opened. This phone is already connected to \(model.config?.url.host ?? "your tracker"). Continue only if you just created this link in Home Assistant.")
+            Text("A setup link for \(link.url.host ?? "another server") was opened. This phone would show that server instead of \(model.local ? "the log on this iPhone" : model.config?.url.host ?? "your tracker"). Continue only if you just created this link in Home Assistant.")
         }
         #if DEBUG
         // Test hook for Debug builds only: pair from a launch environment

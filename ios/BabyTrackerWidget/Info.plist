@@ -8,6 +8,8 @@
 		<string>com.apple.widgetkit-extension</string>
 	</dict>
 	<!-- Keychain group shared with the app, where the setup is stored -->
+	<key>BTAppGroup</key>
+	<string>group.$(BT_BUNDLE_ID)</string>
 	<key>BTKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)$(BT_BUNDLE_ID).shared</string>
 	<!-- Same rules as the app: HTTPS only, certificate checked in code -->

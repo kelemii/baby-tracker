@@ -14,7 +14,7 @@ struct SetupView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .padding(.top, 40)
 
-                Text("Connect to your tracker")
+                Text("Connect to your own server")
                     .font(.largeTitle.bold())
 
                 VStack(alignment: .leading, spacing: 14) {
@@ -51,9 +51,16 @@ struct SetupView: View {
                     ProgressView("Checking the connection…")
                 }
 
-                Text("Away from home? Make sure your VPN is connected first. The app talks directly to your Raspberry Pi; nothing goes through any other server.")
+                Text("Away from home? Make sure your VPN is connected first. The app talks directly to your server.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+
+                Divider().padding(.vertical, 4)
+                Text("This is only for people who run their own server. Without one, Naplet keeps the log on this iPhone and backs it up to iCloud.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Button("Keep the log on this iPhone") { model.setLocal(true) }
+                    .buttonStyle(.bordered)
             }
             .padding(24)
         }

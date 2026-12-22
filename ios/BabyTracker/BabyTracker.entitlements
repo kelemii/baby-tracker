@@ -2,6 +2,23 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<!-- shared with the widget: the on-phone database and which mode the app is in -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.$(BT_BUNDLE_ID)</string>
+	</array>
+	<!-- the family's log in the owner's private iCloud database -->
+	<key>com.apple.developer.icloud-container-identifiers</key>
+	<array>
+		<string>iCloud.$(BT_BUNDLE_ID)</string>
+	</array>
+	<key>com.apple.developer.icloud-services</key>
+	<array>
+		<string>CloudKit</string>
+	</array>
+	<!-- silent pushes when another device changes something -->
+	<key>aps-environment</key>
+	<string>development</string>
 	<key>keychain-access-groups</key>
 	<array>
 		<string>$(AppIdentifierPrefix)$(BT_BUNDLE_ID).shared</string>

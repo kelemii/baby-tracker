@@ -10,12 +10,30 @@ final class AppModel: ObservableObject {
     /// A setup link that arrived while this phone is already paired. It is only
     /// used after the person confirms (see RootView).
     @Published var pendingLink: ServerConfig?
+    /// Naplet used on its own: data in the phone's database, no server.
+    @Published var local = AppMode.isLocal
+    private var observers: [NSObjectProtocol] = []
+
+    init() {
+        for (name, on) in [(Notification.Name.napletLeaveLocal, false), (.napletUseLocal, true)] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.setLocal(on) }
+            })
+        }
+    }
+
+    func setLocal(_ on: Bool) {
+        AppMode.isLocal = on
+        local = on
+        WidgetCenter.shared.reloadAllTimelines()
+        Task { await Reminders.refresh() }
+    }
 
     /// A babytracker:// link was opened. Any app or web page can open one, so a
     /// link never replaces a working setup by itself: that would point the app
     /// at whatever server the link names and forget the real one.
     func open(link text: String) async {
-        if config != nil, let candidate = ServerConfig(pairingLink: text) {
+        if config != nil || local, let candidate = ServerConfig(pairingLink: text) {
             pendingLink = candidate
             return
         }
@@ -40,6 +58,8 @@ final class AppModel: ObservableObject {
             await clearWebData()
             ConfigStore.save(candidate)
             config = candidate
+            AppMode.isLocal = false
+            local = false
             WidgetCenter.shared.reloadAllTimelines()
             await Reminders.requestPermissionIfNeeded()
             await Reminders.refresh()
@@ -99,3 +119,5 @@ enum Connection {
         }
     }
 }
+
+

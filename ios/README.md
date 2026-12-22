@@ -1,5 +1,17 @@
 # Naplet: Baby Tracker for iPhone
 
+**Since 2.0 the app works without a server.** It keeps the log in an on-phone
+database (`BabyTracker/Local`), syncs it through the owner's private iCloud with
+one zone per child, and shares a child with family (full access, add only or
+view only). The screens are the add-on's own (`baby_tracker/app/static`), bundled
+into the app. Connecting to a server, described below, is now optional.
+
+* Tests for the data routes and iCloud record handling: `sh ios/tests/run.sh` (on a Mac).
+* Keep `BabyTracker/Local/LocalAPI.swift` in step with the add-on's `server.py`.
+* Builds installed from Xcode use iCloud's development environment; TestFlight and
+  App Store builds use production. After adding a record field, run a development
+  build once, then deploy the schema in CloudKit Console before uploading.
+
 A real iPhone app (SwiftUI) for the tracker. It connects **directly to the add-on
 on your Raspberry Pi** over HTTPS; Home Assistant is only used once, to create
 the phone's sign-in link. It shows the same tracker as in Home Assistant, plus:

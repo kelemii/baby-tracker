@@ -3,6 +3,13 @@
 <plist version="1.0">
 <dict>
 	<!-- Keychain group shared with the widget (see Shared/ServerConfig.swift) -->
+	<!-- invitations to a child's log open this app -->
+	<key>CKSharingSupported</key>
+	<true/>
+	<key>BTCloudContainer</key>
+	<string>iCloud.$(BT_BUNDLE_ID)</string>
+	<key>BTAppGroup</key>
+	<string>group.$(BT_BUNDLE_ID)</string>
 	<key>BTKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)$(BT_BUNDLE_ID).shared</string>
 	<!-- babytracker://pair?... setup links from Home Assistant open this app -->
@@ -40,11 +47,12 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>remote-notification</string>
 	</array>
 	<!-- Only standard HTTPS is used, which is exempt from export paperwork -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Naplet connects to your Home Assistant Raspberry Pi on your network.</string>
+	<string>Naplet uses your local network only if you connect it to your own server.</string>
 </dict>
 </plist>

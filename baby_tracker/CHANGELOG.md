@@ -1,3 +1,7 @@
+## 1.15.0
+- **Naplet 2.0 for iPhone** no longer needs this add-on: it keeps the log on the phone, backs it up to iCloud and shares it with family. Connecting it to your server is now optional, and it can copy your server's log onto the phone.
+- The add-on itself works as before. Its screens are now also the ones built into the app, so they carry a few hidden settings that only appear inside the app.
+
 ## 1.14.2
 - The iPhone app is now called **Naplet**. The phone pairing screen says so ("Open in Naplet"). Nothing else changes.
 

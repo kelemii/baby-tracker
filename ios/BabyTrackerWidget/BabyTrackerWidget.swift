@@ -49,16 +49,23 @@ struct Provider: TimelineProvider {
 
     /// Fetches the latest state and makes one entry per minute for the next hour.
     private func fetch() async -> [SinceEntry] {
-        guard let config = ConfigStore.load() else {
-            SnapshotCache.clear()
-            return [SinceEntry(date: Date(), snapshot: nil, configured: false, offline: false)]
-        }
-        var snapshot = SnapshotCache.load()
-        var offline = true
-        if let fresh = try? await TrackerAPI.snapshot(config) {
-            snapshot = fresh
-            offline = false
-            SnapshotCache.save(fresh)
+        var snapshot: Snapshot?
+        var offline = false
+        if AppMode.isLocal {
+            // Naplet on its own: read the phone's database (always "reachable")
+            snapshot = (try? LocalAPI.state([:])).map { Snapshot(state: $0) }
+        } else {
+            guard let config = ConfigStore.load() else {
+                SnapshotCache.clear()
+                return [SinceEntry(date: Date(), snapshot: nil, configured: false, offline: false)]
+            }
+            snapshot = SnapshotCache.load()
+            offline = true
+            if let fresh = try? await TrackerAPI.snapshot(config) {
+                snapshot = fresh
+                offline = false
+                SnapshotCache.save(fresh)
+            }
         }
         let now = Date()
         let minute = (now.timeIntervalSince1970 / 60).rounded(.down) * 60

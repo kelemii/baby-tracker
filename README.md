@@ -40,6 +40,8 @@ Your data is kept.
 
 There are two ways in:
 
+* **Naplet works without this add-on too:** it can keep the log on the iPhone, back it up
+  to iCloud and share it with family (version 2.0).
 * **The iPhone app, Naplet** (in [`ios/`](ios/README.md)): a real app that connects
   straight to the add-on over HTTPS, without going through Home Assistant. Turn on
   the add-on's **Phone app access** option, pair the phone from **Settings → Phone
