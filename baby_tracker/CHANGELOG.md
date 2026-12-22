@@ -1,3 +1,6 @@
+## 1.15.1
+- **Time dials:** a flick now spins them much faster, and the hours and minutes go round (59 is followed by 00, and back the other way).
+
 ## 1.15.0
 - **Naplet 2.0 for iPhone** no longer needs this add-on: it keeps the log on the phone, backs it up to iCloud and shares it with family. Connecting it to your server is now optional, and it can copy your server's log onto the phone.
 - The add-on itself works as before. Its screens are now also the ones built into the app, so they carry a few hidden settings that only appear inside the app.

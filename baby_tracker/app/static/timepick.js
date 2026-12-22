@@ -19,8 +19,11 @@ function whenLabel(ms) {
   return `<span class="wd">${day}</span><span class="wsep"> · </span><span class="wt">${fmtTime(ms)}</span>`;
 }
 
-const wheel = (key, items, sel) => `<div class="wheel" data-wheel="${key}">
-  ${items.map(([v, l]) => `<div class="wheel-i" data-v="${v}"${v === sel ? ' aria-selected="true"' : ''}>${l}</div>`).join('')}</div>`;
+// Hour and minute wheels go round (59 is followed by 00): their numbers are
+// repeated, and the wheel is moved back to the middle copy whenever it stops.
+const wheel = (key, items, loop) => `<div class="wheel" data-wheel="${key}" data-n="${items.length}" data-loop="${loop ? 1 : ''}">
+  ${Array(loop ? Math.ceil(600 / items.length) | 1 : 1).fill(
+    items.map(([v, l]) => `<div class="wheel-i" data-v="${v}">${l}</div>`).join('')).join('')}</div>`;
 
 function openTimePicker(field) {
   const input = $('input', field), btn = $('.when-btn', field);
@@ -46,7 +49,7 @@ function openTimePicker(field) {
       <label class="chip tp-other"><span>Other date</span><input type="date" max="${toInput(today).slice(0, 10)}"></label>
     </div>
     <div class="tp-wheels">
-      ${wheel('h', hourItems)}<div class="tp-colon">:</div>${wheel('m', minItems)}
+      ${wheel('h', hourItems, true)}<div class="tp-colon">:</div>${wheel('m', minItems, true)}
       ${H12 ? wheel('ap', [[0, 'AM'], [1, 'PM']]) : ''}
       <div class="tp-band" aria-hidden="true"></div>
     </div>
@@ -61,14 +64,22 @@ function openTimePicker(field) {
 
   const wheels = Object.fromEntries($$('[data-wheel]', box).map((w) => [w.dataset.wheel, w]));
   const parts = () => { const d = new Date(cur); const h = d.getHours(); return { h: H12 ? (h % 12 || 12) : h, m: d.getMinutes(), ap: h >= 12 ? 1 : 0 }; };
-  const idxOf = (w, v) => $$('.wheel-i', w).findIndex((el) => +el.dataset.v === v);
+  const rows = new Map(Object.values(wheels).map((w) => [w, $$('.wheel-i', w)]));
+  // the row in the middle of a wheel
+  const at = (w) => Math.max(0, Math.min(rows.get(w).length - 1, Math.round(w.scrollTop / ROW)));
+  const mark = (w, i) => { $('.wheel-i.on', w)?.classList.remove('on'); rows.get(w)[i].classList.add('on'); };
+  // the same number as row i, in the middle copy
+  const home = (w, i) => (w.dataset.loop ? Math.floor(rows.get(w).length / w.dataset.n / 2) * w.dataset.n + (i % w.dataset.n) : i);
+  // jump there unseen (the copies look alike), keeping any part-row offset
+  const recentre = (w) => { const i = at(w), j = home(w, i); if (i !== j) w.scrollTop += (j - i) * ROW; return j; };
 
   // Show `cur`: wheel positions, selected day, warning.
   const show = (smooth) => {
     const p = parts();
     for (const [k, w] of Object.entries(wheels)) {
-      const i = idxOf(w, p[k]);
-      $$('.wheel-i', w).forEach((el, j) => el.classList.toggle('on', j === i));
+      const i = home(w, rows.get(w).findIndex((el) => +el.dataset.v === p[k]));
+      if (smooth) recentre(w);
+      mark(w, i);
       w.scrollTo({ top: i * ROW, behavior: smooth ? 'smooth' : 'instant' });
     }
     paint();
@@ -84,17 +95,28 @@ function openTimePicker(field) {
   // Read the wheels back into `cur` (keeping its day).
   const read = () => {
     if (!$('.tp-other', box)) return;
-    const v = (k) => { const w = wheels[k]; const items = $$('.wheel-i', w); const i = Math.max(0, Math.min(items.length - 1, Math.round(w.scrollTop / ROW))); items.forEach((el, j) => el.classList.toggle('on', j === i)); return +items[i].dataset.v; };
+    const v = (k) => { const w = wheels[k], i = at(w); mark(w, i); return +rows.get(w)[i].dataset.v; };
     let h = v('h');
     if (H12) h = (h % 12) + (v('ap') ? 12 : 0);
     const d = new Date(cur); d.setHours(h, v('m'), 0, 0); cur = d.getTime();
     paint();
   };
   for (const w of Object.values(wheels)) {
-    let t;
-    w.addEventListener('scroll', () => { clearTimeout(t); t = setTimeout(read, 90); }, { passive: true });
+    let t, held = false;
+    // Once it has stopped: back to the middle copy, then neatly onto a row.
+    // (No CSS scroll snapping: that cuts a flick short.)
+    const settle = () => {
+      if (held || !w.isConnected) return;
+      const i = recentre(w);
+      if (Math.abs(w.scrollTop - i * ROW) > 1) w.scrollTo({ top: i * ROW, behavior: 'smooth' });
+      read();
+    };
+    const soon = () => { clearTimeout(t); t = setTimeout(settle, 110); };
+    w.addEventListener('scroll', () => { mark(w, at(w)); soon(); }, { passive: true });
+    w.addEventListener('touchstart', () => { held = true; clearTimeout(t); }, { passive: true });
+    for (const end of ['touchend', 'touchcancel']) w.addEventListener(end, () => { held = false; soon(); }, { passive: true });
     // tap a row to move it to the middle
-    w.addEventListener('click', (e) => { const it = e.target.closest('.wheel-i'); if (it) w.scrollTo({ top: idxOf(w, +it.dataset.v) * ROW, behavior: 'smooth' }); });
+    w.addEventListener('click', (e) => { const it = e.target.closest('.wheel-i'); if (it) w.scrollTo({ top: rows.get(w).indexOf(it) * ROW, behavior: 'smooth' }); });
   }
   const setDay = (d0) => { const d = new Date(cur), n = new Date(d0); d.setFullYear(n.getFullYear(), n.getMonth(), n.getDate()); cur = d.getTime(); paint(); };
   $$('[data-day]', box).forEach((b) => (b.onclick = () => setDay(+b.dataset.day)));

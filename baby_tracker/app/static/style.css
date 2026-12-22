@@ -367,7 +367,7 @@ label.settings-row { cursor: pointer; }
   background: var(--card); border-radius: 16px; padding: 0 8px; margin-bottom: 8px;
 }
 .wheel {
-  height: calc(44px * 5); overflow-y: scroll; scroll-snap-type: y mandatory; scrollbar-width: none;
+  height: calc(44px * 5); overflow-y: scroll; scrollbar-width: none;
   padding: calc(44px * 2) 0; box-sizing: border-box; min-width: 72px; position: relative; z-index: 1;
   overscroll-behavior: contain;
   -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
@@ -375,7 +375,7 @@ label.settings-row { cursor: pointer; }
 }
 .wheel::-webkit-scrollbar { display: none; }
 .wheel-i {
-  height: 44px; line-height: 44px; text-align: center; scroll-snap-align: center;
+  height: 44px; line-height: 44px; text-align: center;
   font-size: 24px; font-variant-numeric: tabular-nums; color: var(--muted);
 }
 .wheel-i.on { color: var(--ink); font-weight: 600; }
