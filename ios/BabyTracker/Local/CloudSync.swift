@@ -43,11 +43,15 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         lock.lock()
         let running = own != nil
         if !running {
+            moveIfNeeded()
             own = makeEngine(container.privateCloudDatabase, shared: false)
             theirs = makeEngine(container.sharedCloudDatabase, shared: true)
         }
         lock.unlock()
         push()
+        if !running, Self.environment == "development", AppMode.schemaSeed != "ok-1" {
+            Task { await seedSchema(container) }
+        }
         Task {
             if (try? await container.accountStatus()) != .available {
                 setStatus("Sign in to iCloud in the Settings app to back up and sync")
@@ -56,6 +60,46 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
             await identify()
             if running { await fetch() }
             updateStatus()
+        }
+    }
+
+    static var environment: String {
+        #if targetEnvironment(simulator)
+        return "development"
+        #else
+        // only builds installed from a Mac carry a provisioning profile
+        return Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision") == nil ? "production" : "development"
+        #endif
+    }
+
+    /// A TestFlight build after a Mac-installed one (or the other way round)
+    /// talks to a different iCloud: start over there with what's on the phone.
+    private func moveIfNeeded() {
+        let syncedBefore = FileManager.default.fileExists(atPath: stateURL(shared: false).path)
+        let before = AppMode.cloudEnvironment ?? (syncedBefore ? "development" : Self.environment)
+        if before != Self.environment {
+            do { try store.moveToNewServer() } catch { return } // tried again next launch
+            try? FileManager.default.removeItem(at: stateURL(shared: false))
+            try? FileManager.default.removeItem(at: stateURL(shared: true))
+            AppMode.userID = ""
+        }
+        AppMode.cloudEnvironment = Self.environment
+    }
+
+    private func seedSchema(_ container: CKContainer) async {
+        let database = container.privateCloudDatabase
+        let zone = CKRecordZone(zoneName: "schema")
+        do {
+            _ = try await database.modifyRecordZones(saving: [zone], deleting: [])
+            let share = CKShare(recordZoneID: zone.zoneID)
+            share["addOnly"] = ["x"]
+            let result = try await database.modifyRecords(
+                saving: SyncStore.sampleRecords(zone: zone.zoneID) + [share], deleting: [])
+            for saved in result.saveResults.values { _ = try saved.get() }
+            _ = try await database.modifyRecordZones(saving: [], deleting: [zone.zoneID])
+            AppMode.schemaSeed = "ok-1"
+        } catch {
+            AppMode.schemaSeed = "failed: \(error.localizedDescription)"
         }
     }
 

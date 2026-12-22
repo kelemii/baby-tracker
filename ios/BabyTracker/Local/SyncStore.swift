@@ -189,6 +189,29 @@ struct SyncStore {
         try db.run("DELETE FROM sync_meta WHERE zone = ?", [zone])
     }
 
+    // MARK: a different iCloud
+
+    /// The server knows nothing about this phone: forget the bookkeeping, drop
+    /// other people's children (they have to invite again) and upload the rest.
+    func moveToNewServer() throws {
+        for zone in sharedZones().keys { try applyZoneDeletion(zone) }
+        try db.run("DELETE FROM sync_meta")
+        try db.run("DELETE FROM sync_outbox")
+        try SyncSchema.markAll(in: db)
+    }
+
+    /// One record of each kind with every field filled in. Saved once to the
+    /// test iCloud so the whole layout exists before it is published.
+    static func sampleRecords(zone: CKRecordZone.ID) -> [CKRecord] {
+        tables.map { t in
+            let record = CKRecord(recordType: t.type, recordID: CKRecord.ID(recordName: "schema-\(t.type)", zoneID: zone))
+            for c in t.text { record.encryptedValues["v_" + c] = "x" }
+            for c in t.int { record.encryptedValues["v_" + c] = Int64(1) }
+            record["modified"] = Int64(1)
+            return record
+        }
+    }
+
     // MARK: what someone else just did
 
     struct News: Equatable {

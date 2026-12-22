@@ -188,5 +188,16 @@ AppMode.userID = "tina"
 check(news0.news(in: [rec]).isEmpty, "nor your own from another device")
 AppMode.userName = ""
 
+// ---------- moving from the test iCloud to the real one ----------
+let samples = SyncStore.sampleRecords(zone: SyncStore.zoneID("schema"))
+check(samples.map(\.recordType) == ["Baby", "Entry", "Appointment", "Setting"], "a sample of every record type")
+let ownBefore = count(.shared, "entries")
+try! LocalStore.shared.run("INSERT INTO babies (id, name, created_at) VALUES (42, 'Theirs', 1)")
+try! a.setShared("baby-42", owner: "someone")
+try! a.moveToNewServer()
+check((try! LocalStore.shared.one("SELECT 1 FROM babies WHERE id = 42")) == nil, "someone else's child is dropped until they invite again")
+check(count(.shared, "entries") == ownBefore && a.waiting > 0, "own log is kept and queued to upload")
+check(try! a.pending().deletes.isEmpty, "and nothing is queued for deletion")
+
 print(fails == 0 ? "ALL PASSED" : "\(fails) FAILED")
 exit(fails == 0 ? 0 : 1)

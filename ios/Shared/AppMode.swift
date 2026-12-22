@@ -19,6 +19,19 @@ enum AppMode {
         set { defaults.set(newValue, forKey: "syncStatus") }
     }
 
+    /// Which iCloud this phone's sync bookkeeping belongs to: Apple's test one
+    /// (builds installed from Xcode) or the real one (TestFlight, App Store).
+    static var cloudEnvironment: String? {
+        get { defaults.string(forKey: "cloudEnvironment") }
+        set { defaults.set(newValue, forKey: "cloudEnvironment") }
+    }
+
+    /// Whether every record field has been created in the test iCloud.
+    static var schemaSeed: String {
+        get { defaults.string(forKey: "schemaSeed") ?? "" }
+        set { defaults.set(newValue, forKey: "schemaSeed") }
+    }
+
     /// The name others see on what this person logs.
     static var userName: String {
         get { defaults.string(forKey: "userName") ?? "" }
