@@ -19,6 +19,12 @@ enum AppMode {
         set { defaults.set(newValue, forKey: "syncStatus") }
     }
 
+    /// This person's iCloud user id in this app, to tell their entries apart.
+    static var userID: String {
+        get { defaults.string(forKey: "userID") ?? "" }
+        set { defaults.set(newValue, forKey: "userID") }
+    }
+
     static var isLocal: Bool {
         get { defaults.bool(forKey: key) }
         set { defaults.set(newValue, forKey: key) }

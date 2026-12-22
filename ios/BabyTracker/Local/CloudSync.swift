@@ -52,9 +52,68 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
                 setStatus("Sign in to iCloud in the Settings app to back up and sync")
                 return
             }
+            await identify()
             if running { await fetch() }
             updateStatus()
         }
+    }
+
+    private func identify() async {
+        if let id = try? await container?.userRecordID() { AppMode.userID = id.recordName }
+    }
+
+    /// Whether the owner limited this person to adding (kept on the invitation,
+    /// which only the owner can change).
+    static func isAddOnly(_ share: CKShare) -> Bool {
+        (share["addOnly"] as? [String] ?? []).contains(AppMode.userID)
+    }
+
+    private func shareRecord(babyID: Int64) async throws -> CKShare? {
+        guard let container else { throw CKError(.badContainer) }
+        let id = CKRecord.ID(recordName: CKRecordNameZoneWideShare, zoneID: SyncStore.zoneID("baby-\(babyID)"))
+        do {
+            return try await container.privateCloudDatabase.record(for: id) as? CKShare
+        } catch let error as CKError where error.code == .unknownItem || error.code == .zoneNotFound {
+            return nil
+        }
+    }
+
+    enum Role: String, CaseIterable { case full, add, view }
+
+    struct Person: Identifiable {
+        let id: String
+        let name: String
+        let joined: Bool
+        var role: Role
+    }
+
+    /// The people a child is shared with (for the owner).
+    func people(babyID: Int64) async throws -> [Person] {
+        guard let share = try await shareRecord(babyID: babyID) else { return [] }
+        let addOnly = Set(share["addOnly"] as? [String] ?? [])
+        return share.participants.enumerated().compactMap { index, p in
+            guard p.role != .owner else { return nil }
+            let who = p.userIdentity
+            var name = who.nameComponents.map { PersonNameComponentsFormatter().string(from: $0) } ?? ""
+            if name.isEmpty { name = who.lookupInfo?.emailAddress ?? who.lookupInfo?.phoneNumber ?? "Invited person" }
+            let user = who.userRecordID?.recordName
+            let role: Role = p.permission == .readOnly ? .view : user.map(addOnly.contains) == true ? .add : .full
+            return Person(id: user ?? "invited-\(index)", name: name,
+                          joined: user != nil && p.acceptanceStatus == .accepted, role: role)
+        }
+    }
+
+    func setRole(_ role: Role, for person: String, babyID: Int64) async throws {
+        guard let container, let share = try await shareRecord(babyID: babyID),
+              let p = share.participants.first(where: { $0.userIdentity.userRecordID?.recordName == person }) else {
+            throw CKError(.unknownItem)
+        }
+        var addOnly = Set(share["addOnly"] as? [String] ?? [])
+        if role == .add { addOnly.insert(person) } else { addOnly.remove(person) }
+        share["addOnly"] = addOnly.sorted()
+        p.permission = role == .view ? .readOnly : .readWrite
+        let result = try await container.privateCloudDatabase.modifyRecords(saving: [share], deleting: [])
+        _ = try result.saveResults[share.recordID]?.get()
     }
 
     func fetch() async {
@@ -128,8 +187,10 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
     func accept(_ invitation: CKShare.Metadata) async throws {
         guard let container, invitation.participantRole != .owner else { return }
         _ = try await container.accept(invitation)
+        await identify()
         let zone = invitation.share.recordID.zoneID
-        try store.setShared(zone.zoneName, owner: zone.ownerName, writable: invitation.participantPermission == .readWrite)
+        try store.setShared(zone.zoneName, owner: zone.ownerName, writable: invitation.participantPermission == .readWrite,
+                            addOnly: Self.isAddOnly(invitation.share))
         AppMode.isLocal = true
         start()
         await fetch()
@@ -203,9 +264,10 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
                 if shared {
                     for r in records {
                         // the invitation itself says what this person may do
-                        let permission = (r as? CKShare)?.currentUserParticipant?.permission
+                        let share = r as? CKShare
                         try store.setShared(r.recordID.zoneID.zoneName, owner: r.recordID.zoneID.ownerName,
-                                            writable: permission.map { $0 == .readWrite })
+                                            writable: share?.currentUserParticipant.map { $0.permission == .readWrite },
+                                            addOnly: share.map(Self.isAddOnly))
                     }
                 } else {
                     // a child now shared with this person is read from the owner's zone only

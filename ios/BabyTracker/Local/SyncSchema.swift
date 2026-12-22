@@ -43,6 +43,7 @@ enum SyncSchema {
             }
         }
         try db.exec(sql)
+        db.addColumn("sync_zones", "addonly", "INTEGER NOT NULL DEFAULT 0")
         // data logged before sync existed gets uploaded too
         if first { try markAll(in: db) }
     }

@@ -103,19 +103,23 @@ enum LocalAPI {
 
     private static func ok(_ body: Any) -> Reply { Reply(status: 200, body: body) }
 
-    /// nil: this person's own child. Otherwise whether they may change it.
-    static func sharedAccess(_ babyID: Int64) throws -> Bool? {
-        try db.one("SELECT writable FROM sync_zones WHERE zone = ?", ["baby-\(babyID)"]).map { $0["writable"] as? Int64 == 1 }
+    /// nil: this person's own child. Otherwise what they were allowed: `writable`
+    /// false is view only; `addOnly` means they may add, and change only what
+    /// they added.
+    static func sharedAccess(_ babyID: Int64) throws -> (writable: Bool, addOnly: Bool)? {
+        try db.one("SELECT writable, addonly FROM sync_zones WHERE zone = ?", ["baby-\(babyID)"])
+            .map { ($0["writable"] as? Int64 == 1, $0["addonly"] as? Int64 == 1) }
     }
 
     /// Changes a person a child was shared with may not make.
     private static func refusal(_ method: String, _ name: String, _ args: [String], _ b: [String: Any]) throws -> Reply? {
         guard method != "GET" else { return nil }
-        var baby: Int64?
+        var baby: Int64?, row: [String: Any]?
         switch name {
         case "entries", "appointments":
             if let first = args.first, let id = Int64(first) {
-                baby = try db.one("SELECT baby_id FROM \(name) WHERE id = ?", [id])?["baby_id"] as? Int64
+                row = try db.one("SELECT * FROM \(name) WHERE id = ?", [id])
+                baby = row?["baby_id"] as? Int64
             } else {
                 baby = try? asInt(b["baby_id"], "baby_id")
             }
@@ -123,11 +127,30 @@ enum LocalAPI {
         case "babies", "restore", "schedule": baby = args.first.flatMap { Int64($0) }
         default: break
         }
-        guard let baby, let writable = try sharedAccess(baby) else { return nil }
-        if name == "babies", method == "DELETE" {
-            return Reply(status: 403, body: ["error": "Only the person who shared this child can delete them"])
+        func no(_ why: String) -> Reply { Reply(status: 403, body: ["error": why]) }
+        // moving something into another child needs access to that one too
+        if row != nil, let to = try? asInt(b["baby_id"], "baby_id"), to != baby, try sharedAccess(to) != nil {
+            return no("You can't move this to another child")
         }
-        return writable ? nil : Reply(status: 403, body: ["error": "You can view this log, but not change it"])
+        guard let baby, let access = try sharedAccess(baby) else { return nil }
+        if name == "babies", method == "DELETE" { return no("Only the person who shared this child can delete them") }
+        if !access.writable { return no("You can view this log, but not change it") }
+        guard access.addOnly else { return nil }
+        let refused = no("You can add to this log and change only what you added")
+        switch name {
+        case "entries", "appointments":
+            guard !args.isEmpty else { return nil } // adding
+            guard let row else { return nil }       // gone: the route says so
+            let me = AppMode.userID
+            if !me.isEmpty, row["author"] as? String == me { return nil }
+            // whoever is looking after the baby can end a running sleep (or log a wake in it)
+            if name == "entries", method == "PUT", row["end"] is NSNull, timerTypes.contains(row["type"] as? String ?? ""),
+               Set(b.keys).isSubset(of: ["id", "baby_id", "end", "data"]) { return nil }
+            return refused
+        case "import": return nil
+        case "schedule": return Set(b.keys).isSubset(of: ["rinsed_at", "wake_today"]) ? nil : refused
+        default: return refused
+        }
     }
 
     static func nowMS() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
@@ -340,7 +363,9 @@ enum LocalAPI {
         try purgeDeleted()
         let babies: [[String: Any]] = try db.query("SELECT * FROM babies WHERE deleted_at IS NULL ORDER BY created_at, id").map {
             var d = babyDict($0)
-            if let writable = try sharedAccess($0["id"] as! Int64) { d["shared"] = true; d["readonly"] = !writable }
+            if let access = try sharedAccess($0["id"] as! Int64) {
+                d["shared"] = true; d["readonly"] = !access.writable; d["addonly"] = access.addOnly
+            }
             return d
         }
         let deleted: [[String: Any]] = try db.query(
@@ -390,8 +415,8 @@ enum LocalAPI {
         let type = e["type"] as! String
         if (e["end"] ?? nil) == nil, !timerTypes.contains(type) { e["end"] = e["start"] }
         let id = try newID("entries"), t = nowMS()
-        try db.run("INSERT INTO entries (id,baby_id,type,start,end,data,note,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                   [id, babyID, type, e["start"]!, e["end"] ?? nil, (e["data"] ?? nil) ?? "{}", e["note"] ?? nil, user, t, t])
+        try db.run("INSERT INTO entries (id,baby_id,type,start,end,data,note,created_by,created_at,updated_at,author) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                   [id, babyID, type, e["start"]!, e["end"] ?? nil, (e["data"] ?? nil) ?? "{}", e["note"] ?? nil, user, t, t, AppMode.userID])
         return entryDict(try db.one("SELECT * FROM entries WHERE id=?", [id]))
     }
 
@@ -455,7 +480,7 @@ enum LocalAPI {
         try db.transaction { run in
             for var r in rows {
                 r[0] = Int64.random(in: 1..<(1 << 53))
-                try run("INSERT INTO entries (id,baby_id,type,start,end,data,note,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)", r)
+                try run("INSERT INTO entries (id,baby_id,type,start,end,data,note,created_by,created_at,updated_at,author) VALUES (?,?,?,?,?,?,?,?,?,?,?)", r + [AppMode.userID])
             }
         }
         return ["added": rows.count, "duplicates": dupes, "errors": errors, "rejected": items.count - rows.count - dupes]
@@ -607,8 +632,8 @@ enum LocalAPI {
         guard try babyExists(babyID) else { throw BadRequest("unknown baby") }
         let a = try appointmentFields(b)
         let id = try newID("appointments"), t = nowMS()
-        try db.run("INSERT INTO appointments (id,baby_id,start,title,location,notes,created_by,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                   [id, babyID, a["start"]!, a["title"]!, a["location"] ?? nil, a["notes"] ?? nil, user, t, t])
+        try db.run("INSERT INTO appointments (id,baby_id,start,title,location,notes,created_by,created_at,updated_at,author) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                   [id, babyID, a["start"]!, a["title"]!, a["location"] ?? nil, a["notes"] ?? nil, user, t, t, AppMode.userID])
         return try db.one("SELECT * FROM appointments WHERE id=?", [id]) ?? [:]
     }
 

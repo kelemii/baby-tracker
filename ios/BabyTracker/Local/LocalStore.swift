@@ -74,10 +74,19 @@ final class LocalStore {
             );
             CREATE INDEX IF NOT EXISTS ix_appt_baby_start ON appointments(baby_id, start);
             """)
+        // added after the first version of these tables
+        for table in ["entries", "appointments"] { addColumn(table, "author", "TEXT") }
         do { try SyncSchema.install(in: self) } catch { assertionFailure("sync tables: \(error)") }
     }
 
     deinit { sqlite3_close(db) }
+
+    func addColumn(_ table: String, _ column: String, _ type: String) {
+        let have = (try? query("PRAGMA table_info(\(table))")) ?? []
+        if !have.contains(where: { $0["name"] as? String == column }) {
+            try? exec("ALTER TABLE \(table) ADD COLUMN \(column) \(type)")
+        }
+    }
 
     // MARK: running statements
 

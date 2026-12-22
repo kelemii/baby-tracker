@@ -29,6 +29,16 @@ final class Sharing: NSObject, UICloudSharingControllerDelegate {
         }
     }
 
+    /// The list of people and what each may do.
+    func presentPeople(babyID: Int64) -> [String: Any] {
+        guard let row = try? LocalStore.shared.one("SELECT name FROM babies WHERE id = ?", [babyID]),
+              let name = row["name"] as? String,
+              var top = Self.window?.rootViewController else { return ["ok": false, "message": "Choose a child first"] }
+        while let next = top.presentedViewController { top = next }
+        top.present(UIHostingController(rootView: PeopleView(babyID: babyID, childName: name)), animated: true)
+        return ["ok": true]
+    }
+
     private static var window: UIWindow? {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
     }

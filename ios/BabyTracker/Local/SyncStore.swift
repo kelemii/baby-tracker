@@ -19,9 +19,9 @@ struct SyncStore {
         Table(name: "babies", type: "Baby", prefix: "b", key: "id",
               text: ["name", "birth", "settings"], int: ["created_at", "deleted_at"]),
         Table(name: "entries", type: "Entry", prefix: "e", key: "id",
-              text: ["type", "data", "note", "created_by"], int: ["baby_id", "start", "end", "created_at", "updated_at"]),
+              text: ["type", "data", "note", "created_by", "author"], int: ["baby_id", "start", "end", "created_at", "updated_at"]),
         Table(name: "appointments", type: "Appointment", prefix: "a", key: "id",
-              text: ["title", "location", "notes", "created_by"], int: ["baby_id", "start", "created_at", "updated_at"]),
+              text: ["title", "location", "notes", "created_by", "author"], int: ["baby_id", "start", "created_at", "updated_at"]),
         Table(name: "settings", type: "Setting", prefix: "s-", key: "key", text: ["value"], int: []),
     ]
 
@@ -48,10 +48,12 @@ struct SyncStore {
         return out
     }
 
-    /// Remembers a zone someone shared. Without `writable`, what's known is kept.
-    func setShared(_ zone: String, owner: String, writable: Bool? = nil) throws {
-        let w = writable ?? sharedZones()[zone]?.writable ?? true
-        try db.run("INSERT OR REPLACE INTO sync_zones (zone, owner, writable) VALUES (?, ?, ?)", [zone, owner, w])
+    /// Remembers a zone someone shared. What isn't given is kept as it was.
+    func setShared(_ zone: String, owner: String, writable: Bool? = nil, addOnly: Bool? = nil) throws {
+        let row = try db.one("SELECT writable, addonly FROM sync_zones WHERE zone = ?", [zone])
+        let w = writable ?? (row.map { $0["writable"] as? Int64 == 1 } ?? true)
+        let a = addOnly ?? (row?["addonly"] as? Int64 == 1)
+        try db.run("INSERT OR REPLACE INTO sync_zones (zone, owner, writable, addonly) VALUES (?, ?, ?, ?)", [zone, owner, w, a])
     }
 
     /// Drops changes that may not be uploaded (view only).

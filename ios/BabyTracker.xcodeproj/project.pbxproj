@@ -28,6 +28,7 @@
 		8DA7960FE6EE711AE58A5CB6 /* BabyTrackerWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DFF2F1B4CD55940AFE74BA76 /* BabyTrackerWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		902CAF760996D559405B964D /* Sharing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 154B579C2280E9CD5E6B3085 /* Sharing.swift */; };
 		968D6442C10CF0159C45EF7D /* SyncSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9788A02D59355C5EBAEBA94B /* SyncSchema.swift */; };
+		AB20E94DD72774EA369ED8F2 /* PeopleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D692169A6DB3C266F34CD0F /* PeopleView.swift */; };
 		B87643FFEB42B2E14BB1C700 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5059D7DE7F581BF136621576 /* Foundation.framework */; };
 		B925D223D0618A17E14C1509 /* ServerImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32619E06AA7413AE8F7DC140 /* ServerImport.swift */; };
 		BCB6271023D3847FF90C0FF2 /* LocalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3F2B2E66FF3D7110A7B376 /* LocalStore.swift */; };
@@ -67,6 +68,7 @@
 /* Begin PBXFileReference section */
 		06D86E99603BE7E614AE716A /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		07733FA26C5EE7404F292C60 /* BabyTrackerWidget.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = BabyTrackerWidget.entitlements; sourceTree = "<group>"; };
+		0D692169A6DB3C266F34CD0F /* PeopleView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = PeopleView.swift; sourceTree = "<group>"; };
 		0EBFCAFF94BE0B29DF239B7F /* BabyTracker.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = BabyTracker.entitlements; sourceTree = "<group>"; };
 		154B579C2280E9CD5E6B3085 /* Sharing.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Sharing.swift; sourceTree = "<group>"; };
 		1D1A8A7C802D1660BBAAA412 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -209,6 +211,7 @@
 				F3585271812C33D06C486C98 /* ImportStore.swift */,
 				32619E06AA7413AE8F7DC140 /* ServerImport.swift */,
 				154B579C2280E9CD5E6B3085 /* Sharing.swift */,
+				0D692169A6DB3C266F34CD0F /* PeopleView.swift */,
 			);
 			name = Local;
 			path = Local;
@@ -336,6 +339,7 @@
 				F2B3067BCDC757B048DD683A /* ImportStore.swift in Sources */,
 				B925D223D0618A17E14C1509 /* ServerImport.swift in Sources */,
 				902CAF760996D559405B964D /* Sharing.swift in Sources */,
+				AB20E94DD72774EA369ED8F2 /* PeopleView.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

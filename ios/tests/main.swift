@@ -137,5 +137,25 @@ let shownBaby = ((call("GET", "state").body as! [String: Any])["babies"] as! [[S
 check(shownBaby?["readonly"] as? Bool == true, "the screens are told it is view only")
 check(try! a.pending(shared: true).saves.isEmpty, "nothing is uploaded from a view-only phone")
 
+// ---------- add only ----------
+AppMode.userID = "grandma"
+try! a.setShared("baby-\(copied)", owner: "someone", writable: true, addOnly: true)
+let theirsID = ImportStore.localID(7, 2)
+r = call("POST", "entries", ["baby_id": copied, "type": "diaper", "start": now, "data": ["kind": "wet"]])
+check(r.status == 201, "add only can add")
+let mine = (r.body as! [String: Any])["id"] as! Int64
+check(call("PUT", "entries/\(mine)", ["baby_id": copied, "note": "mine"]).status == 200, "and change their own")
+check(call("PUT", "entries/\(theirsID)", ["baby_id": copied, "note": "x"]).status == 403, "but not someone else's note")
+check(call("DELETE", "entries/\(theirsID)").status == 403, "or delete it")
+check(call("PUT", "entries/\(theirsID)", ["id": theirsID, "baby_id": copied, "end": now, "data": ["wakes": []]]).status == 200, "they can end a running sleep")
+check(call("PUT", "entries/\(theirsID)", ["baby_id": copied, "end": NSNull(), "data": ["wakes": []]]).status == 403, "but not reopen a finished one")
+check(call("PUT", "schedule/\(copied)", ["rinsed_at": now]).status == 200, "they can mark bottles rinsed")
+check(call("PUT", "schedule/\(copied)", ["naps": 1]).status == 403, "but not change plan settings")
+check(call("DELETE", "entries/\(mine)").status == 200, "and delete their own")
+try! a.setShared("baby-\(copied)", owner: "someone")
+check(try! LocalAPI.sharedAccess(copied)!.addOnly, "a later sync keeps the role")
+try! a.setShared("baby-\(copied)", owner: "someone", addOnly: false)
+check(call("DELETE", "entries/\(theirsID)").status == 200, "full access can delete anything")
+
 print(fails == 0 ? "ALL PASSED" : "\(fails) FAILED")
 exit(fails == 0 ? 0 : 1)

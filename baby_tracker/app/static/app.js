@@ -187,6 +187,10 @@ async function refresh() {
   try { await loadState(); render(); } catch (e) { console.error(e); }
 }
 
+// Inside the app on its own, a change can be refused (someone with view-only or
+// add-only access): say why, also for buttons that don't handle errors.
+window.addEventListener('unhandledrejection', (ev) => { if (localApi() && ev.reason?.message) toast(ev.reason.message); });
+
 async function save(entry) {
   const body = { ...entry, baby_id: S.babyId };
   const res = entry.id ? await api('PUT', `entries/${entry.id}`, body) : await api('POST', 'entries', body);
@@ -453,6 +457,7 @@ function renderSettings() {
     const r = await nativeSend({ type: 'share', baby: S.babyId });
     if (!r?.ok) toast(r?.message || "Couldn't share");
   });
+  $('#peopleBaby')?.addEventListener('click', () => nativeSend({ type: 'people', baby: S.babyId }));
   $('#importServer')?.addEventListener('click', async (ev) => {
     const btn = ev.currentTarget;
     btn.disabled = true; btn.textContent = 'Copying…';
