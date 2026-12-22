@@ -15,7 +15,7 @@ final class Sharing: NSObject, UICloudSharingControllerDelegate {
               let name = row["name"] as? String else { return ["ok": false, "message": "Choose a child first"] }
         do {
             let (share, container) = try await CloudSync.shared.share(babyID: babyID, name: name)
-            title = "\\(name)'s log"
+            title = "\(name)'s log"
             let sheet = UICloudSharingController(share: share, container: container)
             sheet.availablePermissions = [.allowPrivate, .allowReadOnly, .allowReadWrite]
             sheet.delegate = self
@@ -25,7 +25,7 @@ final class Sharing: NSObject, UICloudSharingControllerDelegate {
             top.present(sheet, animated: true)
             return ["ok": true]
         } catch {
-            return ["ok": false, "message": "Couldn't share: \\(error.localizedDescription)"]
+            return ["ok": false, "message": "Couldn't share: \(error.localizedDescription)"]
         }
     }
 
