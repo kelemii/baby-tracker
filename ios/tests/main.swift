@@ -48,6 +48,9 @@ check(r.status == 400, "deleting needs the name")
 r = call("DELETE", "babies/\(baby)?confirm=theo")
 check(r.status == 200, "delete the baby (restorable)")
 check(((call("GET", "state").body as! [String: Any])["babies"] as! [Any]).isEmpty, "deleted baby is hidden")
+check((call("GET", "entries?baby_id=\(baby)").body as! [Any]).isEmpty && (call("GET", "appointments?baby_id=\(baby)").body as! [Any]).isEmpty
+      && (try! String(contentsOf: LocalAPI.exportCSV(babyID: baby), encoding: .utf8)).components(separatedBy: "\r\n").filter { !$0.isEmpty }.count == 1,
+      "and so are its entries, appointments and export, also when asked for by number")
 r = call("POST", "restore/\(baby)")
 check(r.status == 200 && ((call("GET", "state").body as! [String: Any])["babies"] as! [Any]).count == 1, "restore brings it back")
 let csv = try! String(contentsOf: LocalAPI.exportCSV(babyID: baby), encoding: .utf8)

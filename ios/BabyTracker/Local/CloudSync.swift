@@ -354,7 +354,8 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
     func accept(_ invitation: CKShare.Metadata) async throws {
         guard let container, invitation.participantRole != .owner else { return }
         // joining someone's log changes what is on this phone: keep a copy of how it was
-        if (try? LocalStore.shared.one("SELECT 1 FROM babies LIMIT 1")) ?? nil != nil { try? Backup.make("before-join") }
+        let hasLog = !((try? LocalStore.shared.query("SELECT 1 FROM babies LIMIT 1")) ?? []).isEmpty
+        if hasLog { _ = try? Backup.make("before-join") }
         _ = try await container.accept(invitation)
         await identify()
         learnName(invitation.share)

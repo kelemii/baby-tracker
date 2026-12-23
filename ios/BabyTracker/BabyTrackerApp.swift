@@ -31,7 +31,7 @@ struct BabyTrackerApp: App {
             switch phase {
             case .active:
                 // the daily copy of the log kept on this iPhone (see Backup)
-                if model.local { DispatchQueue.global(qos: .utility).async { Backup.runIfDue() } }
+                if model.local { DispatchQueue.global(qos: .utility).async { _ = Backup.runIfDue() } }
                 Task {
                     if model.config != nil || model.local { await Reminders.requestPermissionIfNeeded() }
                     await Reminders.refresh()
