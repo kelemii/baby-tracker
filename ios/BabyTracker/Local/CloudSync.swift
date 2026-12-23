@@ -6,6 +6,10 @@ import WidgetKit
 /// Keeps the on-phone database and the private iCloud database the same, using
 /// Apple's sync engine (it handles retries, batching and push notifications).
 /// Not part of the widget.
+///
+/// The list of changes waiting to be uploaded lives in the database
+/// (sync_outbox), not in the engine: `push` hands the engine that list again
+/// whenever something changes, so nothing is lost if the engine forgets.
 final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
     static let shared = CloudSync()
     /// Posted on the main thread when changes from iCloud were applied.
@@ -13,10 +17,23 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
 
     private let store = SyncStore(db: .shared)
     private let lock = NSLock()
+    private let work = DispatchQueue(label: "naplet.sync")
+    // everything below is read and written with `lock` held
     /// This person's own children, and those shared with them.
     private var own: CKSyncEngine?
     private var theirs: CKSyncEngine?
     private var failure: String?
+    /// Own zones known to exist in iCloud, so they aren't created again with every upload.
+    private var madeZones = Set<String>()
+    private var sending: Task<Void, Never>?
+    private var reverting = false
+    /// Shared zones whose "view only" was checked against the invitation in this run.
+    private var rechecked = Set<String>()
+
+    private func locked<T>(_ body: () -> T) -> T {
+        lock.lock(); defer { lock.unlock() }
+        return body()
+    }
 
     private func stateURL(shared: Bool) -> URL {
         LocalStore.fileURL.deletingLastPathComponent().appendingPathComponent(shared ? "sync-state-shared.json" : "sync-state.json")
@@ -27,8 +44,7 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
     }
 
     private func engines() -> [CKSyncEngine] {
-        lock.lock(); defer { lock.unlock() }
-        return [own, theirs].compactMap { $0 }
+        locked { [own, theirs].compactMap { $0 } }
     }
 
     private func makeEngine(_ database: CKDatabase, shared: Bool) -> CKSyncEngine {
@@ -44,6 +60,12 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         let running = own != nil
         if !running {
             moveIfNeeded()
+            if AppMode.syncRefetch {
+                // something from iCloud couldn't be stored last time: ask for everything again
+                try? FileManager.default.removeItem(at: stateURL(shared: false))
+                try? FileManager.default.removeItem(at: stateURL(shared: true))
+                AppMode.syncRefetch = false
+            }
             own = makeEngine(container.privateCloudDatabase, shared: false)
             theirs = makeEngine(container.sharedCloudDatabase, shared: true)
         }
@@ -53,12 +75,15 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
             Task { await seedSchema(container) }
         }
         Task {
-            if (try? await container.accountStatus()) != .available {
+            let status = try? await container.accountStatus()
+            guard status == .available else {
                 setStatus("Sign in to iCloud in the Settings app to back up and sync")
+                // with nothing of this phone's in iCloud there is nothing to be behind on
+                if status == .noAccount, store.neverSynced { purge() }
                 return
             }
             await identify()
-            if running { await fetch() }
+            if await fetch(), !AppMode.syncRefetch { purge() }
             updateStatus()
         }
     }
@@ -103,14 +128,26 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         }
     }
 
-    private func identify() async {
-        if let id = try? await container?.userRecordID() { AppMode.userID = id.recordName }
+    /// Learns who is signed in to iCloud. True if it is someone else than
+    /// before: then nothing of the previous person's is uploaded by itself.
+    @discardableResult
+    private func identify() async -> Bool {
+        guard let id = try? await container?.userRecordID() else { return false }
+        let before = AppMode.userID
+        AppMode.userID = id.recordName
+        guard !before.isEmpty, before != id.recordName else { return false }
+        try? store.otherAccount()
+        locked { madeZones.removeAll() }
+        applied()
+        return true
     }
 
     /// Whether the owner limited this person to adding (kept on the invitation,
     /// which only the owner can change).
     static func isAddOnly(_ share: CKShare) -> Bool {
-        (share["addOnly"] as? [String] ?? []).contains(AppMode.userID)
+        let limited = share["addOnly"] as? [String] ?? []
+        // while iCloud hasn't said who this is, give no more than the owner gave anyone they limited
+        return AppMode.userID.isEmpty ? !limited.isEmpty : limited.contains(AppMode.userID)
     }
 
     private func shareRecord(babyID: Int64) async throws -> CKShare? {
@@ -164,7 +201,7 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
     /// A notification for what someone else logged, then the reminders are
     /// re-timed, since they follow what everyone logs.
     private func tell(_ news: [SyncStore.News]) async {
-        if Reminders.isOn(.others), await Reminders.permission() == "granted" {
+        if !news.isEmpty, Reminders.isOn(.others), await Reminders.permission() == "granted" {
             let items = news.count > 3
                 ? [SyncStore.News(child: news[0].child, text: "\(news.count) new things were logged")] : news
             for item in items {
@@ -187,29 +224,57 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         AppMode.userName = name
     }
 
-    func fetch() async {
-        for engine in engines() { try? await engine.fetchChanges() }
+    /// Asks iCloud for what is new. True if it answered for every database.
+    @discardableResult
+    func fetch() async -> Bool {
+        let all = engines()
+        var ok = !all.isEmpty
+        for engine in all {
+            do { try await engine.fetchChanges() } catch { ok = false }
+        }
+        return ok
     }
 
-    /// Hands the engines everything waiting to be uploaded.
+    /// Removes for good the children that were deleted more than 30 days ago.
+    /// Doing so removes them from iCloud and from every phone, so it is only
+    /// done when this phone has just heard from iCloud: a phone that was
+    /// switched off for a month can't know the child was brought back since.
+    private func purge() {
+        guard (try? LocalAPI.purgeDeleted()) == true else { return }
+        applied()
+        push()
+    }
+
+    /// Hands the engines everything waiting to be uploaded. Returns at once;
+    /// the list is read off the main thread.
     func push() {
+        work.async { self.pushNow(sendAfter: true) }
+    }
+
+    private func pushNow(sendAfter: Bool) {
         var any = false
         for engine in engines() {
             let shared = engine.database.databaseScope == .shared
             guard let p = try? store.pending(shared: shared) else { continue }
-            var database: [CKSyncEngine.PendingDatabaseChange] = p.zones.map { .saveZone(CKRecordZone(zoneID: $0)) }
+            let known = locked { madeZones }
+            var database: [CKSyncEngine.PendingDatabaseChange] = p.zones
+                .filter { !known.contains($0.zoneName) }.map { .saveZone(CKRecordZone(zoneID: $0)) }
             database += p.deletedZones.map { .deleteZone($0) }
+            locked { for zone in p.deletedZones { madeZones.remove(zone.zoneName) } }
             engine.state.add(pendingDatabaseChanges: database)
             engine.state.add(pendingRecordZoneChanges: p.saves.map { .saveRecord($0) } + p.deletes.map { .deleteRecord($0) })
             any = any || !database.isEmpty || !p.saves.isEmpty || !p.deletes.isEmpty
+            if !p.refused.isEmpty {
+                let zones = p.refused
+                Task.detached { await self.revert(zones) }
+            }
         }
         updateStatus()
-        if any { sendSoon() }
+        if any, sendAfter { sendSoon() }
     }
 
     /// Left alone, the engine uploads when iOS thinks it's a good moment, which
     /// can be many minutes. Ask for it a couple of seconds after a change.
-    private var sending: Task<Void, Never>?
     private func sendSoon() {
         lock.lock(); defer { lock.unlock() }
         sending?.cancel()
@@ -226,7 +291,7 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
             do {
                 try await engine.sendChanges()
             } catch let error as CKError where error.code != .partialFailure && error.code != .operationCancelled {
-                failure = error.localizedDescription
+                locked { failure = Self.describe(error) }
             } catch {
                 // single records that failed are reported to handleEvent
             }
@@ -234,13 +299,32 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         updateStatus()
     }
 
+    /// Uploads what is waiting right now, without the usual short wait: the
+    /// app is going to the background and may not get another chance soon.
+    func flush() async {
+        guard !engines().isEmpty else { return }
+        locked { sending?.cancel(); sending = nil }
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            work.async { self.pushNow(sendAfter: false); done.resume() }
+        }
+        await send()
+    }
+
+    private static func describe(_ error: CKError) -> String {
+        error.code == .quotaExceeded ? "your iCloud storage is full" : error.localizedDescription
+    }
+
     // MARK: sharing a child
+
+    struct Problem: LocalizedError {
+        let errorDescription: String?
+    }
 
     /// The invitation for one child's zone, made the first time it's shared.
     func share(babyID: Int64, name: String) async throws -> (CKShare, CKContainer) {
         guard let container else { throw CKError(.badContainer) }
         start()
-        await send() // so the other person finds the log there
+        await flush() // so the other person finds the log there
         let database = container.privateCloudDatabase
         let zone = CKRecordZone(zoneID: SyncStore.zoneID("baby-\(babyID)"))
         _ = try await database.modifyRecordZones(saving: [zone], deleting: [])
@@ -262,19 +346,72 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         await identify()
         learnName(invitation.share)
         let zone = invitation.share.recordID.zoneID
-        try store.setShared(zone.zoneName, owner: zone.ownerName, writable: invitation.participantPermission == .readWrite,
-                            addOnly: Self.isAddOnly(invitation.share))
+        guard try store.setShared(zone.zoneName, owner: zone.ownerName, writable: invitation.participantPermission == .readWrite,
+                                  addOnly: Self.isAddOnly(invitation.share)) else {
+            throw Problem(errorDescription: "Someone else already shares this child with you. Ask them to stop sharing first.")
+        }
         AppMode.isLocal = true
         start()
         await fetch()
         applied()
     }
 
+    // MARK: changes iCloud will not take
+
+    /// Changes are waiting for a child this person may only view. They can
+    /// never be uploaded, and left alone this phone would show things nobody
+    /// else sees. So, once the invitation confirms it is view only, they are
+    /// undone: the owner's version comes back, and what was added here goes.
+    private func revert(_ zones: [CKRecordZone.ID]) async {
+        guard let database = container?.sharedCloudDatabase else { return }
+        let free: Bool = locked {
+            if reverting { return false }
+            reverting = true
+            return true
+        }
+        guard free else { return } // one at a time
+        defer { locked { reverting = false } }
+        var undone = 0, child = "this child"
+        for zone in zones {
+            let shareID = CKRecord.ID(recordName: CKRecordNameZoneWideShare, zoneID: zone)
+            // can't ask right now: they stay waiting, and this is tried again
+            guard let share = try? await database.record(for: shareID) as? CKShare else { continue }
+            if share.currentUserParticipant?.permission == .readWrite {
+                // allowed after all. Once per run, so a server that keeps refusing can't make this go round forever.
+                guard locked({ rechecked.insert(zone.zoneName).inserted }) else { continue }
+                _ = try? store.setShared(zone.zoneName, owner: zone.ownerName, writable: true, addOnly: Self.isAddOnly(share))
+                push()
+                continue
+            }
+            let ids = store.changes(in: zone)
+            for start in stride(from: 0, to: ids.count, by: 200) {
+                let some = Array(ids[start..<min(start + 200, ids.count)])
+                guard let found = try? await database.records(for: some) else { break }
+                for id in some {
+                    switch found[id] {
+                    case .success(let record)?:
+                        if (try? store.revert(id, to: record)) != nil { undone += 1 }
+                    case .failure(let error as CKError)? where error.code == .unknownItem:
+                        if (try? store.revert(id, to: nil)) != nil { undone += 1 }
+                    default:
+                        break // tried again later
+                    }
+                }
+            }
+            if let id = Int64(zone.zoneName.dropFirst(5)),
+               let name = (try? store.db.one("SELECT name FROM babies WHERE id = ?", [id]))?["name"] as? String { child = name }
+        }
+        guard undone > 0 else { return }
+        AppMode.notice = "You can only view \(child)'s log now, so \(undone) change\(undone == 1 ? "" : "s") you made on this iPhone \(undone == 1 ? "was" : "were") undone."
+        applied()
+        updateStatus()
+    }
+
     // MARK: status shown in Settings
 
     private func updateStatus() {
         let waiting = store.waiting
-        if let failure {
+        if let failure = locked({ failure }) {
             setStatus("iCloud problem: \(failure)")
         } else if waiting > 0 {
             setStatus("Waiting to upload \(waiting) change\(waiting == 1 ? "" : "s") to iCloud")
@@ -297,8 +434,25 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
 
     // MARK: engine
 
+    /// Stores what iCloud sent. The engine won't send it again, so if the
+    /// database is busy this waits and retries before giving up.
+    private func keep(_ records: [CKRecord], _ deletions: [CKRecord.ID]) async throws {
+        var wait: UInt64 = 300_000_000
+        for attempt in 1...4 {
+            do {
+                try store.apply(records, deletions: deletions)
+                return
+            } catch {
+                if attempt == 4 { throw error }
+                try? await Task.sleep(nanoseconds: wait)
+                wait *= 3
+            }
+        }
+    }
+
     func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {
         let shared = syncEngine.database.databaseScope == .shared
+        var fetched = false // the event carries data from iCloud that it will not send again
         do {
             switch event {
             case .stateUpdate(let e):
@@ -306,43 +460,71 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
 
             case .accountChange(let e):
                 if shared { break } // handled once, by the engine for own children
+                locked { madeZones.removeAll(); rechecked.removeAll() }
                 switch e.changeType {
                 case .signIn:
+                    // also sent the first time the engine runs on this phone
+                    if await identify() { break } // another person: their iCloud doesn't get this log by itself
                     try SyncSchema.markAll(in: store.db)
                     push()
                 case .signOut:
-                    store.forgetServer()
+                    // what is known about the server is kept: the same person usually signs in again
                     setStatus("Signed out of iCloud. Your log is still on this iPhone.")
                 case .switchAccounts:
-                    // one family's log is never uploaded to another account by itself
-                    store.forgetServer()
-                    try store.db.run("DELETE FROM sync_outbox")
-                    for zone in store.sharedZones().keys { try store.applyZoneDeletion(zone) }
+                    try store.otherAccount()
+                    AppMode.userID = ""
+                    applied()
                 @unknown default:
                     break
                 }
 
             case .fetchedDatabaseChanges(let e):
+                fetched = true
+                var reupload = false
                 if shared {
                     for m in e.modifications { try store.setShared(m.zoneID.zoneName, owner: m.zoneID.ownerName) }
+                } else {
+                    locked { for m in e.modifications { madeZones.insert(m.zoneID.zoneName) } }
                 }
-                // in the shared database a removed zone means access was taken away
-                for d in e.deletions where shared || store.sharedZones()[d.zoneID.zoneName] == nil {
-                    try store.applyZoneDeletion(d.zoneID.zoneName)
+                let theirs = store.sharedZones()
+                for d in e.deletions {
+                    let zone = d.zoneID.zoneName
+                    locked { _ = madeZones.remove(zone) }
+                    if shared {
+                        // a removed zone means access was taken away (by the person who shared it, not a namesake)
+                        if theirs[zone]?.owner == d.zoneID.ownerName { try store.applyZoneDeletion(zone) }
+                    } else if theirs[zone] != nil {
+                        continue // that child is read from its owner's zone
+                    } else if d.reason == .encryptedDataReset {
+                        // iCloud lost the data, the phone didn't: the log is uploaded again, never deleted
+                        try store.reupload(zone: zone)
+                        reupload = true
+                    } else {
+                        try store.applyZoneDeletion(zone)
+                    }
                 }
                 if !e.deletions.isEmpty { applied() }
+                if reupload { push() }
 
             case .fetchedRecordZoneChanges(let e):
+                fetched = true
                 var records = e.modifications.map(\.record), deletions = e.deletions.map(\.recordID)
                 if shared {
-                    for r in records {
-                        // the invitation itself says what this person may do
-                        let share = r as? CKShare
-                        learnName(share)
-                        try store.setShared(r.recordID.zoneID.zoneName, owner: r.recordID.zoneID.ownerName,
-                                            writable: share?.currentUserParticipant.map { $0.permission == .readWrite },
-                                            addOnly: share.map(Self.isAddOnly))
+                    // each zone once, and the invitation itself says what this person may do
+                    var mine = Set<CKRecordZone.ID>()
+                    for zone in Set(records.map(\.recordID.zoneID) + deletions.map(\.zoneID)) {
+                        if try store.setShared(zone.zoneName, owner: zone.ownerName) { mine.insert(zone) }
                     }
+                    for share in records.compactMap({ $0 as? CKShare }) where mine.contains(share.recordID.zoneID) {
+                        learnName(share)
+                        let zone = share.recordID.zoneID
+                        try store.setShared(zone.zoneName, owner: zone.ownerName,
+                                            writable: share.currentUserParticipant.map { $0.permission == .readWrite },
+                                            addOnly: Self.isAddOnly(share))
+                        locked { _ = rechecked.remove(zone.zoneName) }
+                    }
+                    records.removeAll { !mine.contains($0.recordID.zoneID) }
+                    deletions.removeAll { !mine.contains($0.zoneID) }
                 } else {
                     // a child now shared with this person is read from the owner's zone only
                     let elsewhere = store.sharedZones()
@@ -350,19 +532,24 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
                     deletions.removeAll { elsewhere[$0.zoneID.zoneName] != nil }
                 }
                 let news = store.news(in: records)
-                try store.apply(records, deletions: deletions)
+                try await keep(records, deletions)
                 await tell(news)
                 if !e.modifications.isEmpty || !e.deletions.isEmpty { applied() }
+                if shared { push() } // a role that changed may free, or refuse, what is waiting
 
             case .sentDatabaseChanges(let e):
                 for id in e.deletedZoneIDs { try store.deletedZone(id.zoneName) }
-                for f in e.failedZoneSaves { failure = f.error.localizedDescription }
+                locked {
+                    for zone in e.savedZones { madeZones.insert(zone.zoneID.zoneName) }
+                    for f in e.failedZoneSaves { failure = Self.describe(f.error) }
+                }
 
             case .sentRecordZoneChanges(let e):
                 try store.saved(e.savedRecords)
                 try store.deleted(e.deletedRecordIDs)
-                failure = nil
-                for f in e.failedRecordSaves { try handle(f, syncEngine) }
+                locked { failure = nil }
+                for f in e.failedRecordSaves { try handle(f.record.recordID, f.error, syncEngine) }
+                for (id, error) in e.failedRecordDeletes { try handle(id, error, syncEngine, deleting: true) }
                 updateStatus()
 
             case .didFetchChanges, .didSendChanges:
@@ -372,42 +559,58 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
                 break
             }
         } catch {
-            failure = "couldn't save on this phone"
+            if fetched {
+                // the engine believes this phone has it now: fetch everything again at the next launch
+                AppMode.syncRefetch = true
+                locked { failure = "some changes couldn't be saved on this iPhone. Close Naplet and open it again." }
+            } else {
+                locked { failure = "couldn't save on this iPhone" }
+            }
             updateStatus()
         }
     }
 
-    private func handle(_ f: CKSyncEngine.Event.SentRecordZoneChanges.FailedRecordSave, _ engine: CKSyncEngine) throws {
-        let id = f.record.recordID
-        switch f.error.code {
+    /// One record that iCloud did not take.
+    private func handle(_ id: CKRecord.ID, _ error: CKError, _ engine: CKSyncEngine, deleting: Bool = false) throws {
+        let zone = id.zoneID.zoneName
+        let again: CKSyncEngine.PendingRecordZoneChange = deleting ? .deleteRecord(id) : .saveRecord(id)
+        switch error.code {
         case .serverRecordChanged:
-            // changed on another phone too: the later change wins
-            if let server = f.error.serverRecord {
+            // changed on another phone too: merged, or the later change wins
+            if let server = error.serverRecord {
                 try store.apply([server], deletions: [])
                 applied()
                 push()
             }
-        case .permissionFailure:
-            // view only: drop the change and put the owner's version back
-            let zone = id.zoneID.zoneName
+        case .permissionFailure where engine.database.databaseScope == .shared:
+            // view only: what is waiting is undone once the invitation confirms it (see revert)
             try store.setShared(zone, owner: id.zoneID.ownerName, writable: false)
-            try store.discardChanges(in: zone)
-            engine.state.remove(pendingRecordZoneChanges: [.saveRecord(id)])
+            engine.state.remove(pendingRecordZoneChanges: [again])
+            push()
         case .zoneNotFound where engine.database.databaseScope == .shared:
-            try store.applyZoneDeletion(id.zoneID.zoneName)
+            try store.applyZoneDeletion(zone)
             applied()
         case .zoneNotFound:
-            store.forget(id)
-            engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: id.zoneID))])
-            engine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
+            locked { _ = madeZones.remove(zone) }
+            if deleting {
+                try store.deleted([id]) // gone along with its zone
+            } else {
+                store.forget(id)
+                engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: id.zoneID))])
+                engine.state.add(pendingRecordZoneChanges: [again])
+            }
         case .unknownItem:
-            store.forget(id)
-            engine.state.add(pendingRecordZoneChanges: [.saveRecord(id)])
+            if deleting {
+                try store.deleted([id]) // already gone
+            } else {
+                store.forget(id)
+                engine.state.add(pendingRecordZoneChanges: [again])
+            }
         case .networkFailure, .networkUnavailable, .zoneBusy, .serviceUnavailable, .notAuthenticated,
              .requestRateLimited, .operationCancelled, .batchRequestFailed:
-            break // the engine tries these again itself
+            break // the engine tries these again itself, and push() hands them over again
         default:
-            failure = f.error.localizedDescription
+            locked { failure = Self.describe(error) }
         }
     }
 

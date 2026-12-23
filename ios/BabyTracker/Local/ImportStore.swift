@@ -60,8 +60,9 @@ enum ImportStore {
                 guard here.contains(baby) else { return false }   // the child was removed on this phone
                 if let updated = have[id] {
                     if (int(row["updated_at"]) ?? 0) <= updated { return false }
-                    try run("UPDATE \(table) SET baby_id = ?, \(columns.map { "\"\($0)\" = ?" }.joined(separator: ", ")) WHERE id = ?",
-                            [baby] + values + [id])
+                    // not baby_id: each child's log is its own iCloud zone, and entries don't move between them
+                    try run("UPDATE \(table) SET \(columns.map { "\"\($0)\" = ?" }.joined(separator: ", ")) WHERE id = ?",
+                            values + [id])
                 } else {
                     if before.contains(key) { return false }      // deleted on this phone
                     let all = ["id", "baby_id"] + columns

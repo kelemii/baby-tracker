@@ -1,17 +1,18 @@
 import Foundation
 
 /// What iCloud sync needs from the database: a list of changes waiting to be
-/// uploaded, kept by triggers so no write (the app's or the widget's) can be
-/// missed, and the CloudKit bookkeeping for each record.
+/// uploaded, kept by triggers so no write can be missed, and the CloudKit
+/// bookkeeping for each record.
 enum SyncSchema {
     static let now = "CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)"
 
-    /// table, record name prefix, id column, zone (SQL, with %@ for NEW or OLD)
-    static let tables: [(table: String, prefix: String, id: String, zone: String)] = [
-        ("babies", "b", "id", "'baby-' || %@.id"),
-        ("entries", "e", "id", "'baby-' || %@.baby_id"),
-        ("appointments", "a", "id", "'baby-' || %@.baby_id"),
-        ("settings", "s-", "key", "'household'"),
+    /// table, record name prefix, id column, zone (SQL, with %@ for NEW or OLD),
+    /// and when the row itself was last changed (SQL, with %@ for the table)
+    static let tables: [(table: String, prefix: String, id: String, zone: String, changed: String)] = [
+        ("babies", "b", "id", "'baby-' || %@.id", "0"),
+        ("entries", "e", "id", "'baby-' || %@.baby_id", "COALESCE(%@.updated_at, %@.created_at, 0)"),
+        ("appointments", "a", "id", "'baby-' || %@.baby_id", "COALESCE(%@.updated_at, %@.created_at, 0)"),
+        ("settings", "s-", "key", "'household'", "0"),
     ]
 
     private static func mark(_ prefix: String, _ id: String, _ zone: String, _ row: String, deleted: Int) -> String {
@@ -21,8 +22,8 @@ enum SyncSchema {
             + "INSERT INTO sync_outbox (name, zone, deleted, modified) VALUES (\(name), \(z), \(deleted), \(now));"
     }
 
-    static func install(in db: LocalStore) throws {
-        let first = try db.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_outbox'") == nil
+    static func install(_ tx: LocalStore.Tx) throws {
+        let first = try tx.one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_outbox'") == nil
         var sql = """
             CREATE TABLE IF NOT EXISTS sync_flags (id INTEGER PRIMARY KEY CHECK (id = 1), applying INTEGER NOT NULL);
             INSERT OR IGNORE INTO sync_flags VALUES (1, 0);
@@ -42,19 +43,34 @@ enum SyncSchema {
                     + "WHEN \(quiet)\(only) BEGIN \(mark(t.prefix, t.id, t.zone, row, deleted: deleted)) END;\n"
             }
         }
-        try db.exec(sql)
-        db.addColumn("sync_zones", "addonly", "INTEGER NOT NULL DEFAULT 0")
+        try tx.exec(sql)
+        // a transaction that was cut short can't leave this set, but a set flag
+        // would silently stop every upload, so make sure
+        try tx("UPDATE sync_flags SET applying = 0 WHERE applying <> 0")
+        try tx.addColumn("sync_zones", "addonly", "INTEGER NOT NULL DEFAULT 0")
+        // what iCloud last held for the record, to tell which side changed what
+        try tx.addColumn("sync_meta", "base", "TEXT")
         // data logged before sync existed gets uploaded too
-        if first { try markAll(in: db) }
+        if first { try markAll(tx) }
     }
 
-    /// Puts everything on the phone in the upload list.
-    static func markAll(in db: LocalStore) throws {
+    /// Puts everything on the phone (or everything in one zone) in the upload
+    /// list. What is already waiting keeps its place. The time recorded is when
+    /// the row was really last changed, not now: if iCloud holds a newer
+    /// version of something, that one is kept.
+    static func markAll(_ tx: LocalStore.Tx, zone: String? = nil) throws {
         for t in tables {
             let z = t.zone.replacingOccurrences(of: "%@", with: t.table)
-            let only = t.table == "settings" ? " WHERE key IN ('prefs', 'foods')" : ""
-            try db.run("INSERT OR REPLACE INTO sync_outbox (name, zone, deleted, modified) "
-                + "SELECT '\(t.prefix)' || \(t.id), \(z), 0, \(now) FROM \(t.table)\(only)")
+            let changed = t.changed.replacingOccurrences(of: "%@", with: t.table)
+            var filter = t.table == "settings" ? ["key IN ('prefs', 'foods')"] : []
+            if zone != nil { filter.append("\(z) = ?") }
+            try tx("INSERT OR IGNORE INTO sync_outbox (name, zone, deleted, modified) "
+                + "SELECT '\(t.prefix)' || \(t.id), \(z), 0, \(changed) FROM \(t.table)"
+                + (filter.isEmpty ? "" : " WHERE " + filter.joined(separator: " AND ")), zone.map { [$0] } ?? [])
         }
+    }
+
+    static func markAll(in db: LocalStore, zone: String? = nil) throws {
+        try db.transaction { try markAll($0, zone: zone) }
     }
 }

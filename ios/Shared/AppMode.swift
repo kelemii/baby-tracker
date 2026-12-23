@@ -44,6 +44,19 @@ enum AppMode {
         set { defaults.set(newValue, forKey: "userID") }
     }
 
+    /// Set when something iCloud sent couldn't be stored: at the next launch
+    /// the app asks iCloud for everything again.
+    static var syncRefetch: Bool {
+        get { defaults.bool(forKey: "syncRefetch") }
+        set { defaults.set(newValue, forKey: "syncRefetch") }
+    }
+
+    /// Something the person should be told the next time they look at the app.
+    static var notice: String {
+        get { defaults.string(forKey: "notice") ?? "" }
+        set { defaults.set(newValue, forKey: "notice") }
+    }
+
     /// On a phone that never chose: the on-phone log, unless it's already
     /// paired with a server.
     static func chooseDefault(paired: Bool) {
