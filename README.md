@@ -364,4 +364,6 @@ Playwright with Chromium):
 node baby_tracker/tests/browser/ui.test.js       # two phones on one entry, double taps, long histories
 node baby_tracker/tests/browser/bin.test.js      # Undo and Recently deleted
 node baby_tracker/tests/browser/backup.test.js   # the iPhone app's backup screens
+node baby_tracker/tests/browser/flow.test.js     # Home's Log buttons, the bottle and diaper forms, closing a half-filled form, Settings
+node baby_tracker/tests/browser/a11y.test.js     # screen reader and keyboard use; AXE_CORE=<folder of axe-core> adds an axe run, THEME=dark the dark colours
 ```

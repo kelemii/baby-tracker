@@ -21,6 +21,29 @@ iPhone app: build 10.
 - A child that someone else shared with you and has since stopped sharing is not restored from a copy, and is removed from the copies. Restoring a log that is shared with you needs full access.
 - This does not protect against losing the phone: for that the log is in iCloud (when iCloud is on) and in the iPhone's own backup.
 
+**Home and the forms** (what you tap is in a different place; what gets logged is the same, except where it says so)
+- **The Log buttons stay where they are.** Home is now: what is in progress, then the Log buttons, then the reminder cards (rinse the bottle, feed the pet) and the next appointment, then Today. A reminder card appearing or going no longer moves the buttons under your thumb.
+- **Bottle, Diaper and Sleep are three larger buttons that also say how long it has been**, with the time and what it was. The separate "Since last" section is gone; its three tiles did the same as these buttons. Solids, Growth, Medicine and More are one row under them. So the order of the buttons changed: Diaper and Sleep moved up beside Bottle.
+- The Bottle button counts from the last bottle. The tile it replaces counted from the last feed of either kind, so after a solids meal it showed the meal. The Sleep button says "awake since" or "asleep since".
+- **A new bottle starts as the last one**: the amount and the contents of the last bottle logged for that baby (by anyone) are filled in, and the first amount chip is "Same as last". Before, the amount was empty and the contents were the last ones chosen on this phone. Check the amount before saving if this bottle was different.
+- **A diaper shows the colours only for Dirty or Both.** A colour chosen before switching back to Wet or Dry is not saved. An older wet diaper that already has a colour still shows and keeps it.
+- **A form you have typed in is not lost to a slip.** Tapping outside it, swiping it down, the x or Escape now asks "Close without saving what you entered?" with Keep editing and Discard. A form you have not changed closes as before, and so does the Cancel button.
+- **Undo stays for 8 seconds** instead of 5. A message that appears while a form or a question is open is shown at the top of the screen, clear of the buttons.
+- **The dot in the top corner can be tapped.** It says "Up to date" and when that was last checked, or that the last change did not get through. In the iPhone app it says what iCloud is doing ("Backed up to iCloud at…", "Waiting to upload 2 changes…") and is amber while changes are waiting or iCloud has a problem.
+- **Plan, "Start today's plan"**: when a wake-up was logged today that did not start the day by itself (before 4 AM, or after a sleep shorter than two hours), a "Woke at…" button starts the plan at that time in one tap. Otherwise, if you set the start by hand on an earlier day, "Same as last time" offers that time.
+- **Summary leaves out the Tummy time tile** for a baby with no tummy time in the last month, instead of showing "0m".
+- **Settings is in four groups**: Family and sharing (babies, sharing, your name, the iPhone app), Preferences (units, calories), Reminders (pet, notifications) and Data and backups (import, export, backups, where the log is kept). Nothing was removed; "Nutrition" is now called "Calories". The "Your name" row no longer breaks into one word per line on a phone.
+- Tapping an entry in History right after someone else changed it opens their version. It could open an older copy held by Home, and saving was then refused.
+
+**VoiceOver and keyboard**
+- **The app can be used with VoiceOver.** Every button, field and switch has a name and says its state; the time wheels are adjustable controls (swipe up or down to change the hour, minute or day); sheets and questions take the focus, keep it, and give it back to what opened them; the page behind an open sheet cannot be reached; every sheet has a Close button.
+- Messages ("Bottle saved", "Undo is available", "Enter an amount", "Not connected") are read out. A message with Undo stays while its button has the focus.
+- Home and Plan no longer rebuild themselves every 20 seconds, which used to send VoiceOver back to the top of the screen. Only what changed is updated.
+- Each trend chart has a sentence with its range, lowest, highest, average and today's value.
+- Text and outlines have more contrast in both themes (some greys, the blue, red, green and amber are slightly darker or lighter than before), small controls take a tap on a 44-point area, the page can be pinched larger, and animations are off when the phone asks for reduced motion.
+- With a keyboard: Tab stays inside an open sheet, Escape closes it, and the arrow keys move the time wheels.
+- This was checked with an automated accessibility checker and by reading what the browser hands to a screen reader on every screen and sheet. It has not been tried with VoiceOver on a real iPhone yet.
+
 ## 1.15.2
 Fixes from a review of the add-on and the iPhone app (`docs/REVIEW-2.0.md`), aimed at never losing or overwriting what someone logged. How you log is unchanged; the changes you may notice are listed here. iPhone app: build 9.
 
