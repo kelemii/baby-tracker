@@ -35,6 +35,13 @@ iPhone app: build 10.
 - **Settings is in four groups**: Family and sharing (babies, sharing, your name, the iPhone app), Preferences (units, calories), Reminders (pet, notifications) and Data and backups (import, export, backups, where the log is kept). Nothing was removed; "Nutrition" is now called "Calories". The "Your name" row no longer breaks into one word per line on a phone.
 - Tapping an entry in History right after someone else changed it opens their version. It could open an older copy held by Home, and saving was then refused.
 
+**A second pet feeding**
+- **Settings > Reminders > Pet has a new field, "Second feeding"**: a number of hours after the first, for example 12. Empty means one feeding a day, as before.
+- Once the morning feeding is marked fed, Home shows a **"Feed … again"** card that many hours later, with its own Fed button. It appears 3 hours before it is due, so it can be marked early. It counts from the moment Fed was tapped, not from the morning time: fed at 7:10, due at 7:10 in the evening.
+- The iPhone app sends a notification when the second feeding is due, and again an hour later if it has not been marked. It is part of the same "Feed …" switch under Notifications on this phone.
+- If nobody marks it, the card stays overnight and goes when the next morning's card appears. If the first feeding was marked so late that the second would run into the next morning, there is no second one that day.
+- With the pet reminder shared: "add only" can mark the second feeding fed, but not change the hours; "view only" neither. This uses no new iCloud field. A phone on an older build does not show the second feeding, and when it marks the morning feeding it drops the hours setting from the shared reminder, so it has to be entered again: one more reason for every phone to update.
+
 **VoiceOver and keyboard**
 - **The app can be used with VoiceOver.** Every button, field and switch has a name and says its state; the time wheels are adjustable controls (swipe up or down to change the hour, minute or day); sheets and questions take the focus, keep it, and give it back to what opened them; the page behind an open sheet cannot be reached; every sheet has a Close button.
 - Messages ("Bottle saved", "Undo is available", "Enter an amount", "Not connected") are read out. A message with Undo stays while its button has the focus.

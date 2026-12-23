@@ -210,13 +210,15 @@ This work is on the branch `claude/relaxed-noether-mcwlpw`, which starts from th
 - Settings is in four groups: Family and sharing, Preferences, Reminders, Data and backups.
 - One fault found on the way and fixed: an entry tapped in History right after someone else changed it could open an older copy, and saving was then refused.
 
+**A second pet feeding.** Settings has a new field for the pet: a number of hours after the first feeding, for example 12. Once the morning feeding is marked fed, Home shows a "Feed … again" card that many hours later, and the iPhone app sends a notification then and an hour later. It counts from when Fed was tapped. The setting and the mark are stored inside the existing pet reminder, so this adds no iCloud field. With the reminder shared, "add only" can mark the second feeding but not change the hours. The notification itself is scheduled by code that only compiles on a Mac; the rule for when it is due is tested on Linux.
+
 **How this was checked.**
 
 | What | Result |
 |---|---|
-| Server tests | 69 pass (61 before), 1 skipped as before. |
-| Phone logic tests, on Linux with a stand-in for Apple's iCloud types | 168 checks pass (115 before). They cover deleting and restoring, the roles, the 30-day removal, a delete and an edit meeting from two phones, and the backups: making, keeping, looking, restoring, and what is refused. The Swift code of this branch has not been compiled on the Mac yet. |
+| Server tests | 70 pass (61 before), 1 skipped as before. |
+| Phone logic tests, on Linux with a stand-in for Apple's iCloud types | 186 checks pass (115 before). They cover deleting and restoring, the roles, the 30-day removal, a delete and an edit meeting from two phones, and the backups: making, keeping, looking, restoring, and what is refused; and when the pet's second feeding is due. The Swift code of this branch has not been compiled on the Mac yet. |
 | Upgrade test: a database made by build 8 opened by this code | 13 checks pass. |
-| Browser tests of the screens | `ui.test.js` 28, `bin.test.js` 13 (undo and Recently deleted), `backup.test.js` 11 (the backup screens, with the phone's answers stood in for), `flow.test.js` 47 (the flow changes), `a11y.test.js` 65 in the light theme and 65 in the dark (screen reader and keyboard use, with axe-core). |
+| Browser tests of the screens | `ui.test.js` 28, `bin.test.js` 13 (undo and Recently deleted), `backup.test.js` 11 (the backup screens, with the phone's answers stood in for), `flow.test.js` 65 (the flow changes and the pet's second feeding), `a11y.test.js` 65 in the light theme and 65 in the dark (screen reader and keyboard use, with axe-core). |
 
 **What is not checked.** Everything section 5 lists as unchecked still is: real iCloud, the widget on a Home Screen, notifications, and taps by a person. In addition: VoiceOver itself, as said above. The daily backup's trigger (the app coming to the front) and the copy made when joining a shared log are a few lines in files that only compile on a Mac. The backup itself has not run on an iPhone, only on Linux and in the phone tests. Restoring from a copy on one phone and watching the entries arrive on another needs two real phones.

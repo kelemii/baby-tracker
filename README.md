@@ -282,6 +282,13 @@ gone for the day, on every phone. The iPhone app also sends a notification at th
 again an hour later unless the pet was marked fed that day (switch it off per phone under
 **Notifications on this phone**).
 
+**Second feeding** in the same place takes a number of hours, for example 12. Once the first
+feeding is marked fed, a **Feed … again** card comes up that many hours later (it shows from
+3 hours before, so it can be marked early), and the iPhone app sends a notification then and
+an hour later. It counts from when **Fed** was tapped, not from the morning time. If nobody
+marks it, the card stays until the next morning's card takes over. Leave the field empty for
+one feeding a day.
+
 ## Scanning handwritten notes (optional)
 
 **Settings → Scan handwritten notes** turns a photo of a paper log (for example one a
