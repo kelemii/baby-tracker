@@ -8,7 +8,7 @@ Reviewed in December 2026: the iPhone app (version 2.0), its iCloud sync, the wi
 
 **The branch `review-2.0` fixes every one of those that I found**, along with the security holes in sharing and the slowdowns that would have come with years of data. The parts that decide what happens to your data (the on-phone database, the merge rules, the server and the screens) are covered by 217 automated checks that pass, where there were 122 before.
 
-**One step is still open as I write this.** The app as a whole has not yet been compiled on a Mac or run in the Simulator, because checking anything out on your Mac needs your OK first. Until that is done, the Swift changes outside the tested logic are unproven, and section 5 says exactly which.
+**The whole app has also been built on your Mac** (Xcode 27.3, no errors), the phone tests pass there against Apple's real frameworks, and the app ran in a Simulator with a log of 30,000 entries. What that run could not cover is real iCloud: the Simulator had no iCloud account.
 
 What worries me most, in order:
 
@@ -21,7 +21,7 @@ If you do the two-phone check and it passes, I would trust this branch with your
 
 ## 2. What I fixed, most serious first
 
-Each item says what was wrong, what happens now, and in brackets how it was checked. The letters are explained in section 5: **S** phone logic tests, **U** upgrade test, **P** server tests, **B** browser tests, **Q** query comparison, **R** checked by reading the code only.
+Each item says what was wrong, what happens now, and in brackets how it was checked. The letters are explained in section 5: **S** phone logic tests, **U** upgrade test, **P** server tests, **B** browser tests, **Q** query comparison, **M** seen working in the app on your Mac's Simulator, **R** checked by reading the code only.
 
 ### Could lose a whole log
 
@@ -32,7 +32,7 @@ Each item says what was wrong, what happens now, and in brackets how it was chec
 
 ### Silently overwrote what someone logged
 
-5. **A screen that was behind wiped other people's changes.** The screens saved a whole entry from their own copy. If your wife logged a night wake and your phone, still showing the sleep without it, tapped Stop, her wake was erased. The same happened with Awake, Back asleep and any edit form left open. Now every save says which version of the entry it was made from. One-tap actions are applied to the latest version. An edit form that is behind is refused with "Someone else just changed this", and you make the change again on the current version. This is fixed on the server and on the phone. [P, S, B]
+5. **A screen that was behind wiped other people's changes.** The screens saved a whole entry from their own copy. If your wife logged a night wake and your phone, still showing the sleep without it, tapped Stop, her wake was erased. The same happened with Awake, Back asleep and any edit form left open. Now every save says which version of the entry it was made from. One-tap actions are applied to the latest version. An edit form that is behind is refused with "Someone else just changed this", and you make the change again on the current version. This is fixed on the server and on the phone. [P, S, B, M]
 6. **Between phones, the later phone's whole entry replaced the other's.** With iCloud, if one phone added a note while another ended the sleep, one of the two changes was lost, depending on timing. Now changes are merged field by field against the version iCloud last held. Details inside an entry are merged one by one, and a sleep's night wakes are merged wake by wake. The later change wins only when both phones changed the very same field. [S, U]
 7. **An old copy could be uploaded as if it were the newest.** In two situations (signing in to iCloud again, and a record that was queued although it had not changed) a phone stamped its copy with the current time and uploaded it, which could roll back a newer edit made elsewhere. Now a record is uploaded only when it really has a change waiting, and it carries the time it was really changed. [S]
 8. **A change made at the exact moment iCloud changes arrived could be lost.** Incoming changes and the list of changes waiting for upload were read and written in separate steps. They are now handled in one transaction that holds the write lock from its start. [S, R]
@@ -58,15 +58,16 @@ Each item says what was wrong, what happens now, and in brackets how it was chec
 
 23. **Tapping Save or Start twice logged two entries.** The same applied to adding a child, a food or an appointment. A second tap now does nothing while the first is being saved. [B]
 24. **Most failures were silent.** In Home Assistant and in the paired app, a tap that could not be saved showed nothing. Every failure now shows a message, and a first load that fails offers "Try again". [B]
-25. **History stopped at the newest 2,000 entries** of the period on screen, which is about two months of busy logging. Older days simply looked empty. It now loads in pieces with no ceiling. [B]
+25. **History stopped at the newest 2,000 entries** of the period on screen, which is about two months of busy logging. Older days simply looked empty. It now loads in pieces with no ceiling. [B, M]
 26. **Exports from the phone** wrote about half of all times one millisecond early (so an export imported again could add duplicates), and a note containing a Windows line break split its row. [S]
 27. **The sync code read and wrote its own state from several threads without a lock**, and created each iCloud zone again with every upload. [R]
 28. **Summary could open on the day the app was last started** instead of today. [R]
+29. **With nobody signed in to iCloud, Settings counted "changes waiting to upload"** without saying why nothing was being uploaded. It now says "Sign in to iCloud in the Settings app to back up and sync" for as long as that is the case. [M]
 
 ### Speed with years of data
 
-29. **Every open screen read the child's whole log every 20 seconds**, on the phone and on the server, and so did the Home Assistant sensors. With two indexes and a query written as three lookups, "today" on a test log of 78,000 entries (several years) went from 11.7 ms to 0.09 ms, a 31-day window from 14.1 ms to 3.3 ms. The new query returned exactly the same rows as the old one in 3,000 random comparisons. [Q, P, S]
-30. **Import read the whole log** to find duplicates; it now reads only the days the file covers. **Export** on the phone built a date formatter for every cell and ran on the main thread, freezing the app on a long log; it now runs in the background. **"Show older" in History** fetched everything again; it now fetches only the added week and keeps your place. The list of changes waiting for upload is no longer read on the main thread. [P, S, B; R for the threads]
+30. **Every open screen read the child's whole log every 20 seconds**, on the phone and on the server, and so did the Home Assistant sensors. With two indexes and a query written as three lookups, "today" on a test log of 78,000 entries (several years) went from 11.7 ms to 0.09 ms, a 31-day window from 14.1 ms to 3.3 ms. The new query returned exactly the same rows as the old one in 3,000 random comparisons. In the app itself, with 30,000 entries, Home's data took 1 ms and a week of History 4 ms. [Q, P, S, M]
+31. **Import read the whole log** to find duplicates; it now reads only the days the file covers. **Export** on the phone built a date formatter for every cell and ran on the main thread, freezing the app on a long log; it now runs in the background. **"Show older" in History** fetched everything again; it now fetches only the added week and keeps your place. The list of changes waiting for upload is no longer read on the main thread. [P, S, B, M; R for the threads]
 
 ## 3. What still needs doing, most important first
 
@@ -77,7 +78,7 @@ Each item says what was wrong, what happens now, and in brackets how it was chec
 5. **Accessibility.** With VoiceOver or a keyboard the time dials cannot be operated at all, sheets have no Close button, focus is not moved into or out of a sheet, and several controls have no name. Pinch-zoom is switched off. Several text colours are below the usual contrast minimum, some tap targets are small, and animations ignore "Reduce Motion". I fixed only the cheapest parts (names for the day arrows, announced messages, Escape closes a sheet). The rest is design work.
 6. **Deleting has no "Are you sure?"**, only a short Undo message, and tapping outside a long form discards it. With "Recently deleted" this matters less; without it, I would add a confirmation.
 7. **A save whose answer is lost can be sent twice.** If the phone sends a new entry and the connection drops before the answer arrives, trying again logs it twice. This affects the paired and Home Assistant modes. The fix is for each new entry to carry an id chosen by the screen.
-8. **App Store readiness.** Both Info.plist files allow connections to any server without encryption rules (`NSAllowsArbitraryLoads`). Review will ask why; it should be narrowed to local networking, which pairing with your own server needs. Notification texts and the page title still say "Baby Tracker" instead of Naplet. Several messages say "he". The camera permission text is present although scanning is hidden when the app runs on its own. You will need a privacy policy page; "Data Not Collected" is the honest label, since nothing reaches you as the developer. The privacy manifests are now complete as far as I can tell. The iCloud schema must be deployed to production in CloudKit Console before release, which only you can do.
+8. **App Store readiness.** Both Info.plist files allow connections to any server without encryption rules (`NSAllowsArbitraryLoads`). Review will ask why; it should be narrowed to local networking, which pairing with your own server needs. Notification texts and the page title still say "Baby Tracker" instead of Naplet. Several messages say "he". The camera permission text is present although scanning is hidden when the app runs on its own. The app asks for permission to send notifications the moment it is first opened, before the person has done anything; Apple prefers that question when a reminder is first switched on. You will need a privacy policy page; "Data Not Collected" is the honest label, since nothing reaches you as the developer. The privacy manifests are now complete as far as I can tell. The iCloud schema must be deployed to production in CloudKit Console before release, which only you can do.
 9. **A delete on one phone and an edit on another: who wins depends on timing.** Today an edit made after the delete brings the entry back. That is defensible (nothing is lost) but it should be a decision. It also interacts with "Recently deleted".
 10. **Switching iCloud accounts leaves a half-and-half state.** The existing log is not uploaded to the new account (item 20 above), but entries logged afterwards are. The app should ask "Upload this log to this iCloud account?" once.
 11. **On the server, the number of a deleted entry can be given to the next new entry.** A screen that is behind could then delete the wrong entry. Edits are now protected by item 5; deletes are not. The phone is not affected (its ids are random).
@@ -113,6 +114,7 @@ Everything not listed here works as before.
 - Editing keeps the seconds of a time you did not touch and the exact weight, length, temperature or amount you did not retype.
 - Entries logged at the very same moment are listed in a fixed order.
 - In the app on its own, Settings no longer says the data is on your Home Assistant server, "Scan handwritten notes" is hidden there, and the import template opens as a file to save.
+- With nobody signed in to iCloud, the iCloud line in Settings says so instead of counting waiting changes.
 - Escape closes a sheet. Messages at the bottom of the screen are announced by VoiceOver.
 
 **Under the hood, visible only to other software**
@@ -132,17 +134,20 @@ I have marked every fix above. This is what the letters mean, with the result fr
 | | What it is | Result |
 |---|---|---|
 | **P** | The server's tests, `python3 -m unittest discover -s baby_tracker/tests`. They start the real server and send it requests, including twelve saves of one entry at the same instant. | 61 tests pass, one is skipped in this environment. There were 52. |
-| **S** | The phone's logic tests, `ios/tests/main.swift`: the real Swift code for the database, the request handling and the merge rules, with two or three "phones" exchanging records. | 115 checks pass. There were 70. **Run so far only on Linux**, with a small stand-in for Apple's CloudKit record types. The run on a Mac (`sh ios/tests/run.sh`) is still to come. |
+| **S** | The phone's logic tests, `ios/tests/main.swift`: the real Swift code for the database, the request handling and the merge rules, with two or three "phones" exchanging records. | 115 checks pass. There were 70. They pass on your Mac (`sh ios/tests/run.sh`) against Apple's real CloudKit types, and on Linux with a small stand-in for those types, which is where I ran them while working. |
 | **U** | An upgrade test: the previous version (build 8) creates a log with 300 entries, marks them as uploaded and leaves three changes waiting; the new version then opens that same database file. | 13 checks pass. Nothing is lost, the waiting changes are still waiting, and merging works afterwards. Linux only, not in the repository. |
 | **B** | Browser tests, `node baby_tracker/tests/browser/ui.test.js`: the real screens in Chromium against the real server, with two pages acting as two phones. | 28 checks pass. New in this review. |
-| **Q** | The old and new day queries run side by side on a copy of a 78,000-entry log. | Same rows in 3,000 random comparisons; timings as in fix 29. |
+| **Q** | The old and new day queries run side by side on a copy of a 78,000-entry log. | Same rows in 3,000 random comparisons; timings as in fix 30. |
+| **M** | On your Mac: the app and widget built with Xcode 27.3 for the Simulator, and the app run in a Simulator I created, with a test script added to that installed copy only, calling the real screens and the real on-phone database. | Builds with no errors. In the app: a save from a screen that is behind is refused and the other person's wake is kept; 30,000 entries import in 2.0 seconds and importing them again adds nothing; History lists the week and "Show older" adds one; Settings shows the new texts; the import template and a 3.4 MB export open the share sheet and leave the screen in place. No crash and no database error in the Simulator's log. |
 | **R** | Read only. I read the code and reasoned about it, and nothing ran it. | See below. |
 
 To confirm that the new tests really test the fixes, I removed three of the fixes again in a scratch copy (the zone check of fix 13, the merge of fix 6, and the version check of fix 5). Six of the new checks then failed, as they should.
 
-**What rests on reading alone.** The file that talks to Apple's sync engine, `ios/BabyTracker/Local/CloudSync.swift`, was largely rewritten and **has not been compiled yet**. The rules it calls into are tested (S), but these parts of fixes are not: removing deleted children only after a successful fetch (1), recognising an iCloud data reset (2), retrying a failed batch and fetching again (3), handling refused deletes (9), the view-only message (17), the account check (20), the locking (27), and the upload when the app goes to the background. The same is true of the widget's data reader and the reminders (16, 18), the app's start (4), and the export and import-template handling in the app's screen. Nothing in this review has run against real iCloud.
+**What rests on reading alone.** The file that talks to Apple's sync engine, `ios/BabyTracker/Local/CloudSync.swift`, was largely rewritten. It compiles and the app runs with it, but everything in it that needs an iCloud account has never been executed. The rules it calls into are tested (S), but these parts of fixes are not: removing deleted children only after a successful fetch (1), recognising an iCloud data reset (2), retrying a failed batch and fetching again (3), handling refused deletes (9), the view-only message (17), the account check (20), the locking (27), and the upload when the app goes to the background. The same is true of the widget's data reader and the reminders (16, 18), the app's start (4), and the export and import-template handling in the app's screen. Nothing in this review has run against real iCloud.
 
-**Also not verified:** whether the app's built-in page viewer applies the rule against inline scripts to the bundled screens. I added the same rule inside the page itself as a second line of defence. This is to be looked at in the Simulator.
+**What the Mac run did not cover.** Real iCloud, as said. The widget on a Home Screen and notifications, which need taps. Taps by a person in general: the test script called the screens' own functions. And the handling of damaged records inside the app: my step that would have put damaged records into the Simulator's test database was refused by the permission system of the tool I work in, so that fix (16) rests on the logic tests and the browser tests.
+
+**One open question was settled there.** I had not been able to tell whether the app's built-in page viewer applies the rule against scripts written into a page. It does: with the copy of the rule inside the page removed, such a script still did not run. The copy inside the page stays as a second line of defence.
 
 ## 6. Where this could collide with the undo and "Recently deleted" work
 

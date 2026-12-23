@@ -29,6 +29,9 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
     private var reverting = false
     /// Shared zones whose "view only" was checked against the invitation in this run.
     private var rechecked = Set<String>()
+    /// Set while nobody is signed in to iCloud: nothing can be uploaded, and
+    /// Settings says that instead of counting what is waiting.
+    private var signedOut: String?
 
     private func locked<T>(_ body: () -> T) -> T {
         lock.lock(); defer { lock.unlock() }
@@ -77,11 +80,13 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         Task {
             let status = try? await container.accountStatus()
             guard status == .available else {
-                setStatus("Sign in to iCloud in the Settings app to back up and sync")
+                locked { signedOut = "Sign in to iCloud in the Settings app to back up and sync" }
+                updateStatus()
                 // with nothing of this phone's in iCloud there is nothing to be behind on
                 if status == .noAccount, store.neverSynced { purge() }
                 return
             }
+            locked { signedOut = nil }
             await identify()
             if await fetch(), !AppMode.syncRefetch { purge() }
             updateStatus()
@@ -411,7 +416,9 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
 
     private func updateStatus() {
         let waiting = store.waiting
-        if let failure = locked({ failure }) {
+        if let signedOut = locked({ signedOut }) {
+            setStatus(signedOut)
+        } else if let failure = locked({ failure }) {
             setStatus("iCloud problem: \(failure)")
         } else if waiting > 0 {
             setStatus("Waiting to upload \(waiting) change\(waiting == 1 ? "" : "s") to iCloud")
@@ -464,12 +471,14 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
                 switch e.changeType {
                 case .signIn:
                     // also sent the first time the engine runs on this phone
+                    locked { signedOut = nil }
                     if await identify() { break } // another person: their iCloud doesn't get this log by itself
                     try SyncSchema.markAll(in: store.db)
                     push()
                 case .signOut:
                     // what is known about the server is kept: the same person usually signs in again
-                    setStatus("Signed out of iCloud. Your log is still on this iPhone.")
+                    locked { signedOut = "Signed out of iCloud. Your log is still on this iPhone." }
+                    updateStatus()
                 case .switchAccounts:
                     try store.otherAccount()
                     AppMode.userID = ""

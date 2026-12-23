@@ -104,9 +104,9 @@ struct LocalWebView: UIViewRepresentable {
                         .queryItems?.first(where: { $0.name == "baby_id" })?.value.flatMap { Int64($0) }
                     guard let id else { return }
                     // a long log takes a moment to write out: not on the main thread
-                    DispatchQueue.global(qos: .userInitiated).async {
+                    DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                         let file = try? LocalAPI.exportCSV(babyID: id)
-                        DispatchQueue.main.async { [weak self] in
+                        DispatchQueue.main.async {
                             if let file { self?.share(file) }
                         }
                     }

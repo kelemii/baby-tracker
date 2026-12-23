@@ -29,6 +29,7 @@ Fixes from a review of the add-on and the iPhone app (`docs/REVIEW-2.0.md`), aim
 
 **Smaller things**
 - Summary opens on today (it could open on the day the app was last started), and History opens on the last week each time you go to it.
+- iPhone app: with nobody signed in to iCloud, Settings says "Sign in to iCloud" instead of counting changes waiting to upload.
 - Inside the app on its own, Settings no longer says the data is on your Home Assistant server, "Scan handwritten notes" is hidden (it isn't available there yet), and the import template opens as a file to save.
 - iPhone app: an entry can no longer be moved to another child by a change request (the screens never did this).
 - Escape closes a form, the day arrows in Summary have names for VoiceOver, and messages at the bottom of the screen are announced.
