@@ -128,6 +128,10 @@ final class LocalStore {
         let tx = Tx(store: self)
         // added after the first version of these tables
         for table in ["entries", "appointments"] { try tx.addColumn(table, "author", "TEXT") }
+        // A deleted entry is hidden at once and kept for 30 days ("Recently
+        // deleted"). Only the deleted ones are in the index, so it stays tiny.
+        try tx.addColumn("entries", "deleted_at", "INTEGER")
+        try tx.exec("CREATE INDEX IF NOT EXISTS ix_entries_deleted ON entries(baby_id, deleted_at) WHERE deleted_at IS NOT NULL")
         try SyncSchema.install(tx)
     }
 

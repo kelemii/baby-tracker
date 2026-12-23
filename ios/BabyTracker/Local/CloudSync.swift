@@ -74,7 +74,7 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         }
         lock.unlock()
         push()
-        if !running, Self.environment == "development", AppMode.schemaSeed != "ok-1" {
+        if !running, Self.environment == "development", AppMode.schemaSeed != Self.schemaSeed {
             Task { await seedSchema(container) }
         }
         Task {
@@ -92,6 +92,12 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
             updateStatus()
         }
     }
+
+    /// Raised whenever a record gains a field (ok-2: an entry's "deleted at"),
+    /// so that a build installed from a Mac teaches development iCloud the new
+    /// field. The schema then has to be deployed to production in CloudKit
+    /// Console before a build that uses it is uploaded.
+    static let schemaSeed = "ok-2"
 
     static var environment: String {
         #if targetEnvironment(simulator)
@@ -127,7 +133,7 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
                 saving: SyncStore.sampleRecords(zone: zone.zoneID) + [share], deleting: [])
             for saved in result.saveResults.values { _ = try saved.get() }
             _ = try await database.modifyRecordZones(saving: [], deleting: [zone.zoneID])
-            AppMode.schemaSeed = "ok-1"
+            AppMode.schemaSeed = Self.schemaSeed
         } catch {
             AppMode.schemaSeed = "failed: \(error.localizedDescription)"
         }

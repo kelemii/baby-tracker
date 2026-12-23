@@ -185,7 +185,7 @@ class Sensors:
 
             def last(type_):
                 r = self.query("SELECT * FROM entries WHERE baby_id=? AND type=? AND end IS NOT NULL "
-                               "ORDER BY start DESC LIMIT 1", (b["id"], type_))
+                               "AND deleted_at IS NULL ORDER BY start DESC LIMIT 1", (b["id"], type_))
                 if not r:
                     return None
                 d = dict(r[0])
@@ -220,7 +220,7 @@ class Sensors:
 
             # sleep
             running = self.query("SELECT start, data FROM entries WHERE baby_id=? AND type='sleep' AND end IS NULL "
-                                 "ORDER BY start DESC LIMIT 1", (b["id"],))
+                                 "AND deleted_at IS NULL ORDER BY start DESC LIMIT 1", (b["id"],))
             s = last("sleep")
             # a night wake in a running sleep counts as awake
             night = wakes_of(loads(running[0]["data"])) if running else []
@@ -248,7 +248,7 @@ class Sensors:
                 "SELECT * FROM entries WHERE id IN ("
                 "SELECT id FROM entries WHERE baby_id=? AND start>=? "
                 "UNION SELECT id FROM entries WHERE baby_id=? AND end IS NULL "
-                "UNION SELECT id FROM entries WHERE baby_id=? AND end>=?) ORDER BY start, id",
+                "UNION SELECT id FROM entries WHERE baby_id=? AND end>=?) AND deleted_at IS NULL ORDER BY start, id",
                 (b["id"], midnight, b["id"], b["id"], midnight))]
             for r in today:
                 r["data"] = loads(r["data"])
@@ -280,7 +280,7 @@ class Sensors:
             solids_kcal = sum(entry_kcal(r["data"], prefs) for r in feeds if r["data"].get("method") == "solids")
             w = self.query("SELECT start, json_extract(data,'$.weight') AS g FROM entries WHERE baby_id=? "
                            "AND type='growth' AND json_extract(data,'$.weight') IS NOT NULL "
-                           "ORDER BY start DESC LIMIT 1", (b["id"],))
+                           "AND deleted_at IS NULL ORDER BY start DESC LIMIT 1", (b["id"],))
             target = kcal_target(num(w[0]["g"], None) if w else None, age_months(b["birth"], local_now.date()))
             out[f"sensor.{slug}_calories_today"] = (round(bottle_kcal + solids_kcal), dict(
                 base, friendly_name=f"{name} calories today", unit_of_measurement="kcal",
@@ -308,7 +308,7 @@ class Sensors:
             # bottle rinse: on from `rinse_after` minutes (default 75) after the last bottle
             # until the bottle is marked rinsed in the app or another bottle is logged
             rinse_after = int(num(settings.get("rinse_after"), 0) or RINSE_AFTER_MIN)
-            lbot = self.query("SELECT start FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL "
+            lbot = self.query("SELECT start FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL AND deleted_at IS NULL "
                               "AND json_extract(data,'$.method')='bottle' ORDER BY start DESC LIMIT 1", (b["id"],))
             bottle_at = lbot[0]["start"] if lbot else None
             due_ms = bottle_at + rinse_after * 60000 if bottle_at is not None else None

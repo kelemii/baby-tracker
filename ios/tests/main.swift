@@ -68,7 +68,9 @@ check(p.zones.contains { $0.zoneName == "baby-\(baby)" } && p.zones.contains { $
 var sent = upload()
 check(sent.count == p.saves.count && sent.count >= 5, "every change becomes a record")
 try! b.apply(sent, deletions: [])
-check(count(other, "babies") == 1 && count(other, "entries") == 2 && count(other, "appointments") == 1, "the other phone gets the child, entries and appointment")
+func keptCount(_ db: LocalStore) -> Int64 { (try! db.one("SELECT COUNT(*) AS n FROM entries WHERE deleted_at IS NULL"))!["n"] as! Int64 }
+check(count(other, "babies") == 1 && keptCount(other) == 2 && count(other, "appointments") == 1, "the other phone gets the child, entries and appointment")
+check(count(other, "entries") == 3 && (try! other.one("SELECT deleted_at FROM entries WHERE id = ?", [feed]))?["deleted_at"] is Int64, "and the bottle deleted earlier, as deleted")
 check(b.waiting == 0, "received changes are not sent back")
 try! a.saved(sent)
 try! a.deleted(try! a.pending().deletes)
@@ -85,9 +87,15 @@ try! a.saved(fromA)
 
 r = call("DELETE", "entries/\(sleep)")
 p = try! a.pending()
-check(p.deletes.map(\.recordName) == ["e\(sleep)"], "a delete is queued")
+check(p.deletes.isEmpty && p.saves.map(\.recordName) == ["e\(sleep)"], "deleting an entry is queued as a change")
+try! b.apply(upload(), deletions: [])
+check(keptCount(other) == 1 && count(other, "entries") == 3, "the other phone hides it too, and keeps it for Recently deleted")
+// removing it for good (as happens after 30 days)
+try! LocalStore.shared.run("DELETE FROM entries WHERE id = ?", [sleep])
+p = try! a.pending()
+check(p.deletes.map(\.recordName) == ["e\(sleep)"], "a removal for good is queued")
 try! b.apply([], deletions: p.deletes)
-check(count(other, "entries") == 1, "the delete reaches the other phone")
+check(count(other, "entries") == 2, "and reaches the other phone")
 try! a.deleted(p.deletes)
 
 try! LocalStore.shared.run("DELETE FROM entries WHERE baby_id = ?", [baby])
@@ -247,12 +255,53 @@ _ = call("DELETE", "entries/778"); _ = call("DELETE", "entries/779")
 check(call("PUT", "schedule/\(second)", ["pet": NSNull()]).status == 400 && call("PUT", "schedule/\(second)", ["bedtime": "19:30\n"]).status == 400
       && call("PUT", "schedule/\(second)", ["bedtime": NSNull()]).status == 200, "plan settings take only the plan's own settings, exactly written")
 
+// ---------- recently deleted ----------
+r = call("POST", "entries", ["baby_id": second, "type": "feed", "start": now - 7_000, "data": ["method": "bottle", "amount": 60]])
+let binned = (r.body as! [String: Any])["id"] as! Int64, binnedAt = (r.body as! [String: Any])["updated_at"] as! Int64
+func listed(_ q: String) -> [Int64] { (call("GET", "entries?baby_id=\(second)\(q)").body as! [Any]).compactMap { ($0 as? [String: Any])?["id"] as? Int64 } }
+let binnedBefore = (call("GET", "state?baby_id=\(second)").body as! [String: Any])["deleted_entries"] as? Int64 ?? -1
+let gone = call("DELETE", "entries/\(binned)")
+check(gone.status == 200 && ((gone.body as! [String: Any])["restore_until"] as? Int64 ?? 0) > now + 29 * 86_400_000, "deleting an entry says until when it can be brought back")
+check(!listed("").contains(binned) && !listed("&from=\(now - 60_000)").contains(binned), "a deleted entry is gone from the lists")
+let homeAfter = call("GET", "state?baby_id=\(second)").body as! [String: Any]
+check(((homeAfter["last"] as! [String: Any])["bottle"] as? [String: Any])?["id"] as? Int64 != binned && homeAfter["deleted_entries"] as? Int64 == binnedBefore + 1, "and from the Home cards, and it is counted as recently deleted")
+let bin = call("GET", "entries?baby_id=\(second)&deleted=1").body as! [Any]
+let first = bin.first as? [String: Any]
+check(bin.count == Int(binnedBefore) + 1 && first?["id"] as? Int64 == binned && (first?["data"] as? [String: Any])?["amount"] != nil
+      && first?["restore_until"] as? Int64 == (first?["deleted_at"] as? Int64 ?? 0) + 30 * 86_400_000, "it waits in Recently deleted, newest first and whole")
+check(call("PUT", "entries/\(binned)", ["note": "x"]).status == 404, "and can't be edited there")
+check(!(try! String(contentsOf: LocalAPI.exportCSV(babyID: second), encoding: .utf8)).contains("\(binned),"), "nor is it exported")
+let back = call("POST", "undelete/\(binned)"), backBody = back.body as? [String: Any]
+check(back.status == 200 && backBody?["id"] as? Int64 == binned && backBody?["deleted_at"] is NSNull
+      && (backBody?["updated_at"] as? Int64 ?? 0) > binnedAt && listed("").contains(binned), "bringing it back gives the same entry, as a new version")
+check(call("POST", "undelete/\(binned)").status == 200 && call("POST", "undelete/12345").status == 404, "twice is harmless; one that never existed can't be brought back")
+_ = call("DELETE", "entries/\(binned)")
+check(!(try! LocalAPI.purgeDeleted()) && row(.shared, "entries", binned) != nil, "a deleted entry is kept for 30 days")
+try! LocalStore.shared.run("UPDATE entries SET deleted_at = ? WHERE id = ?", [now - 31 * 86_400_000, binned])
+_ = call("GET", "state"); _ = call("GET", "entries?baby_id=\(second)&deleted=1")
+check(row(.shared, "entries", binned) != nil, "showing the log never removes it for good")
+check(try! LocalAPI.purgeDeleted() && row(.shared, "entries", binned) == nil
+      && (try! a.pending()).deletes.contains { $0.recordName == "e\(binned)" }, "sync does after 30 days, and then it is removed from iCloud too")
+
 // add only, with the id written oddly
 AppMode.userID = "grandma"
 try! a.setShared("baby-\(copied)", owner: "someone", writable: true, addOnly: true)
 try! LocalStore.shared.run("UPDATE entries SET author = 'mum' WHERE id = ?", [night])
-check(call("DELETE", "entries/%20\(night)").status == 403 && row(.shared, "entries", night) != nil, "add only can't get round the check with an oddly written id")
+check(call("DELETE", "entries/%20\(night)").status == 403 && row(.shared, "entries", night)?["deleted_at"] is NSNull, "add only can't get round the check with an oddly written id")
 check(call("PUT", "entries/%20\(night)", ["note": "x"]).status == 403, "nor for a change")
+// what a person may delete they may bring back, and nothing else
+r = call("POST", "entries", ["baby_id": copied, "type": "note", "start": now - 100, "note": "grandma's"])
+let hers = (r.body as! [String: Any])["id"] as! Int64
+check(call("DELETE", "entries/\(hers)").status == 200 && call("POST", "undelete/\(hers)").status == 200, "add only can delete and bring back what they added")
+try! LocalStore.shared.run("UPDATE entries SET deleted_at = ? WHERE id = ?", [now, night])
+check(call("POST", "undelete/\(night)").status == 403 && !(row(.shared, "entries", night)?["deleted_at"] is NSNull), "but not bring back what someone else's entry")
+try! a.setShared("baby-\(copied)", owner: "someone", writable: false, addOnly: false)
+check(call("POST", "undelete/\(night)").status == 403 && call("DELETE", "entries/\(hers)").status == 403, "view only can neither delete nor bring back")
+try! a.setShared("baby-\(copied)", owner: "someone", writable: true, addOnly: false)
+check(call("POST", "undelete/\(night)").status == 200 && call("DELETE", "entries/\(hers)").status == 200, "full access can do both, for anything")
+try! LocalStore.shared.run("UPDATE entries SET deleted_at = ? WHERE id = ?", [now - 31 * 86_400_000, hers])
+_ = try! LocalAPI.purgeDeleted()
+check(row(.shared, "entries", hers) != nil, "in a log shared with them, removing for good is left to its owner")
 try! LocalStore.shared.run("DELETE FROM sync_zones")
 
 // removing a deleted child for good
@@ -404,6 +453,29 @@ try! x.otherAccount()
 try! y.otherAccount()
 check(count(xdb, "entries") == kept && x.waiting == 0 && x.neverSynced, "another iCloud account: the log stays on the phone and nothing is uploaded by itself")
 check(count(ydb, "babies") == 0 && y.sharedZones().isEmpty, "and children other people shared are removed until they invite again")
+
+// ---------- a delete travels as a change, and can be undone from any phone ----------
+let (pdb, pp) = phone("p"), (qdb, qq) = phone("q")
+try! pdb.run("INSERT INTO babies (id, name, created_at) VALUES (8, 'Noa', 1)")
+try! pdb.run("INSERT INTO entries (id, baby_id, type, start, end, data, author, created_at, updated_at) VALUES (80, 8, 'diaper', ?, ?, '{\"kind\":\"wet\"}', 'dad', ?, ?)", [now - 5000, now - 5000, now - 5000, now - 5000])
+try! qq.apply(push(pp), deletions: [])
+try! pdb.run("UPDATE entries SET deleted_at = ?, updated_at = ? WHERE id = 80", [now - 3000, now - 3000])
+let binnedRecord = push(pp)
+let sentDeleted: Int64? = binnedRecord.first?.encryptedValues["v_deleted_at"]
+check(binnedRecord.count == 1 && sentDeleted == now - 3000 && (try! pp.pending()).deletes.isEmpty, "deleting an entry uploads a change, not a removal")
+check(qq.news(in: binnedRecord).isEmpty, "nobody is notified of a deletion")
+// meanwhile the other phone, not knowing, added a note
+try! qdb.run("UPDATE entries SET note = 'rash', updated_at = ? WHERE id = 80", [now - 2000])
+try! qq.apply(binnedRecord, deletions: [])
+var both = row(qdb, "entries", 80)!
+check(both["deleted_at"] as? Int64 == now - 3000 && both["note"] as? String == "rash", "a delete on one phone and an edit on the other: deleted, with the edit kept inside")
+try! pp.apply(push(qq), deletions: [])
+try! qdb.run("UPDATE entries SET deleted_at = NULL, updated_at = ? WHERE id = 80", [now - 1000])
+try! pp.apply(push(qq), deletions: [])
+both = row(pdb, "entries", 80)!
+check(both["deleted_at"] is NSNull && both["note"] as? String == "rash" && pp.waiting == 0 && qq.waiting == 0, "bringing it back on one phone brings it back on the other")
+check(SyncStore.sampleRecords(zone: SyncStore.zoneID("schema")).contains { $0.recordType == "Entry" && ($0.encryptedValues["v_deleted_at"] as Int64?) != nil },
+      "the sample records that teach iCloud its fields include an entry's deleted time")
 
 // ---------- the widget's view of the database ----------
 let widget = LocalStore(url: URL(fileURLWithPath: LocalStore.fileURL.path + ".x"), readOnly: true)

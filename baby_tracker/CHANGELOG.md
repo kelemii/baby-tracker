@@ -1,3 +1,17 @@
+## 1.16.0
+iPhone app: build 10.
+
+**Undo, and Recently deleted**
+- **Deleting an entry no longer removes it at once.** It disappears from Home, History, Summary, the widget, exports and the Home Assistant sensors straight away, and is kept for 30 days. After that it is removed for good.
+- **History has a "Recently deleted" button** (at the bottom, when there is something in it). It lists the deleted entries of the baby on screen, newest first, with how many days each is still kept, and a Restore button.
+- **Undo after deleting brings back the same entry.** It used to log a new copy, which other phones saw as one entry deleted and another added.
+- **Undo after an edit.** Saving a change to an entry now shows "saved · Undo" for a few seconds; Undo puts the entry back as it was. If someone else changed the entry in between, Undo is refused and you see their version.
+- Importing a file adds an entry again if the one it matches was deleted.
+- iPhone app with sharing: what you may delete you may also restore. Full access: anything. "Add only": only what that person added. "View only": nothing; the list is shown without Restore buttons.
+- iPhone app with iCloud: a delete now travels to the other phones as a change to the entry. If one phone deletes an entry while another, not knowing, edits it, the entry stays deleted and the edit is kept inside it, so Restore gives the edited entry.
+- **Every phone needs this version.** A phone still on an older build keeps showing entries that were deleted on an updated phone, and an entry deleted on the older phone is removed at once, with no Recently deleted. iCloud gains one new field for this ("deleted at" on an entry), which has to be deployed in CloudKit Console before the build goes to TestFlight.
+- A baby that was deleted no longer gives out its entries, appointments or export file to a request that asks for them by number; they are back when the baby is restored.
+
 ## 1.15.2
 Fixes from a review of the add-on and the iPhone app (`docs/REVIEW-2.0.md`), aimed at never losing or overwriting what someone logged. How you log is unchanged; the changes you may notice are listed here. iPhone app: build 9.
 

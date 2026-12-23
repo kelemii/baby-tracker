@@ -22,8 +22,8 @@ struct SyncStore {
         Table(name: "babies", type: "Baby", prefix: "b", key: "id",
               text: ["name", "birth", "settings"], int: ["created_at", "deleted_at"], json: ["settings"]),
         Table(name: "entries", type: "Entry", prefix: "e", key: "id",
-              text: ["type", "data", "note", "created_by", "author"], int: ["baby_id", "start", "end", "created_at", "updated_at"],
-              json: ["data"]),
+              text: ["type", "data", "note", "created_by", "author"],
+              int: ["baby_id", "start", "end", "created_at", "updated_at", "deleted_at"], json: ["data"]),
         Table(name: "appointments", type: "Appointment", prefix: "a", key: "id",
               text: ["title", "location", "notes", "created_by", "author"], int: ["baby_id", "start", "created_at", "updated_at"]),
         Table(name: "settings", type: "Setting", prefix: "s-", key: "key", text: ["value"], int: [], json: ["value"]),
@@ -308,6 +308,8 @@ struct SyncStore {
             let type: String = r.encryptedValues["v_type"] ?? ""
             let end: Int64? = r.encryptedValues["v_end"]
             let mine = !author.isEmpty && author == AppMode.userID
+            let binned: Int64? = r.encryptedValues["v_deleted_at"]
+            if binned != nil { continue } // a deletion is not news
             if let row = try? db.one("SELECT * FROM \(t.name) WHERE id = ?", [key]) {
                 if type == "sleep", row["end"] is NSNull, end != nil, now - updated < recent {
                     out.append(News(child: child, text: "\(child) is up: the sleep was ended"))

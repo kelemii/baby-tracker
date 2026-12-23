@@ -151,6 +151,11 @@ if "settings" not in [r[1] for r in _db.execute("PRAGMA table_info(babies)")]:
     _db.execute("ALTER TABLE babies ADD COLUMN settings TEXT NOT NULL DEFAULT '{}'")
 if "deleted_at" not in [r[1] for r in _db.execute("PRAGMA table_info(babies)")]:
     _db.execute("ALTER TABLE babies ADD COLUMN deleted_at INTEGER")  # set while deleted but still restorable
+if "deleted_at" not in [r[1] for r in _db.execute("PRAGMA table_info(entries)")]:
+    # A deleted entry is hidden at once and kept for 30 days ("Recently deleted").
+    _db.execute("ALTER TABLE entries ADD COLUMN deleted_at INTEGER")
+# only the deleted ones are in this index, so it stays tiny
+_db.execute("CREATE INDEX IF NOT EXISTS ix_entries_deleted ON entries(baby_id, deleted_at) WHERE deleted_at IS NOT NULL")
 _db.commit()
 
 
@@ -427,6 +432,8 @@ CHANGED = "Someone else just changed this. It has been updated here: check it an
 
 # Everything the app can change belongs to a baby that has not been deleted.
 LIVE = "baby_id IN (SELECT id FROM babies WHERE deleted_at IS NULL)"
+# An entry that has not been deleted. Everything that shows or counts entries asks for this.
+KEPT = "deleted_at IS NULL"
 
 
 def baby_exists(baby_id):
@@ -445,6 +452,7 @@ def purge_deleted(force=False):
         return
     _last_purge = time.time()
     cutoff = now_ms() - KEEP_DELETED_MS
+    x("DELETE FROM entries WHERE deleted_at IS NOT NULL AND deleted_at<?", (cutoff,))
     for r in q("SELECT id FROM babies WHERE deleted_at IS NOT NULL AND deleted_at<?", (cutoff,)):
         remove_baby(r["id"], "30 days after it was deleted", before=cutoff)
 
@@ -639,7 +647,7 @@ class Handler(BaseHTTPRequestHandler):
         baby_id = as_int(b.get("baby_id"), "baby_id")
         # food names to steer the reading: recently logged solids first, then the food list
         names = []
-        for r in q("SELECT data FROM entries WHERE baby_id=? AND type='feed' AND start>=? ORDER BY start DESC",
+        for r in q(f"SELECT data FROM entries WHERE baby_id=? AND type='feed' AND start>=? AND {KEPT} ORDER BY start DESC",
                    (baby_id, now_ms() - 120 * 86_400_000)):
             d = stored_json(r["data"], {})
             if d.get("method") == "solids" and isinstance(d.get("items"), list):
@@ -687,39 +695,48 @@ class Handler(BaseHTTPRequestHandler):
         babies = [baby_dict(r) for r in q("SELECT * FROM babies WHERE deleted_at IS NULL ORDER BY id")]
         deleted = [{"id": r["id"], "name": r["name"], "deleted_at": r["deleted_at"],
                     "restore_until": r["deleted_at"] + KEEP_DELETED_MS, "entries": r["n"]} for r in q(
-            "SELECT b.id, b.name, b.deleted_at, (SELECT COUNT(*) FROM entries e WHERE e.baby_id=b.id) AS n "
+            "SELECT b.id, b.name, b.deleted_at, "
+            "(SELECT COUNT(*) FROM entries e WHERE e.baby_id=b.id AND e.deleted_at IS NULL) AS n "
             "FROM babies b WHERE b.deleted_at IS NOT NULL ORDER BY b.deleted_at DESC")]
         baby_id = as_int(p.get("baby_id"), "baby_id", True) if p.get("baby_id") else None
         if baby_id not in [b["id"] for b in babies]:
             # none asked for, or one that was deleted on another phone: the first baby
             baby_id = babies[0]["id"] if babies else None
-        active, last = [], {}
+        active, last, binned = [], {}, 0
         if baby_id is not None:
             active = [entry_dict(r) for r in q(
-                "SELECT * FROM entries WHERE baby_id=? AND end IS NULL ORDER BY start", (baby_id,))]
+                f"SELECT * FROM entries WHERE baby_id=? AND end IS NULL AND {KEPT} ORDER BY start", (baby_id,))]
             for t in ("feed", "diaper", "sleep", "bath"):
                 last[t] = entry_dict(q(
-                    "SELECT * FROM entries WHERE baby_id=? AND type=? AND end IS NOT NULL "
+                    f"SELECT * FROM entries WHERE baby_id=? AND type=? AND end IS NOT NULL AND {KEPT} "
                     "ORDER BY start DESC LIMIT 1", (baby_id, t), one=True))
             last["bottle"] = entry_dict(q(
-                "SELECT * FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL "
+                f"SELECT * FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL AND {KEPT} "
                 "AND json_extract(data,'$.method')='bottle' ORDER BY start DESC LIMIT 1", (baby_id,), one=True))
             last["weight"] = entry_dict(q(
-                "SELECT * FROM entries WHERE baby_id=? AND type='growth' "
+                f"SELECT * FROM entries WHERE baby_id=? AND type='growth' AND {KEPT} "
                 "AND json_extract(data,'$.weight') IS NOT NULL ORDER BY start DESC LIMIT 1",
                 (baby_id,), one=True))
+            binned = q("SELECT COUNT(*) AS n FROM entries WHERE baby_id=? AND deleted_at IS NOT NULL",
+                       (baby_id,), one=True)["n"]
         self.send_json({
             "babies": babies, "deleted_babies": deleted, "baby_id": baby_id, "prefs": get_prefs(), "foods": get_foods(),
             # upcoming appointments (one that started within the last hour still counts)
             "appointments": [dict(r) for r in q(
                 "SELECT * FROM appointments WHERE baby_id=? AND start>=? ORDER BY start LIMIT 50",
                 (baby_id, now_ms() - 3600000))] if baby_id is not None else [],
-            "active": active, "last": last, "user": self.user(), "direct": self.direct, "now": now_ms(),
+            "active": active, "last": last, "deleted_entries": binned,
+            "user": self.user(), "direct": self.direct, "now": now_ms(),
         })
 
     def api_get_entries(self, p):
         baby_id = as_int(p.get("baby_id"), "baby_id")
-        sql = "SELECT * FROM entries WHERE baby_id=?"
+        if p.get("deleted"):
+            # "Recently deleted": newest deletion first
+            return self.send_json([dict(entry_dict(r), restore_until=r["deleted_at"] + KEEP_DELETED_MS, can_restore=True) for r in q(
+                f"SELECT * FROM entries WHERE baby_id=? AND deleted_at IS NOT NULL AND {LIVE} "
+                "ORDER BY deleted_at DESC, id DESC LIMIT 2000", (baby_id,))])
+        sql = f"SELECT * FROM entries WHERE baby_id=? AND {KEPT} AND {LIVE}"
         args = [baby_id]
         if p.get("from"):
             # Also entries that started earlier but were still running at `from`.
@@ -737,7 +754,7 @@ class Handler(BaseHTTPRequestHandler):
             sql = ("SELECT * FROM entries WHERE id IN ("
                    f"SELECT id FROM entries WHERE baby_id=? AND start>=?{more.replace('+', '')} "
                    f"UNION SELECT id FROM entries WHERE baby_id=? AND end IS NULL{more} "
-                   f"UNION SELECT id FROM entries WHERE baby_id=? AND end>=?{more})")
+                   f"UNION SELECT id FROM entries WHERE baby_id=? AND end>=?{more}) AND {KEPT} AND {LIVE}")
             args = [baby_id, f, *margs, baby_id, *margs, baby_id, f, *margs]
         else:
             if p.get("to"):
@@ -803,7 +820,7 @@ class Handler(BaseHTTPRequestHandler):
             seen = set()
             if cleaned:
                 seen = {key(r["type"], r["start"], r["data"], r["note"]) for r in
-                        q("SELECT type,start,data,note FROM entries WHERE baby_id=? AND start BETWEEN ? AND ?",
+                        q(f"SELECT type,start,data,note FROM entries WHERE baby_id=? AND start BETWEEN ? AND ? AND {KEPT}",
                           (baby_id, min(e["start"] for e in cleaned), max(e["start"] for e in cleaned)))}
             for e in cleaned:
                 k = key(e["type"], e["start"], e.get("data", "{}"), e.get("note"))
@@ -821,7 +838,7 @@ class Handler(BaseHTTPRequestHandler):
     def api_put_entries(self, p, entry_id):
         entry_id = as_int(entry_id, "id")
         body = self.body()
-        cur = q(f"SELECT * FROM entries WHERE id=? AND {LIVE}", (entry_id,), one=True)
+        cur = q(f"SELECT * FROM entries WHERE id=? AND {LIVE} AND {KEPT}", (entry_id,), one=True)
         if cur is None:
             return self.send_json({"error": "not found"}, 404)
         # "seen": the entry's updated_at as the screen had it. If someone has
@@ -863,8 +880,21 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(entry_dict(q("SELECT * FROM entries WHERE id=?", (entry_id,), one=True)))
 
     def api_delete_entries(self, p, entry_id):
-        x(f"DELETE FROM entries WHERE id=? AND {LIVE}", (as_int(entry_id, "id"),))
-        self.send_json({"ok": True})
+        # Hidden at once, kept for 30 days: see "Recently deleted" in History.
+        t = now_ms()
+        x(f"UPDATE entries SET deleted_at=?, updated_at=MAX(?, COALESCE(updated_at, 0) + 1) "
+          f"WHERE id=? AND {LIVE} AND {KEPT}", (t, t, as_int(entry_id, "id")))
+        self.send_json({"ok": True, "restore_until": t + KEEP_DELETED_MS})
+
+    def api_post_undelete(self, p, entry_id):
+        entry_id = as_int(entry_id, "id")
+        t = now_ms()
+        x(f"UPDATE entries SET deleted_at=NULL, updated_at=MAX(?, COALESCE(updated_at, 0) + 1) "
+          f"WHERE id=? AND {LIVE} AND deleted_at IS NOT NULL", (t, entry_id))
+        r = q(f"SELECT * FROM entries WHERE id=? AND {LIVE} AND {KEPT}", (entry_id,), one=True)
+        if r is None:  # gone for good after 30 days, or never there
+            return self.send_json({"error": "This entry can no longer be brought back"}, 404)
+        self.send_json(entry_dict(r))
 
     def _baby_fields(self):
         b = self.body()
@@ -1041,7 +1071,7 @@ class Handler(BaseHTTPRequestHandler):
     def api_get_appointments(self, p):
         baby_id = as_int(p.get("baby_id"), "baby_id")
         self.send_json([dict(r) for r in q(
-            "SELECT * FROM appointments WHERE baby_id=? ORDER BY start", (baby_id,))])
+            f"SELECT * FROM appointments WHERE baby_id=? AND {LIVE} ORDER BY start", (baby_id,))])
 
     def api_post_appointments(self, p):
         b = self.body()
@@ -1070,8 +1100,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_get_export_csv(self, p):
         baby_id = as_int(p.get("baby_id"), "baby_id")
-        baby = q("SELECT * FROM babies WHERE id=?", (baby_id,), one=True)
-        rows = q("SELECT * FROM entries WHERE baby_id=? ORDER BY start", (baby_id,))
+        baby = q("SELECT * FROM babies WHERE id=? AND deleted_at IS NULL", (baby_id,), one=True)
+        rows = q(f"SELECT * FROM entries WHERE baby_id=? AND {KEPT} AND {LIVE} ORDER BY start", (baby_id,))
         buf = io.StringIO()
         w = csv.writer(buf)
         w.writerow(["id", "type", "start_utc", "end_utc", "details", "note", "logged_by"])

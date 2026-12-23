@@ -367,6 +367,88 @@ class ADaysEntries(unittest.TestCase):
         self.assertIn("ix_entries_baby_type_start", last)
 
 
+class RecentlyDeletedEntries(unittest.TestCase):
+    def setUp(self):
+        self.baby = new_baby("Bin")
+        add = lambda **e: call("POST", "/api/entries", {"baby_id": self.baby, **e})[2]
+        self.bottle = add(type="feed", start=T0, data={"method": "bottle", "amount": 120})
+        self.diaper = add(type="diaper", start=T0 + HOUR, data={"kind": "wet"})
+        self.sleep = add(type="sleep", start=T0 + 2 * HOUR, end=None, data={"wakes": []})
+
+    def listed(self, extra=""):
+        return [e["id"] for e in call("GET", f"/api/entries?baby_id={self.baby}{extra}")[2]]
+
+    def test_a_deleted_entry_is_hidden_everywhere_and_kept(self):
+        status, _, out = call("DELETE", f"/api/entries/{self.bottle['id']}")
+        self.assertEqual(status, 200)
+        self.assertGreater(out["restore_until"], server.now_ms() + 29 * 24 * HOUR)
+        self.assertNotIn(self.bottle["id"], self.listed())
+        self.assertNotIn(self.bottle["id"], self.listed(f"&from={T0 - HOUR}"))
+        state = call("GET", f"/api/state?baby_id={self.baby}")[2]
+        self.assertIsNone(state["last"]["feed"])
+        self.assertIsNone(state["last"]["bottle"])
+        self.assertEqual(state["deleted_entries"], 1)
+        self.assertNotIn("bottle", call("GET", f"/api/export.csv?baby_id={self.baby}")[2])
+        binned = call("GET", f"/api/entries?baby_id={self.baby}&deleted=1")[2]
+        self.assertEqual([e["id"] for e in binned], [self.bottle["id"]])
+        self.assertEqual(binned[0]["data"]["amount"], 120)
+        self.assertEqual(binned[0]["restore_until"], binned[0]["deleted_at"] + 30 * 24 * HOUR)
+
+    def test_a_deleted_timer_is_no_longer_running(self):
+        call("DELETE", f"/api/entries/{self.sleep['id']}")
+        self.assertEqual(call("GET", f"/api/state?baby_id={self.baby}")[2]["active"], [])
+
+    def test_bringing_one_back_gives_the_same_entry(self):
+        call("DELETE", f"/api/entries/{self.diaper['id']}")
+        status, _, back = call("POST", f"/api/undelete/{self.diaper['id']}")
+        self.assertEqual(status, 200)
+        self.assertEqual((back["id"], back["start"], back["data"], back["deleted_at"]),
+                         (self.diaper["id"], T0 + HOUR, {"kind": "wet"}, None))
+        self.assertGreater(back["updated_at"], self.diaper["updated_at"])  # a new version, for `seen`
+        self.assertIn(self.diaper["id"], self.listed())
+        self.assertEqual(call("GET", f"/api/entries?baby_id={self.baby}&deleted=1")[2], [])
+        # twice is harmless
+        self.assertEqual(call("POST", f"/api/undelete/{self.diaper['id']}")[0], 200)
+
+    def test_a_deleted_entry_cannot_be_edited_or_found_by_guessing(self):
+        call("DELETE", f"/api/entries/{self.bottle['id']}")
+        self.assertEqual(call("PUT", f"/api/entries/{self.bottle['id']}", {"note": "x"})[0], 404)
+        self.assertEqual(call("POST", "/api/undelete/987654321")[0], 404)
+        self.assertEqual(call("POST", "/api/undelete/abc")[0], 400)
+
+    def test_after_30_days_it_is_removed_for_good(self):
+        call("DELETE", f"/api/entries/{self.bottle['id']}")
+        call("DELETE", f"/api/entries/{self.diaper['id']}")
+        server.x("UPDATE entries SET deleted_at=? WHERE id=?", (server.now_ms() - 31 * 24 * HOUR, self.bottle["id"]))
+        server.purge_deleted(force=True)
+        left = [e["id"] for e in call("GET", f"/api/entries?baby_id={self.baby}&deleted=1")[2]]
+        self.assertEqual(left, [self.diaper["id"]])
+        self.assertEqual(call("POST", f"/api/undelete/{self.bottle['id']}")[0], 404)
+        self.assertIn(self.sleep["id"], self.listed())  # entries that were not deleted are never touched
+
+    def test_importing_a_deleted_entry_again_adds_it(self):
+        call("DELETE", f"/api/entries/{self.diaper['id']}")
+        out = call("POST", "/api/import", {"baby_id": self.baby, "entries": [
+            {"type": "diaper", "start": T0 + HOUR, "data": {"kind": "wet"}}]})[2]
+        self.assertEqual(out["added"], 1)
+
+    def test_a_deleted_babys_log_is_not_handed_out(self):
+        drop_baby(self.baby)
+        self.assertEqual(self.listed(), [])
+        self.assertEqual(call("GET", f"/api/entries?baby_id={self.baby}&deleted=1")[2], [])
+        self.assertEqual(call("GET", f"/api/appointments?baby_id={self.baby}")[2], [])
+        self.assertNotIn("diaper", call("GET", f"/api/export.csv?baby_id={self.baby}")[2])
+        call("POST", f"/api/restore/{self.baby}")
+        self.assertEqual(len(self.listed()), 3)
+
+    def test_an_older_database_gets_the_new_column(self):
+        cols = [r[1] for r in server._db.execute("PRAGMA table_info(entries)")]
+        self.assertIn("deleted_at", cols)
+        plan = " ".join(r[3] for r in server._db.execute(
+            "EXPLAIN QUERY PLAN SELECT COUNT(*) FROM entries WHERE baby_id=? AND deleted_at IS NOT NULL", (1,)))
+        self.assertIn("ix_entries_deleted", plan)
+
+
 class SmallServerFixes(unittest.TestCase):
     def test_a_unit_that_is_not_text_is_ignored_not_a_crash(self):
         status, _, prefs = call("PUT", "/api/prefs", {"volume": [], "weight": {"a": 1}})

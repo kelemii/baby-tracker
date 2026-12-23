@@ -70,12 +70,11 @@ enum LocalAPI {
             switch (method.uppercased(), name, args.count) {
             case ("GET", "health", 0): return ok(["ok": true])
             case ("GET", "state", 0): return ok(try state(p))
-            case ("GET", "entries", 0): return ok(try entries(p))
             case ("POST", "entries", 0): return Reply(status: 201, body: try addEntry(b))
             case ("PUT", "entries", 1): return try updateEntry(args[0], b)
-            case ("DELETE", "entries", 1):
-                try db.run("DELETE FROM entries WHERE id=? AND \(live)", [try asInt(args[0], "id")])
-                return ok(["ok": true])
+            case ("GET", "entries", 0): return ok(try entries(p))
+            case ("DELETE", "entries", 1): return ok(try deleteEntry(args[0]))
+            case ("POST", "undelete", 1): return try undeleteEntry(args[0])
             case ("POST", "import", 0): return ok(try importEntries(b))
             case ("POST", "babies", 0): return Reply(status: 201, body: try addBaby(b))
             case ("PUT", "babies", 1): return try updateBaby(args[0], b)
@@ -85,7 +84,7 @@ enum LocalAPI {
             case ("PUT", "foods", 0): return ok(try putFoods(b))
             case ("PUT", "schedule", 1): return try putSchedule(args[0], b)
             case ("GET", "appointments", 0):
-                return ok(try db.query("SELECT * FROM appointments WHERE baby_id=? ORDER BY start", [try asInt(p["baby_id"], "baby_id")]))
+                return ok(try db.query("SELECT * FROM appointments WHERE baby_id=? AND \(live) ORDER BY start", [try asInt(p["baby_id"], "baby_id")]))
             case ("POST", "appointments", 0): return Reply(status: 201, body: try addAppointment(b))
             case ("PUT", "appointments", 1): return try updateAppointment(args[0], b)
             case ("DELETE", "appointments", 1):
@@ -131,11 +130,11 @@ enum LocalAPI {
         }
         var baby: Int64?, row: [String: Any]?
         switch name {
-        case "entries", "appointments":
+        case "entries", "appointments", "undelete":
             if let first = args.first {
                 // read the id exactly as the route will, or the two could disagree about which row is meant
                 let id = try asInt(first, "id")
-                row = try db.one("SELECT * FROM \(name) WHERE id = ?", [id])
+                row = try db.one("SELECT * FROM \(name == "appointments" ? name : "entries") WHERE id = ?", [id])
                 baby = row?["baby_id"] as? Int64
             } else {
                 baby = try? asInt(b["baby_id"], "baby_id")
@@ -155,7 +154,7 @@ enum LocalAPI {
         guard access.addOnly else { return nil }
         let refused = no("You can add to this log and change only what you added")
         switch name {
-        case "entries", "appointments":
+        case "entries", "appointments", "undelete": // (bringing back is allowed for what deleting is)
             guard !args.isEmpty else { return nil } // adding
             guard let row else { return nil }       // gone: the route says so
             let me = AppMode.userID
@@ -176,6 +175,20 @@ enum LocalAPI {
 
     /// Everything the app can change belongs to a baby that has not been deleted.
     static let live = "baby_id IN (SELECT id FROM babies WHERE deleted_at IS NULL)"
+
+    /// An entry that has not been deleted. Everything that shows or counts
+    /// entries asks for this. (The widget can meet a database that this
+    /// version of the app has not opened yet, without the column: until the
+    /// app has run once, nothing counts as deleted.)
+    static var kept: String {
+        keptLock.lock(); defer { keptLock.unlock() }
+        if !hasDeletedAt {
+            hasDeletedAt = ((try? db.query("PRAGMA table_info(entries)")) ?? []).contains { $0["name"] as? String == "deleted_at" }
+        }
+        return hasDeletedAt ? "deleted_at IS NULL" : "1=1"
+    }
+    private static var hasDeletedAt = false
+    private static let keptLock = NSLock()
 
     /// New ids are random (below 2^53, so JavaScript reads them exactly): phones
     /// that sync through iCloud then never hand out the same id twice.
@@ -420,6 +433,15 @@ enum LocalAPI {
     @discardableResult
     static func purgeDeleted() throws -> Bool {
         var any = false
+        // Entries deleted more than 30 days ago, in this person's own logs (in
+        // a log shared with them, its owner's phone removes them).
+        let old = "deleted_at IS NOT NULL AND deleted_at<? AND 'baby-' || baby_id NOT IN (SELECT zone FROM sync_zones)"
+        try db.transaction { run in
+            let cutoff = nowMS() - keepDeletedMS
+            guard try run.one("SELECT 1 FROM entries WHERE \(old) LIMIT 1", [cutoff]) != nil else { return }
+            try run("DELETE FROM entries WHERE \(old)", [cutoff])
+            any = true
+        }
         for r in try db.query("SELECT id FROM babies WHERE deleted_at IS NOT NULL AND deleted_at<?", [nowMS() - keepDeletedMS]) {
             let id = r["id"] as! Int64
             if try sharedAccess(id) != nil { continue } // the owner removes it
@@ -444,7 +466,7 @@ enum LocalAPI {
             return d
         }
         let deleted: [[String: Any]] = try db.query(
-            "SELECT b.id, b.name, b.deleted_at, (SELECT COUNT(*) FROM entries e WHERE e.baby_id=b.id) AS n " +
+            "SELECT b.id, b.name, b.deleted_at, (SELECT COUNT(*) FROM entries e WHERE e.baby_id=b.id AND e.\(kept)) AS n " +
             "FROM babies b WHERE b.deleted_at IS NOT NULL ORDER BY b.deleted_at DESC").map {
             ["id": $0["id"]!, "name": $0["name"]!, "deleted_at": $0["deleted_at"]!,
              "restore_until": ($0["deleted_at"] as! Int64) &+ keepDeletedMS, "entries": $0["n"]!]
@@ -453,25 +475,43 @@ enum LocalAPI {
         if let s = p["baby_id"], !s.isEmpty { babyID = try asInt(s, "baby_id") }
         let ids = babies.compactMap { $0["id"] as? Int64 }
         if babyID == nil || !ids.contains(babyID!) { babyID = ids.first }
-        var active: [Any] = [], last: [String: Any] = [:], appts: [Any] = []
+        var active: [Any] = [], last: [String: Any] = [:], appts: [Any] = [], binned: Int64 = 0
         if let id = babyID {
-            active = try db.query("SELECT * FROM entries WHERE baby_id=? AND end IS NULL ORDER BY start", [id]).map(entryDict)
+            let kept = self.kept
+            active = try db.query("SELECT * FROM entries WHERE baby_id=? AND end IS NULL AND \(kept) ORDER BY start", [id]).map(entryDict)
             for t in ["feed", "diaper", "sleep", "bath"] {
-                last[t] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type=? AND end IS NOT NULL ORDER BY start DESC LIMIT 1", [id, t]))
+                last[t] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type=? AND end IS NOT NULL AND \(kept) ORDER BY start DESC LIMIT 1", [id, t]))
             }
-            last["bottle"] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL AND CASE WHEN json_valid(data) THEN json_extract(data,'$.method') END='bottle' ORDER BY start DESC LIMIT 1", [id]))
-            last["weight"] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type='growth' AND CASE WHEN json_valid(data) THEN json_extract(data,'$.weight') END IS NOT NULL ORDER BY start DESC LIMIT 1", [id]))
+            if kept != "1=1" {
+                binned = try db.one("SELECT COUNT(*) AS n FROM entries WHERE baby_id=? AND deleted_at IS NOT NULL", [id])?["n"] as? Int64 ?? 0
+            }
+            last["bottle"] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL AND \(kept) AND CASE WHEN json_valid(data) THEN json_extract(data,'$.method') END='bottle' ORDER BY start DESC LIMIT 1", [id]))
+            last["weight"] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type='growth' AND \(kept) AND CASE WHEN json_valid(data) THEN json_extract(data,'$.weight') END IS NOT NULL ORDER BY start DESC LIMIT 1", [id]))
             appts = try db.query("SELECT * FROM appointments WHERE baby_id=? AND start>=? ORDER BY start LIMIT 50", [id, nowMS() - 3_600_000])
         }
         return ["babies": babies, "deleted_babies": deleted, "baby_id": babyID.map { $0 as Any } ?? NSNull(),
-                "prefs": try prefs(), "foods": try foods(), "appointments": appts, "active": active, "last": last,
+                "prefs": try prefs(), "foods": try foods(), "appointments": appts, "active": active, "last": last, "deleted_entries": binned,
                 // "direct" hides what only makes sense inside Home Assistant (pairing phones, Remove now)
                 "user": user, "direct": true, "local": true, "sync": AppMode.syncStatus, "my_name": AppMode.userName, "now": nowMS()]
     }
 
     static func entries(_ p: [String: String]) throws -> [Any] {
         let baby = try asInt(p["baby_id"], "baby_id")
-        var sql = "SELECT * FROM entries WHERE baby_id=?"
+        if let d = p["deleted"], !d.isEmpty {
+            // "Recently deleted": newest deletion first
+            let access = try sharedAccess(baby)
+            return try db.query("SELECT * FROM entries WHERE baby_id=? AND deleted_at IS NOT NULL AND \(live) ORDER BY deleted_at DESC, id DESC LIMIT 2000", [baby]).map {
+                var d = entryDict($0) as! [String: Any]
+                d["restore_until"] = ($0["deleted_at"] as? Int64 ?? 0) &+ keepDeletedMS
+                // whether this person may bring it back (the same rule as for deleting it)
+                if let access {
+                    d["can_restore"] = access.writable && (!access.addOnly || ($0["author"] as? String).map { !$0.isEmpty && $0 == AppMode.userID } == true)
+                } else { d["can_restore"] = true }
+                return d
+            }
+        }
+        let shown = "\(kept) AND \(live)"
+        var sql = "SELECT * FROM entries WHERE baby_id=? AND \(shown)"
         var args: [Any?] = [baby]
         if let f = p["from"], !f.isEmpty {
             // also entries that started earlier but were still running at `from`.
@@ -485,7 +525,7 @@ enum LocalAPI {
             sql = "SELECT * FROM entries WHERE id IN ("
                 + "SELECT id FROM entries WHERE baby_id=? AND start>=?\(more.replacingOccurrences(of: "+", with: "")) "
                 + "UNION SELECT id FROM entries WHERE baby_id=? AND end IS NULL\(more) "
-                + "UNION SELECT id FROM entries WHERE baby_id=? AND end>=?\(more))"
+                + "UNION SELECT id FROM entries WHERE baby_id=? AND end>=?\(more)) AND \(shown)"
             let first: [Any?] = [baby, v], running: [Any?] = [baby]
             args = first + extra
             args += running + extra
@@ -513,7 +553,7 @@ enum LocalAPI {
 
     static func updateEntry(_ idText: String, _ body: [String: Any]) throws -> Reply {
         let id = try asInt(idText, "id")
-        guard let cur = try db.one("SELECT * FROM entries WHERE id=? AND \(live)", [id]) else {
+        guard let cur = try db.one("SELECT * FROM entries WHERE id=? AND \(live) AND \(kept)", [id]) else {
             return Reply(status: 404, body: ["error": "not found"])
         }
         var b = body
@@ -542,6 +582,23 @@ enum LocalAPI {
         return ok(entryDict(try db.one("SELECT * FROM entries WHERE id=?", [id])))
     }
 
+    /// Hidden at once, kept for 30 days: see "Recently deleted" in History.
+    static func deleteEntry(_ idText: String) throws -> [String: Any] {
+        let id = try asInt(idText, "id"), t = nowMS()
+        try db.run("UPDATE entries SET deleted_at=?, updated_at=MAX(?, COALESCE(updated_at, 0) + 1) WHERE id=? AND \(live) AND deleted_at IS NULL", [t, t, id])
+        return ["ok": true, "restore_until": t + keepDeletedMS]
+    }
+
+    static func undeleteEntry(_ idText: String) throws -> Reply {
+        let id = try asInt(idText, "id"), t = nowMS()
+        try db.run("UPDATE entries SET deleted_at=NULL, updated_at=MAX(?, COALESCE(updated_at, 0) + 1) WHERE id=? AND \(live) AND deleted_at IS NOT NULL", [t, id])
+        guard let r = try db.one("SELECT * FROM entries WHERE id=? AND \(live) AND deleted_at IS NULL", [id]) else {
+            // gone for good after 30 days, or never there
+            return Reply(status: 404, body: ["error": "This entry can no longer be brought back"])
+        }
+        return ok(entryDict(r))
+    }
+
     static func importEntries(_ b: [String: Any]) throws -> [String: Any] {
         let babyID = try asInt(b["baby_id"], "baby_id")
         guard let items = b["entries"] as? [Any], items.count <= maxImport else {
@@ -559,7 +616,7 @@ enum LocalAPI {
         // an entry can only repeat one that starts at the same time, so only the
         // stored entries within the file's own span of time are read
         let starts = items.compactMap { try? asInt(($0 as? [String: Any])?["start"], "start") }   // read as cleanEntry will
-        var seen = Set(try db.query("SELECT type,start,data,note FROM entries WHERE baby_id=? AND start BETWEEN ? AND ?",
+        var seen = Set(try db.query("SELECT type,start,data,note FROM entries WHERE baby_id=? AND start BETWEEN ? AND ? AND \(kept)",
                                     [babyID, starts.min() ?? 0, starts.max() ?? 0]).map {
             key($0["type"] as! String, $0["start"] as! Int64, $0["data"] as? String ?? "{}", $0["note"] as? String)
         })
@@ -801,7 +858,7 @@ enum LocalAPI {
             return f.string(from: Date(timeIntervalSince1970: Double(ms / 1000))) + "." + String(repeating: "0", count: 3 - String(part).count) + "\(part)Z"
         }
         var lines = ["id,type,start_utc,end_utc,details,note,logged_by"]
-        for r in try db.query("SELECT * FROM entries WHERE baby_id=? ORDER BY start", [babyID]) {
+        for r in try db.query("SELECT * FROM entries WHERE baby_id=? AND \(kept) AND \(live) ORDER BY start", [babyID]) {
             lines.append([String(describing: r["id"]!), r["type"] as? String ?? "", iso(r["start"]), iso(r["end"]),
                           r["data"] as? String ?? "{}", text(r["note"]), text(r["created_by"])].map(cell).joined(separator: ","))
         }

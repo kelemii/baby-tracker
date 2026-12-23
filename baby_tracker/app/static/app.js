@@ -182,7 +182,7 @@ const solidItems = (d) => (Array.isArray(d?.items) ? d.items.filter((i) => i && 
 // ---------------------------------------------------------------- data loading
 async function loadState() {
   const st = await api('GET', `state${S.babyId ? `?baby_id=${S.babyId}` : ''}`);
-  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: cleanPrefs(st.prefs), foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, user: st.user, direct: !!st.direct, local: !!st.local, sync: st.sync || '', myName: st.my_name || '' });
+  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: cleanPrefs(st.prefs), foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, binned: +st.deleted_entries || 0, user: st.user, direct: !!st.direct, local: !!st.local, sync: st.sync || '', myName: st.my_name || '' });
   if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
   if (S.babyId) S.today = await entries(startOfDay(Date.now()));
   if (S.nativeBaby !== S.babyId) { S.nativeBaby = S.babyId; nativeChanged(); } // the app times reminders for this baby
@@ -252,11 +252,55 @@ async function onLatest(e, change) {
     return change(latest);
   }
 }
+// Deleting hides an entry and keeps it for 30 days (History > Recently deleted).
+// Undo brings back the same entry; it is not logged again as a new one.
 async function remove(entry, undo = true) {
   await api('DELETE', `entries/${entry.id}`);
   await refresh();
-  if (undo) toast(`${describe(entry).title} deleted`, 'Undo', async () => {
-    const { id, ...rest } = entry; await save(rest);
+  if (undo) toast(`${describe(entry).title} deleted`, 'Undo', () => restoreEntry(entry.id));
+}
+async function restoreEntry(id) {
+  await api('POST', `undelete/${id}`);
+  await refresh();
+  toast('Entry restored');
+}
+// The parts of an entry a form can change: what Undo puts back after an edit.
+const editable = (e) => JSON.parse(JSON.stringify({ type: e.type, start: e.start, end: e.end ?? null, data: e.data || {}, note: e.note ?? null }));
+
+// ---------------------------------------------------------------- recently deleted
+const BIN_EMPTY = '<div class="empty">Nothing was deleted in the last 30 days.</div>';
+async function binSheet() {
+  let list;
+  try { list = await api('GET', `entries?baby_id=${S.babyId}&deleted=1`); } catch (err) { return toast(err.message); }
+  const left = (ms) => { const d = Math.ceil((ms - Date.now()) / 86400000); return d <= 1 ? 'last day' : `${d} days left`; };
+  const since = (ms) => { const d = Math.floor((Date.now() - ms) / 86400000); return d < 1 ? ago(ms) : `${d} day${d === 1 ? '' : 's'} ago`; };
+  const when = (ms) => `${new Date(ms).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${fmtTime(ms)}`;
+  const item = (e) => {
+    let d;
+    try { d = describe(e); } catch (err) { console.error(err); d = { icon: '•', title: typeOf(e.type).label, det: '' }; }
+    return `<div class="bin-row"><span class="ic" aria-hidden="true">${d.icon}</span>
+      <span class="main"><div class="ttl">${esc(d.title)}</div>
+        ${d.det ? `<div class="det">${esc(d.det)}</div>` : ''}<div class="det">${esc(when(e.start))}</div>
+        <div class="det">Deleted ${esc(since(e.deleted_at))} · ${esc(left(e.restore_until))}</div></span>
+      ${e.can_restore === false ? '' : `<button type="button" class="btn small" data-undelete="${+e.id}" aria-label="Restore ${esc(d.title)}, ${esc(when(e.start))}">Restore</button>`}</div>`;
+  };
+  openSheet(`<h3>Recently deleted</h3>
+    <p class="muted" style="margin:-6px 0 12px">Deleted entries are kept for 30 days, then removed for good.</p>
+    <div class="card" id="bin">${list.map(item).join('') || BIN_EMPTY}</div>
+    <div class="sheet-foot"><button type="button" class="btn block" data-close>Close</button></div>`, (el) => {
+    $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
+    $('#bin').onclick = async (ev) => {
+      const b = ev.target.closest('[data-undelete]');
+      if (!b || b.disabled) return;
+      b.disabled = true;
+      try {
+        await api('POST', `undelete/${b.dataset.undelete}`);
+        b.closest('.bin-row').hidden = true;
+        if (!$('.bin-row:not([hidden])', el)) $('#bin').innerHTML = BIN_EMPTY;
+        await refresh(); // the list behind shows it again
+        toast('Entry restored');
+      } catch (err) { b.disabled = false; toast(err.message); }
+    };
   });
 }
 
@@ -419,8 +463,10 @@ async function renderHistory(older = false) {
   const html = [...days].map(([k, es]) => `<div class="day"><div class="day-h"><b>${dayLabel(k)}</b><span>${es.length} entr${es.length === 1 ? 'y' : 'ies'}</span></div>
     <div class="card">${es.map(row).join('')}</div></div>`).join('');
   $('#hist').innerHTML = (html || `<div class="empty">No entries in the last ${S.histDays} days.</div>`) +
-    `<div style="text-align:center;margin-top:14px"><button class="btn small" id="more">Show older</button></div>`;
+    `<div style="text-align:center;margin-top:14px"><button class="btn small" id="more">Show older</button></div>` +
+    (S.binned ? `<div style="text-align:center;margin-top:10px"><button class="btn small" id="binOpen">Recently deleted (${S.binned})</button></div>` : '');
   $('#more').onclick = () => { S.histDays += 7; renderHistory(true); };
+  if ($('#binOpen')) $('#binOpen').onclick = binSheet;
 }
 function row(e) {
   let d;
@@ -715,9 +761,14 @@ function formSheet(html, entry, build) {
         const out = build(fd);
         if (!out) return;
         if (d) return d.done(out);
-        await save({ ...(entry?.id != null ? { id: entry.id } : {}), ...out }, entry);
+        const before = entry?.id != null ? editable(entry) : null;
+        const saved = await save({ ...(entry?.id != null ? { id: entry.id } : {}), ...out }, entry);
         closeSheet();
-        toast(`${typeOf(out.type || entry.type).label} saved`);
+        const label = typeOf(out.type || entry.type).label;
+        // Undo after an edit puts the entry back as it was. (If someone changes it
+        // in between, the usual "changed since" answer stops the undo.)
+        if (before && saved?.id != null) toast(`${label} saved`, 'Undo', async () => { await save({ id: saved.id, ...before }, saved); toast('Change undone'); });
+        else toast(`${label} saved`);
       } catch (err) {
         if (err.status === 409) closeSheet(); // the list behind now shows their version
         toast(err.message);
