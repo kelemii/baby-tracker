@@ -473,7 +473,7 @@ enum LocalAPI {
             return d
         }
         let deleted: [[String: Any]] = try db.query(
-            "SELECT b.id, b.name, b.deleted_at, (SELECT COUNT(*) FROM entries e WHERE e.baby_id=b.id AND e.\(kept)) AS n " +
+            "SELECT b.id, b.name, b.deleted_at, (SELECT COUNT(*) FROM entries e WHERE e.baby_id=b.id AND \(kept)) AS n " +
             "FROM babies b WHERE b.deleted_at IS NOT NULL ORDER BY b.deleted_at DESC").map {
             ["id": $0["id"]!, "name": $0["name"]!, "deleted_at": $0["deleted_at"]!,
              "restore_until": ($0["deleted_at"] as! Int64) &+ keepDeletedMS, "entries": $0["n"]!]
