@@ -2,15 +2,17 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- No tracking, and nothing is collected by the developer: entries go
-	     only to the family's own server. -->
+	<!-- No tracking, and nothing is collected by the developer: the log stays
+	     on the phone, in the family's own iCloud (in encrypted fields), and, if
+	     they pair one, on their own server. -->
 	<key>NSPrivacyTracking</key>
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>
 	<array/>
 	<key>NSPrivacyCollectedDataTypes</key>
 	<array/>
-	<!-- UserDefaults holds this app's own settings and the widget's last data -->
+	<!-- UserDefaults holds this app's own settings, shared between the app and
+	     its widget through their app group -->
 	<key>NSPrivacyAccessedAPITypes</key>
 	<array>
 		<dict>
@@ -19,6 +21,7 @@
 			<key>NSPrivacyAccessedAPITypeReasons</key>
 			<array>
 				<string>CA92.1</string>
+				<string>1C8F.1</string>
 			</array>
 		</dict>
 	</array>
