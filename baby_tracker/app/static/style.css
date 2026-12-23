@@ -82,7 +82,9 @@ html:not(.keys) :focus-visible:not(input, textarea, select), [tabindex="-1"]:foc
 .baby-switch:disabled { color: inherit; opacity: 1; cursor: default; }
 .baby-name { font-size: 22px; font-weight: 700; letter-spacing: -.01em; }
 .baby-age { font-size: 13px; color: var(--muted); }
-.sync { width: 9px; height: 9px; border-radius: 50%; background: var(--ok-ink); }
+.sync { width: 9px; height: 9px; padding: 0; border: 0; border-radius: 50%; background: var(--ok-ink); position: relative; flex: none; cursor: pointer; }
+.sync::after { content: ""; position: absolute; inset: -18px; } /* a dot to look at, 44px to tap */
+.sync.wait { background: var(--warn-ink); }
 .sync.err { background: var(--danger); }
 
 main { padding: 4px 16px 20px; max-width: 640px; margin: 0 auto; }
@@ -96,6 +98,9 @@ h2 { font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacin
 .since { padding: 12px; text-align: left; border: 0; }
 .since .lbl { font-size: 12px; color: var(--muted); display: flex; gap: 5px; align-items: center; }
 .since .val { font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+.log-big { display: flex; flex-direction: column; justify-content: flex-start; }
+.log-big .lbl { font-size: 14px; font-weight: 600; color: var(--ink); }
+.log-big .val { white-space: nowrap; }
 .since .sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .today-strip { display: flex; justify-content: space-around; text-align: center; }
@@ -257,6 +262,8 @@ html.keys .seg input:focus-visible + span, html.keys .pick input:focus-visible +
   display: flex; gap: 14px; align-items: center; box-shadow: 0 6px 20px rgba(0,0,0,.2);
 }
 .toast button { background: none; border: 0; color: var(--toast-accent); font-weight: 700; padding: 0; }
+/* over an open sheet or question it goes to the top, clear of the buttons at the bottom */
+body:has(#sheetWrap:not([hidden])) .toast, body:has(#dialogWrap:not([hidden])) .toast { bottom: auto; top: calc(env(safe-area-inset-top) + 12px); }
 html.keys .toast button:focus-visible { outline-color: var(--toast-accent); }
 
 /* ---------- tab bar ---------- */
@@ -276,6 +283,14 @@ html.keys .toast button:focus-visible { outline-color: var(--toast-accent); }
 .settings-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .settings-row:last-child { border-bottom: 0; }
 .settings-row .seg { margin: 0; min-width: 130px; }
+/* the words take the room that is left and wrap as a sentence; the control keeps its size */
+.settings-row { gap: 12px; }
+.settings-row > span, .settings-row > div:first-child { flex: 1 1 auto; min-width: 0; }
+.settings-row > .btn, .settings-row > .mini, .settings-row > .seg, .settings-row > .switch, .settings-row > .row-btns { flex: none; }
+.mini.name-in { width: 46%; max-width: 200px; text-align: left; }
+/* a card's own title inside a group of Settings */
+.card-h { font-size: 13px; font-weight: 600; color: var(--muted); margin: 14px 4px 6px; }
+h2 + .card-h { margin-top: 0; }
 .muted { color: var(--muted); font-size: 13px; }
 
 /* ---------- calories ---------- */
@@ -366,7 +381,7 @@ html.keys .toast button:focus-visible { outline-color: var(--toast-accent); }
 .sheet .btn.block + .btn.block { margin-top: 8px; }
 .setup-link { width: 100%; box-sizing: border-box; margin-top: 10px; font: 12px ui-monospace, Menlo, monospace; word-break: break-all;
   padding: 10px; border-radius: 10px; border: 1px solid var(--edge, #888); background: transparent; color: inherit; resize: none; }
-a.btn { text-decoration: none; text-align: center; box-sizing: border-box; }
+a.btn { text-decoration: none; text-align: center; box-sizing: border-box; color: var(--ink); }
 a.btn.block { display: block; }
 
 /* selected options: accent outline, like the diaper picker */

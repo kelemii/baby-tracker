@@ -219,14 +219,21 @@ function renderPlan() {
   const m = ageMonths(b.birth);
   const basis = `Based on typical ranges${m != null ? ` for ${m} month${m === 1 ? '' : 's'}` : ''}: awake about ${hm(c.wake_window)} between naps, ${c.naps} nap${c.naps === 1 ? '' : 's'}, a feed about every ${hm(c.feed_interval)}${c.solid_meals ? `, ${c.solid_meals} solid meal${c.solid_meals === 1 ? '' : 's'}` : ''}. Every baby is different, so follow their cues.`;
   if (!start) {
+    // A time worth offering: a wake-up logged today that the rule above didn't count
+    // (before 4 AM, or after a short sleep), or else the time set by hand last time.
+    const woke = S.last?.sleep?.end, before = b.settings?.wake_today;
+    const offer = woke && woke >= day && woke <= Date.now() ? [toInput(woke).slice(11), `Woke at ${fmtTime(woke)}`]
+      : before && typeof before.time === 'string' && /^\d\d:\d\d$/.test(before.time) && before.date !== ymd(day) ? [before.time, `Same as last time: ${fmtTime(atTime(day, before.time))}`] : null;
     paint('plan', `<div class="card" style="margin-top:8px;text-align:center;padding:24px 18px">
       <div style="font-size:40px" aria-hidden="true">☀️</div><h3 style="margin:6px 0">Start today's plan</h3>
       <p class="muted">The plan starts when the day does: the end of the overnight sleep, or the first feed or diaper change after 4 AM. Log one of those, or set the time.</p>
       <button class="btn primary block" id="startNow">Day started now</button>
+      ${offer ? `<button class="btn block" id="startOffer" style="margin-top:8px">${esc(offer[1])}</button>` : ''}
       <button class="btn block" id="startAt" style="margin-top:8px">Pick a time</button></div>
       <p class="muted" style="margin:14px 4px">${basis}</p>
       <button class="btn block" id="adjust">Adjust plan settings</button>`);
     $('#startNow').onclick = () => setDayStart(toInput(Date.now()).slice(11));
+    if (offer) $('#startOffer').onclick = () => setDayStart(offer[0]);
     $('#startAt').onclick = dayStartSheet;
     $('#adjust').onclick = planSettingsSheet;
     return;

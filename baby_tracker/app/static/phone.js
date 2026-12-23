@@ -3,25 +3,29 @@
    direct connection. Only available inside Home Assistant (ingress); the
    direct port refuses these endpoints. Uses helpers from app.js. */
 
-function phoneSection() {
-  if (S.local) return `<h2>This iPhone</h2>
-    <div class="card"><div class="settings-row"><span>Stored on this iPhone<div class="muted">${esc(S.sync)}</div></span>
-      <button class="btn small" id="leaveLocal">Own server</button></div>
+// Settings, "Family and sharing": who else sees this log, and the name they see on what you add.
+function sharingCard() {
+  if (S.local) return `<div class="card" style="margin-top:10px">
       ${baby()?.shared ? `<div class="settings-row"><span>${esc(baby().name)}<div class="muted">Shared with you${baby().readonly ? ', view only' : baby().addonly ? ', you can add and change what you added' : ''}</div></span></div>`
         : baby() ? `<div class="settings-row"><span>Share ${esc(baby().name)}<div class="muted">Invite family to view or add to this log</div></span>
         <button class="btn small" id="shareBaby">Share</button></div>
         <div class="settings-row"><span>Who can do what<div class="muted">Full access, add only, or view only for each person</div></span>
         <button class="btn small" id="peopleBaby">Set</button></div>` : ''}
       <label class="settings-row"><span>Your name<div class="muted">Shown to others on what you log</div></span>
-        <input type="text" id="myName" value="${esc(S.myName)}" placeholder="Your name" maxlength="40"></label>
-      <div class="settings-row"><span>Copy my server's log<div class="muted">Brings children, history, appointments and settings onto this iPhone. The server isn't changed.</div></span>
-      <button class="btn small" id="importServer">Copy</button></div></div>`;
-  if (S.direct) return native() ? `<h2>This iPhone</h2>
-    <div class="card"><div class="settings-row"><span>Use Naplet on this iPhone<div class="muted">Keeps the log on this iPhone and in iCloud. Your server's log is not changed.</div></span>
-      <button class="btn small" id="useLocal">Switch</button></div></div>` : '';
-  return `<h2>Phone app</h2>
-    <div class="card"><div class="settings-row"><span>iPhone app<div class="muted">Connect the Naplet iPhone app without Home Assistant</div></span>
+        <input type="text" class="mini name-in" id="myName" value="${esc(S.myName)}" placeholder="Your name" maxlength="40"></label></div>`;
+  if (S.direct) return '';
+  return `<div class="card" style="margin-top:10px"><div class="settings-row"><span>iPhone app<div class="muted">Connect the Naplet iPhone app without Home Assistant</div></span>
       <button class="btn small" id="phoneBtn">Manage</button></div></div>`;
+}
+// Settings, "Data and backups": where the iPhone app keeps the log.
+function phoneDataRows() {
+  if (S.local) return `<div class="settings-row"><span>Stored on this iPhone<div class="muted">${esc(S.sync)}</div></span>
+      <button class="btn small" id="leaveLocal">Own server</button></div>
+      <div class="settings-row"><span>Copy my server's log<div class="muted">Brings children, history, appointments and settings onto this iPhone. The server isn't changed.</div></span>
+      <button class="btn small" id="importServer">Copy</button></div>`;
+  if (S.direct && native()) return `<div class="settings-row"><span>Use Naplet on this iPhone<div class="muted">Keeps the log on this iPhone and in iCloud. Your server's log is not changed.</div></span>
+      <button class="btn small" id="useLocal">Switch</button></div>`;
+  return '';
 }
 
 async function phoneSheet() {
@@ -127,7 +131,7 @@ function nativeConfig() {
 
 function notifySection() {
   if (!native()) return '';
-  return `<h2>Notifications on this phone</h2>
+  return `<h3 class="card-h">Notifications on this phone</h3>
     <div class="card" id="notify"><div class="settings-row"><span class="muted">Loading…</span></div></div>`;
 }
 

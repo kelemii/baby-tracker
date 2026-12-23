@@ -33,6 +33,7 @@ async function api(method, path, body) {
     }
     if (status === 401) signedOut();
     if (!ok) { const err = new Error(data.error || 'Something went wrong'); err.status = status; throw err; }
+    S.okAt = Date.now();
     $('#sync').classList.remove('err');
     if (method !== 'GET') nativeChanged();
     return data;
@@ -188,6 +189,11 @@ async function loadState() {
   if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
   if (S.babyId) S.today = await entries(startOfDay(Date.now()));
   if (S.nativeBaby !== S.babyId) { S.nativeBaby = S.babyId; nativeChanged(); } // the app times reminders for this baby
+  // amber while the iPhone still has changes to send to iCloud, or iCloud has a problem
+  const dot = $('#sync'), waiting = S.local && /^(Waiting|iCloud problem)/.test(S.sync || '');
+  dot.dataset.note = S.local ? S.sync || '' : '';
+  dot.classList.toggle('wait', waiting);
+  if (!dot.classList.contains('err')) { const text = dot.dataset.note || 'Connected'; dot.setAttribute('aria-label', text); dot.title = text; }
   renderHeader();
 }
 const cache = new Map();
@@ -339,10 +345,10 @@ function renderWelcome() {
 
 // Deleted babies are kept for 30 days and can be brought back. Removing one for
 // good before then is only offered inside Home Assistant (the phone port refuses it).
-function deletedBabiesHtml() {
+function deletedBabiesHtml(tag = 'h2') {
   if (!S.deletedBabies?.length) return '';
   const until = (ms) => new Date(ms).toLocaleDateString([], { month: 'short', day: 'numeric' });
-  return `<h2>Recently deleted</h2>
+  return `${tag === 'h2' ? '<h2>Recently deleted</h2>' : '<h3 class="card-h">Recently deleted babies</h3>'}
     <div class="card">${S.deletedBabies.map((d) => `<div class="settings-row"><div><b>${esc(d.name)}</b>
       <div class="muted">${+d.entries} entr${+d.entries === 1 ? 'y' : 'ies'} · kept until ${esc(until(d.restore_until))}</div></div>
       <span class="row-btns"><button class="btn small" data-restore="${+d.id}" aria-label="Restore ${esc(d.name)}">Restore</button>${S.direct ? '' : `<button class="btn small danger" data-forever="${+d.id}" aria-label="Remove ${esc(d.name)} now">Remove now</button>`}</span></div>`).join('')}</div>`;
@@ -377,20 +383,27 @@ function timerCard(e) {
 }
 
 // [what it opens, colour, icon, label]
+// Bottle, Diaper and Sleep are the big buttons, each with how long ago the last one was
+// (see renderHome); these are the row under them.
 const LOG_ACTIONS = [
-  ['bottle', 'feed', '🍼', 'Bottle'], ['solids', 'solids', '🥣', 'Solids'], ['diaper', 'diaper', '🧷', 'Diaper'],
-  ['sleep', 'sleep', '😴', 'Sleep'], ['growth', 'growth', '📏', 'Growth'], ['medicine', 'medicine', '💊', 'Medicine'],
+  ['solids', 'solids', '🥣', 'Solids'], ['growth', 'growth', '📏', 'Growth'], ['medicine', 'medicine', '💊', 'Medicine'],
   ['more', 'more', '➕', 'More'],
 ];
+// The last bottle logged for this baby (by anyone), for "since last" and for the bottle form.
+const lastBottle = () => S.last?.bottle || S.today.find((e) => e.type === 'feed' && e.data?.method === 'bottle' && e.end != null)
+  || (S.last?.feed?.data?.method === 'bottle' ? S.last.feed : null);
 function renderHome() {
   const L = S.last, T = S.today;
-  const feedLast = L.feed, diaperLast = L.diaper, sleepLast = L.sleep;
+  const bottleLast = lastBottle(), diaperLast = L.diaper, sleepLast = L.sleep;
   const activeSleep = activeOf('sleep');
   const nightWake = openWake(activeSleep);
-  const since = (type, e, extra) => `<button class="card since" data-t="${type}" data-add="${type}">
-    <div class="lbl"><span>${emo(TYPES[type].icon)} ${type === 'sleep' && activeSleep ? (nightWake ? 'Awake' : 'Asleep') : 'Last ' + TYPES[type].label.toLowerCase()}</span></div>
-    <div class="val">${e ? fmtDur(Date.now() - (type === 'sleep' && nightWake ? nightWake.start : type === 'sleep' && !activeSleep ? e.end : e.start)) : '—'}</div>
-    <div class="sub">${e ? extra : 'nothing yet'}</div></button>`;
+  // A Log button that also says how long it has been: `val` is the time, `word` what it
+  // counts, and `sub` starts with the clock time it counts from.
+  const big = (key, type, icon, label, val, word, sub) => `<button class="card since log-big" data-t="${type}" data-add="${key}">
+    <div class="lbl"><span>${emo(icon)} ${label}</span></div>
+    <div class="val">${val || '—'}</div>
+    ${(!val ? ['nothing yet'] : word === 'ago' ? [`ago · ${sub[0]}`, sub[1]] : [`${word} since`, sub[0]]).map((line) => `<div class="sub">${line}</div>`).join('')}</button>`;
+  const ago = (t) => fmtDur(Date.now() - t);
 
   const feeds = T.filter((e) => e.type === 'feed' && e.start >= startOfDay(Date.now()));
   const diapers = T.filter((e) => e.type === 'diaper');
@@ -398,20 +411,21 @@ function renderHome() {
 
   paint('home', `
     ${S.active.length ? `<h2>In progress</h2><div class="stack">${S.active.map((e) => { try { return timerCard(e); } catch (err) { console.error(err); return ''; } }).join('')}</div>` : ''}
-    ${rinseCard()}
-    ${petCard()}
-    ${nextApptCard()}
     <h2>Log</h2>
-    <div class="actions">
+    <div class="since-grid">
+      ${big('bottle', 'feed', '🍼', 'Bottle', bottleLast && ago(bottleLast.start), 'ago', bottleLast ? [fmtTime(bottleLast.start), esc(describe(bottleLast).det || describe(bottleLast).title)] : [])}
+      ${big('diaper', 'diaper', '🧷', 'Diaper', diaperLast && ago(diaperLast.start), 'ago', diaperLast ? [fmtTime(diaperLast.start), esc(describe(diaperLast).det)] : [])}
+      ${nightWake ? big('sleep', 'sleep', '😴', 'Sleep', ago(nightWake.start), 'awake', [fmtTime(nightWake.start)])
+        : activeSleep ? big('sleep', 'sleep', '😴', 'Sleep', ago(activeSleep.start), 'asleep', [fmtTime(activeSleep.start)])
+        : big('sleep', 'sleep', '😴', 'Sleep', sleepLast && ago(sleepLast.end), 'awake', sleepLast ? [fmtTime(sleepLast.end)] : [])}
+    </div>
+    <div class="actions" style="margin-top:10px">
       ${LOG_ACTIONS.map(([key, t, icon, label]) => `<button class="action" data-t="${t}" data-add="${key}">
         <span class="ic" aria-hidden="true">${icon}</span>${label}</button>`).join('')}
     </div>
-    <h2>Since last</h2>
-    <div class="since-grid">
-      ${since('feed', feedLast, feedLast ? `${fmtTime(feedLast.start)} · ${esc(describe(feedLast).title)}` : '')}
-      ${since('diaper', diaperLast, diaperLast ? `${fmtTime(diaperLast.start)} · ${esc(describe(diaperLast).det)}` : '')}
-      ${activeSleep ? since('sleep', activeSleep, nightWake ? `woke ${fmtTime(nightWake.start)}` : `since ${fmtTime(activeSleep.start)}`) : since('sleep', sleepLast, sleepLast ? `woke ${fmtTime(sleepLast.end)}` : '')}
-    </div>
+    ${rinseCard()}
+    ${petCard()}
+    ${nextApptCard()}
     <h2>Today</h2>
     <div class="card today-strip">
       <div><b>${feeds.length}</b><span>feeds</span></div>
@@ -529,7 +543,7 @@ async function renderSummary() {
       ${stat('feed', 'Bottle total', vol(s.bottleMl) || '0', `${s.bottleN} bottle${s.bottleN === 1 ? '' : 's'}`)}
       ${stat('diaper', 'Diapers', s.diapers, `${s.wet} wet · ${s.dirty} dirty`)}
       ${stat('sleep', 'Sleep', fmtDur(s.sleepMs), `${s.sleepN} sleep${s.sleepN === 1 ? '' : 's'} · longest ${fmtDur(s.longest)}${s.wakes ? ` · woke ${s.wakes}×` : ''}`)}
-      ${stat('tummy', 'Tummy time', fmtDur(s.tummyMs), day === today ? 'today' : 'that day')}
+      ${s.tummyMs || list.some((e) => e.type === 'tummy') ? stat('tummy', 'Tummy time', fmtDur(s.tummyMs), day === today ? 'today' : 'that day') : ''}
     </div>
     <h2>Averages</h2>
     ${averagesCard(S.avg7, S.avg30)}
@@ -546,38 +560,43 @@ async function renderSummary() {
 // ---------------------------------------------------------------- settings
 function renderSettings() {
   const seg = (key, opts) => `<div class="seg" role="radiogroup" aria-label="${key === 'temp' ? 'Temperature' : key}">${opts.map(([v, l]) => `<label><input type="radio" name="${key}" value="${v}" ${S.prefs[key] === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
+  // Four groups, in the order they are reached for: who is in the log and who sees it,
+  // how things are shown, what the phone reminds of, and where the data is kept.
   $('#view').innerHTML = `
-    <h2>Babies</h2>
+    <h2>Family and sharing</h2>
     <div class="card">${S.babies.map((b) => `<div class="settings-row"><div><b>${esc(b.name)}</b><div class="muted">${b.birth ? `Born ${esc(new Date(b.birth + 'T00:00').toLocaleDateString())}` : 'No birth date'}</div></div>
       <button class="btn small" data-baby="${b.id}" aria-label="Edit ${esc(b.name)}">Edit</button></div>`).join('')}
       <div class="settings-row"><button class="link" id="addBaby">+ Add another baby</button></div></div>
-    ${deletedBabiesHtml()}
-    <h2>Units</h2>
+    ${deletedBabiesHtml('h3')}
+    ${sharingCard()}
+    <h2>Preferences</h2>
+    <h3 class="card-h">Units</h3>
     <div class="card" id="units">
       <div class="settings-row"><span>Volume</span>${seg('volume', [['oz', 'oz'], ['ml', 'ml']])}</div>
       <div class="settings-row"><span>Weight</span>${seg('weight', [['lb', 'lb'], ['kg', 'kg']])}</div>
       <div class="settings-row"><span>Length</span>${seg('length', [['in', 'in'], ['cm', 'cm']])}</div>
       <div class="settings-row"><span>Temperature</span>${seg('temp', [['F', '°F'], ['C', '°C']])}</div>
     </div>
-    <h2>Nutrition</h2>
+    <h3 class="card-h">Calories</h3>
     <div class="card" id="nutrition">
       <div class="settings-row"><span>Formula<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="formula_kcal_oz" aria-label="Formula, kcal per fl oz" value="${esc(S.prefs.formula_kcal_oz ?? 20)}"></div>
       <div class="settings-row"><span>Milk<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="breastmilk_kcal_oz" aria-label="Milk, kcal per fl oz" value="${esc(S.prefs.breastmilk_kcal_oz ?? 20)}"></div>
       <div class="settings-row"><span>Solid foods<div class="muted">${S.foods.length} foods with calories</div></span><button class="btn small" id="foodsBtn" aria-label="Edit solid foods">Edit</button></div>
     </div>
-    <h2>Pet</h2>
+    <h2>Reminders</h2>
+    <h3 class="card-h">Pet</h3>
     <div class="card" id="pet">
       <div class="settings-row"><span>Morning feeding<div class="muted">Shows on Home until marked fed. Clear the time to turn it off.</div></span><input class="mini pet-in" type="time" name="pet_time" aria-label="Morning feeding time" value="${esc(S.prefs.pet_time || '')}"></div>
       <div class="settings-row"><span>Pet's name</span><input class="mini pet-in" type="text" name="pet_name" aria-label="Pet's name" placeholder="the pet" maxlength="30" autocomplete="off" value="${esc(S.prefs.pet_name || '')}"></div>
     </div>
-    ${phoneSection()}
     ${notifySection()}
-    <h2>Data</h2>
+    <h2>Data and backups</h2>
     <div class="card">
       <div class="settings-row"><span>Import from a CSV file</span><button class="btn small" id="importBtn">Import</button></div>
       ${S.local ? '' : '<div class="settings-row"><span>Scan handwritten notes<div class="muted">Photo of a paper log → entries</div></span><button class="btn small" id="scanBtn">Scan</button></div>'}
       <div class="settings-row"><span>Export ${esc(baby()?.name || '')}'s log</span><a class="btn small" href="api/export.csv?baby_id=${S.babyId}" download aria-label="Export as CSV">CSV</a></div>
       ${S.local ? '<div class="settings-row"><span>Backups on this iPhone<div class="muted">A copy of the log is saved every day</div></span><button class="btn small" id="backupBtn" aria-label="Open backups">Open</button></div>' : ''}
+      ${phoneDataRows()}
       <div class="settings-row"><span class="muted">${S.local ? 'The log is stored on this iPhone. With iCloud on, it is also kept in your iCloud and shared with the people you invite.'
         : `Data is stored on your Home Assistant server and included in its backups.${S.user ? ` Signed in as ${esc(S.user)}.` : ''}`}</span></div>
     </div>`;
@@ -631,6 +650,29 @@ function openSheet(html, mount) {
   $('#sheetWrap').hidden = false;
   document.body.style.overflow = 'hidden';
   mount?.($('#sheet'));
+  // What the form holds as it opens: taken as soon as whoever opened it has finished
+  // filling it in (the rest of this turn), and before anything can be typed.
+  const form = $('#sheet form');
+  sheetSnap = null;
+  if (form) queueMicrotask(() => { if (form.isConnected) sheetSnap = { form, state: formState(form) }; });
+}
+// Everything typed or chosen in a form. (data-nodraft: a switch that is a setting of the
+// form itself, saved as it is flipped.)
+let sheetSnap = null;
+const formState = (form) => JSON.stringify($$('input, select, textarea', form).filter((i) => i.dataset.nodraft == null)
+  .map((i) => (['checkbox', 'radio'].includes(i.type) ? i.checked : i.value)));
+const sheetChanged = () => { const form = $('#sheet form'); return !!form && sheetSnap?.form === form && !form.dataset.busy && formState(form) !== sheetSnap.state; };
+// Closing without Save or Cancel (a tap outside, a swipe down, Escape, the x): a form
+// that was changed asks first, so a slip of the thumb doesn't lose what was entered.
+let dismissing = false;
+async function dismissSheet() {
+  if (dismissing) return;
+  if (sheetChanged()) {
+    dismissing = true;
+    const go = await confirmSheet('Close without saving what you entered?', { ok: 'Discard', cancel: 'Keep editing', danger: true }).finally(() => (dismissing = false));
+    if (!go) return;
+  }
+  closeSheet();
 }
 function closeSheet() {
   draft = null;
@@ -642,7 +684,10 @@ function closeSheet() {
 }
 // the backdrop, and any close button a sheet didn't wire itself (one that did has
 // already run closeSheet; running it again here would close the import list too)
-$('#sheetWrap').addEventListener('click', (e) => { if (e.target.dataset.close != null && !e.target.onclick) closeSheet(); });
+$('#sheetWrap').addEventListener('click', (e) => {
+  if (e.target.dataset.close == null || e.target.onclick) return;
+  if (e.target.classList.contains('sheet-backdrop')) dismissSheet(); else closeSheet();
+});
 
 // Swipe down to close: drag the sheet by its top, or from anywhere while its
 // content is scrolled to the top. A long or quick drag closes it; a short one
@@ -698,18 +743,19 @@ function swipeToClose(sheet, close) {
   sheet.addEventListener('touchend', end);
   sheet.addEventListener('touchcancel', end);
 }
-swipeToClose($('#sheet'), closeSheet);
+swipeToClose($('#sheet'), dismissSheet);
 
 // A small confirmation sheet (in place of the browser's confirm(), which can't
 // be swiped away). Opens on top of whatever sheet is open; resolves true/false.
 let dialogDone = null;
-function confirmSheet(message, { ok = 'OK', danger = false } = {}) {
+function confirmSheet(message, { ok = 'OK', cancel = 'Cancel', danger = false } = {}) {
   dialogDone?.(false);
   return new Promise((resolve) => {
     const wrap = $('#dialogWrap'), box = $('#dialog');
     box.innerHTML = `<p class="dialog-msg"></p>
-      <div class="sheet-foot"><button type="button" class="btn" data-no>Cancel</button><button type="button" class="btn ${danger ? 'danger-fill' : 'primary'}" data-yes></button></div>`;
+      <div class="sheet-foot"><button type="button" class="btn" data-no></button><button type="button" class="btn ${danger ? 'danger-fill' : 'primary'}" data-yes></button></div>`;
     $('.dialog-msg', box).textContent = message;
+    $('[data-no]', box).textContent = cancel;
     $('[data-yes]', box).textContent = ok;
     wrap.hidden = false;
     dialogDone = (v) => { wrap.hidden = true; dialogDone = null; resolve(v); };
@@ -818,16 +864,20 @@ function feedSheet(entry, method) {
     return;
   }
   const presets = P().volume === 'oz' ? [2, 3, 4, 5, 6, 8] : [60, 90, 120, 150, 180, 240];
+  // A new bottle starts as the last one: same amount, same contents.
+  const last = entry ? null : lastBottle()?.data;
+  const same = last && +last.amount > 0 ? volOut(last.amount) : '';
   formSheet(title('feed', entry ? 'Edit bottle' : 'Bottle') + F.time('start', 'Time', entry?.start ?? Date.now()) +
-    F.seg('contents', CONTENTS, d.contents || localStorage.getItem('lastContents') || 'formula', 'Contents') +
-    F.num('amount', 'Amount', volOut(d.amount), P().volume, 'any', true) +
-    `<div class="quick" role="group" aria-label="Usual amounts">${presets.map((p) => `<button type="button" class="chip" data-amt="${p}" aria-pressed="false">${p} ${P().volume}</button>`).join('')}</div>` +
+    F.seg('contents', CONTENTS, d.contents || (ownKey(CONTENTS, last?.contents) ? last.contents : '') || localStorage.getItem('lastContents') || 'formula', 'Contents') +
+    F.num('amount', 'Amount', entry ? volOut(d.amount) : same, P().volume, 'any', true) +
+    `<div class="quick" role="group" aria-label="Usual amounts">${same !== '' ? `<button type="button" class="chip" data-amt="${esc(same)}" data-same aria-pressed="false">Same as last · ${esc(same)} ${P().volume}</button>` : ''}${presets.map((p) => `<button type="button" class="chip" data-amt="${p}" aria-pressed="false">${p} ${P().volume}</button>`).join('')}</div>` +
     `<div class="hint" id="bKcal" role="status" style="text-align:left;margin:-4px 2px 12px"></div>` + F.note(entry?.note) + F.foot(entry), entry, (fd) => {
     const start = needTime(fd.start);
     if (!fd.amount) throw bad('amount', 'Enter an amount');
     localStorage.setItem('lastContents', fd.contents);
     // an amount that wasn't retyped keeps its exact value (the field shows it rounded)
-    const amount = d.amount != null && d.method === method && fd.amount === volOut(d.amount) ? d.amount : volIn(fd.amount);
+    const amount = d.amount != null && d.method === method && fd.amount === volOut(d.amount) ? d.amount
+      : same !== '' && fd.amount === String(same) ? +last.amount : volIn(fd.amount);
     return { type: 'feed', start, end: start, data: { ...(d.method === method ? d : {}), method, contents: fd.contents, amount }, note: fd.note };
   });
   const el = $('#sheet'), form = $('form', el);
@@ -923,11 +973,11 @@ function diaperSheet(entry) {
   const d = entry?.data || {};
   const colors = Object.fromEntries(Object.entries(POOP_COLORS).map(([k, c]) => [k, [`<span class="swatch" style="background:${c}"></span>`, k]]));
   formSheet(title('diaper', entry ? 'Edit diaper' : 'Diaper') + F.pick('kind', DIAPER, d.kind || 'wet', '', 'Kind') +
-    `<div class="field"><span>Color (optional)</span>${F.pick('color', colors, d.color, 'colors', 'Color (optional). Choose the same one again to clear it')}</div>` +
+    `<div class="field" id="colorField"><span>Color (optional)</span>${F.pick('color', colors, d.color, 'colors', 'Color (optional). Choose the same one again to clear it')}</div>` +
     F.time('start', 'Time', entry?.start ?? Date.now()) + F.note(entry?.note) + F.foot(entry), entry, (fd) => {
     const start = needTime(fd.start);
     const data = { ...d, kind: fd.kind };
-    if (fd.color) data.color = fd.color; else delete data.color;
+    if (fd.color && !$('#colorField').hidden) data.color = fd.color; else delete data.color;
     return { type: 'diaper', start, end: start, data, note: fd.note };
   });
   // tapping a selected color again clears it
@@ -935,6 +985,13 @@ function diaperSheet(entry) {
     if (this.dataset.was === '1') { this.checked = false; this.dataset.was = ''; } else { $$('input[name="color"]').forEach((x) => (x.dataset.was = '')); this.dataset.was = '1'; }
   }));
   if (d.color) { const r = $$('input[name="color"]', $('#sheet')).find((x) => x.value === d.color); if (r) r.dataset.was = '1'; }
+  // The colours are for a dirty diaper. (An older entry that has one on a wet diaper still shows it.)
+  const showColors = () => {
+    const kind = $('#sheet input[name="kind"]:checked')?.value;
+    $('#colorField').hidden = !(['dirty', 'mixed'].includes(kind) || (kind === d.kind && d.color));
+  };
+  $$('#sheet input[name="kind"]').forEach((r) => r.addEventListener('change', showColors));
+  showColors();
 }
 
 function growthSheet(entry) {
@@ -1043,6 +1100,7 @@ function openEdit(e) {
 
 // ---------------------------------------------------------------- toast
 let toastTimer;
+const UNDO_MS = 8000; // how long a message with a button (Undo) stays
 function toast(msg, action, fn) {
   const t = $('#toast');
   t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
@@ -1050,7 +1108,7 @@ function toast(msg, action, fn) {
   say(action ? `${msg}. ${action} is available.` : msg);
   if (action) $('button', t).onclick = () => { t.hidden = true; fn(); };
   clearTimeout(toastTimer);
-  const later = () => { toastTimer = setTimeout(() => (t.hidden = true), action ? 5000 : 2200); };
+  const later = () => { toastTimer = setTimeout(() => (t.hidden = true), action ? UNDO_MS : 2200); };
   later();
   // it stays while its button has focus (reached with a keyboard or a screen reader)
   t.onfocusin = () => clearTimeout(toastTimer);
@@ -1081,6 +1139,13 @@ document.addEventListener('click', async (ev) => {
   if (e) openEdit(e);
 });
 $('#babySwitch').onclick = babyPicker;
+// The dot in the corner, in words. On the iPhone app it is what iCloud is doing.
+function syncText() {
+  if ($('#sync').classList.contains('err')) return 'Not connected: the last change or refresh did not get through';
+  if (S.local) return S.sync || 'Saved on this iPhone';
+  return S.okAt ? `Up to date. Last checked at ${fmtTime(S.okAt)}` : 'Connected';
+}
+$('#sync').onclick = () => toast(syncText());
 
 // keep in sync with other caregivers
 const typing = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
@@ -1089,7 +1154,7 @@ setInterval(() => { if (!document.hidden && $('#sheetWrap').hidden && !S.signedO
 // Escape closes what is open, for a keyboard
 document.addEventListener('keydown', (ev) => {
   if (ev.key !== 'Escape') return;
-  if (!$('#dialogWrap').hidden) dialogDone?.(false); else if (!$('#sheetWrap').hidden) closeSheet();
+  if (!$('#dialogWrap').hidden) dialogDone?.(false); else if (!$('#sheetWrap').hidden) dismissSheet();
 });
 
 // once every script of the page is in (this one is the first of several)

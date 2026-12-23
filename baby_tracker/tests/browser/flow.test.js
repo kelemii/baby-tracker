@@ -1,0 +1,268 @@
+// How the screens flow: the Log buttons on Home, the bottle and diaper forms, closing
+// a half-filled form, how long Undo stays, the sync dot, Summary, Plan and Settings.
+// Driven through the real screens in a browser against the real server (a database
+// in a temporary folder).
+//
+// Run: node baby_tracker/tests/browser/flow.test.js
+// With SHOTS=<folder> it also saves pictures of the changed screens there.
+const { chromium } = require('playwright');
+const { spawn } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path');
+const PORT = 18096, BASE = `http://127.0.0.1:${PORT}/`;
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'bt-flow-'));
+const SHOTS = process.env.SHOTS;
+let fails = 0, n = 0;
+const check = (ok, what) => { n++; console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) fails++; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let srv;
+function startServer() {
+  srv = spawn('python3', [path.join(__dirname, 'serve.py')], { env: { ...process.env, DATA_DIR: DATA, PORT: String(PORT), INGRESS_ONLY: '0', PYTHONUNBUFFERED: '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  return new Promise((res) => srv.stdout.on('data', (d) => { if (String(d).includes('listening')) res(); }));
+}
+const api = async (method, p, body) => {
+  const r = await fetch(BASE + 'api/' + p, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  return { status: r.status, body: await r.json().catch(() => null) };
+};
+const toastText = (page) => page.locator('#toast:not([hidden])').innerText().catch(() => '');
+
+(async () => {
+  await startServer();
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, deviceScaleFactor: SHOTS ? 2 : 1 });
+  const errors = [];
+  const shot = async (page, name) => { if (SHOTS) { await sleep(600); await page.screenshot({ path: path.join(SHOTS, name + '.png') }); } };
+  const closed = (page) => page.waitForSelector('#sheetWrap', { state: 'hidden' });
+
+  const baby = (await api('POST', 'babies', { name: 'Mia', birth: new Date(Date.now() - 200 * 86400e3).toISOString().slice(0, 10) })).body.id;
+  await api('PUT', 'prefs', { volume: 'ml', pet_time: '00:01', pet_name: 'Biscuit' });
+  const now = Date.now(), M = 60000, H = 60 * M;
+  const add = async (e) => (await api('POST', 'entries', { baby_id: baby, ...e })).body;
+  const list = async (q = '') => (await api('GET', `entries?baby_id=${baby}${q}`)).body;
+
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(BASE);
+  await page.waitForSelector('[data-add="bottle"]');
+
+  // ---------------------------------------------------------------- Home, nothing logged yet
+  let big = await page.evaluate(() => [...document.querySelectorAll('.log-big')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()));
+  check(big.length === 3 && big.every((t) => /— nothing yet$/.test(t)), 'with nothing logged, the three big Log buttons say so: ' + JSON.stringify(big));
+
+  await add({ type: 'feed', start: now - 3 * H, data: { method: 'bottle', contents: 'breastmilk', amount: 135 } });
+  await add({ type: 'feed', start: now - 2 * H, data: { method: 'solids', items: [{ name: 'Banana', eaten: 1 }], food: 'Banana' } });
+  await add({ type: 'diaper', start: now - 50 * M, data: { kind: 'wet' } });
+  await add({ type: 'sleep', start: now - 4 * H, end: now - 95 * M });
+  await page.reload(); await page.waitForSelector('.log-big');
+
+  // ---------------------------------------------------------------- Home: one place for logging, with "since last" on it
+  big = await page.evaluate(() => [...document.querySelectorAll('.log-big')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()));
+  check(/^🍼 Bottle 3h \d+m ago · \d.* 135 ml/.test(big[0]), 'the Bottle button says how long since the last bottle (not the solids after it): ' + big[0]);
+  check(/^🧷 Diaper 50m ago · \d.*Wet/.test(big[1]) && /^😴 Sleep 1h 35m awake since \d/.test(big[2]), 'Diaper and Sleep say theirs: ' + JSON.stringify(big.slice(1)));
+  const order = await page.evaluate(() => {
+    const y = (sel) => document.querySelector(sel)?.getBoundingClientRect().top;
+    return { log: y('.log-big'), more: y('.actions'), pet: y('#petFedBtn'), today: y('.today-strip'), since: [...document.querySelectorAll('#view h2')].map((h) => h.textContent) };
+  });
+  check(order.log < order.more && order.more < order.pet && order.pet < order.today, 'a reminder card sits under the Log buttons, so they do not move when it comes and goes');
+  check(!order.since.includes('Since last') && order.since[0] === 'Log', 'there is no separate "Since last" section: ' + JSON.stringify(order.since));
+  check(await page.evaluate(() => [...document.querySelectorAll('.actions .action')].map((b) => b.dataset.add).join() === 'solids,growth,medicine,more'), 'the other kinds are one row under them');
+  await shot(page, 'flow-1-home');
+
+  // a running sleep
+  await page.click('[data-add="sleep"]'); await page.click('#tGo');
+  await page.waitForSelector('.sleep-timer');
+  check(/Sleep (<1m|\d+m) asleep since \d/.test(await page.evaluate(() => document.querySelector('.log-big[data-add="sleep"]').innerText.replace(/\s+/g, ' '))), 'while asleep, the Sleep button counts the sleep: ' + await page.evaluate(() => document.querySelector('.log-big[data-add="sleep"]').innerText.replace(/\s+/g, ' ')));
+  check(await page.evaluate(() => { const t = document.querySelector('.card.timer, .sleep-timer').getBoundingClientRect().top; return t < document.querySelector('.log-big').getBoundingClientRect().top; }), 'what is in progress stays on top');
+  await page.click('[data-stop]'); await page.waitForSelector('.sleep-timer', { state: 'detached' });
+
+  // ---------------------------------------------------------------- bottle: starts as the last one
+  await page.waitForSelector('#toast', { state: 'hidden' });
+  await page.click('[data-add="bottle"]'); await page.waitForSelector('#sheet input[name="amount"]');
+  check(await page.inputValue('#sheet input[name="amount"]') === '135' && await page.isChecked('#sheet input[name="contents"][value="breastmilk"]'), 'a new bottle starts with the last bottle\'s amount and contents');
+  const chips = await page.evaluate(() => [...document.querySelectorAll('#sheet [data-amt]')].map((b) => [b.textContent, b.getAttribute('aria-pressed')]));
+  check(chips[0][0] === 'Same as last · 135 ml' && chips[0][1] === 'true' && chips.length === 7, 'the first chip is "Same as last", marked as chosen: ' + JSON.stringify(chips.slice(0, 2)));
+  await shot(page, 'flow-2-bottle');
+  await page.click('#sheet [data-amt="180"]');
+  await page.click('#sheet [data-same]');
+  check(await page.inputValue('#sheet input[name="amount"]') === '135', 'tapping it after another chip puts the amount back');
+  await page.click('#sheet button[type="submit"]'); await closed(page);
+  let feeds = (await list('&type=feed')).filter((e) => e.data.method === 'bottle');
+  check(feeds.length === 2 && feeds[0].data.amount === 135 && feeds[0].data.contents === 'breastmilk', 'saved as shown, in two taps');
+  // an edit is not touched by any of this
+  await page.click('[data-tab="history"]'); await page.waitForSelector(`[data-edit="${feeds[1].id}"]`);
+  await api('PUT', `entries/${feeds[0].id}`, { data: { method: 'bottle', contents: 'formula', amount: 60 } });
+  await page.click(`[data-edit="${feeds[1].id}"]`); await page.waitForSelector('#sheet input[name="amount"]');
+  check(await page.inputValue('#sheet input[name="amount"]') === '135' && !(await page.locator('#sheet [data-same]').count()), 'editing a bottle shows that bottle, with no "Same as last"');
+
+  // ---------------------------------------------------------------- undo stays longer
+  await page.click('#sheet [data-del]'); await closed(page);
+  await page.waitForSelector('#toast:not([hidden]) button');
+  await sleep(6000);
+  check(await page.locator('#toast:not([hidden]) button').count() === 1, 'Undo is still there six seconds after a delete (it used to go after five)');
+  await sleep(3000);
+  check(await page.locator('#toast:not([hidden])').count() === 0, 'and gone after nine');
+  await api('POST', `undelete/${feeds[1].id}`);
+
+  // ---------------------------------------------------------------- diaper: colours only where they apply
+  await page.click('[data-tab="home"]'); await page.waitForSelector('.log-big');
+  await page.click('[data-add="diaper"]'); await page.waitForSelector('#sheet input[name="kind"]');
+  check(await page.locator('#colorField').isHidden(), 'a wet diaper shows no colours');
+  await shot(page, 'flow-3-diaper-wet');
+  await page.click('#sheet input[name="kind"][value="dirty"] + *');
+  check(await page.locator('#colorField').isVisible(), 'a dirty one does');
+  await page.click('#sheet input[name="color"][value="green"] + *');
+  await shot(page, 'flow-4-diaper-dirty');
+  await page.click('#sheet input[name="kind"][value="wet"] + *');
+  check(await page.locator('#colorField').isHidden(), 'back to wet hides them again');
+  await page.click('#sheet button[type="submit"]'); await closed(page);
+  let d = (await list('&type=diaper'))[0];
+  check(d.data.kind === 'wet' && d.data.color === undefined, 'and a colour chosen before switching back is not saved with a wet diaper');
+  const old = await add({ type: 'diaper', start: now - 5 * H, data: { kind: 'wet', color: 'yellow' } }); // logged before this change
+  await page.click('[data-tab="history"]'); await page.waitForSelector(`[data-edit="${old.id}"]`);
+  await page.click(`[data-edit="${old.id}"]`); await page.waitForSelector('#sheet input[name="kind"]');
+  check(await page.locator('#colorField').isVisible() && await page.isChecked('#sheet input[name="color"][value="yellow"]'), 'an older wet diaper that has a colour still shows it');
+  await page.fill('#sheet textarea[name="note"]', 'x');
+  await page.click('#sheet button[type="submit"]'); await closed(page);
+  check((await list('&type=diaper')).find((e) => e.id === old.id).data.color === 'yellow', 'and keeps it when saved');
+
+  // ---------------------------------------------------------------- a half-filled form is not lost to a slip
+  await page.click('[data-tab="home"]'); await page.waitForSelector('.log-big');
+  await page.click('[data-add="solids"]'); await page.waitForSelector('#sheet .i-name');
+  await page.mouse.click(20, 40); // outside the sheet
+  await closed(page);
+  check(true, 'a form nothing was entered in closes at a tap outside, without a question');
+  await page.click('[data-add="solids"]'); await page.waitForSelector('#sheet .i-name');
+  await page.fill('#sheet .i-name', 'Sweet potato');
+  await page.mouse.click(20, 40);
+  await page.waitForSelector('#dialog .dialog-msg');
+  check(await page.evaluate(() => { const t = document.querySelector('#toast'); if (t.hidden) return true; const r = t.getBoundingClientRect(); return r.bottom < document.querySelector('#dialog').getBoundingClientRect().top; }), 'a message still showing moves to the top, clear of the question');
+  check(/Close without saving what you entered\?/.test(await page.innerText('#dialog')) && /Keep editing/.test(await page.innerText('#dialog [data-no]')) && /Discard/.test(await page.innerText('#dialog [data-yes]')), 'once something is entered, a tap outside asks first');
+  await shot(page, 'flow-5-keep-editing');
+  await page.click('#dialog [data-no]');
+  check(await page.locator('#sheetWrap').isVisible() && await page.inputValue('#sheet .i-name') === 'Sweet potato', '"Keep editing" leaves the form as it was');
+  // a swipe down asks too
+  await page.evaluate(() => {
+    const sheet = document.querySelector('#sheet'), top = sheet.getBoundingClientRect().top + 20;
+    const touch = (type, y) => sheet.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, touches: type === 'touchend' ? [] : [new Touch({ identifier: 1, target: sheet, clientX: 195, clientY: y })] }));
+    touch('touchstart', top); touch('touchmove', top + 60); touch('touchmove', top + 200); touch('touchend');
+  });
+  await page.waitForSelector('#dialog .dialog-msg');
+  check(await page.locator('#sheetWrap').isVisible(), 'a swipe down asks as well');
+  await page.click('#dialog [data-no]');
+  await sleep(400);
+  check(await page.evaluate(() => { const r = document.querySelector('#sheet').getBoundingClientRect(); return r.top < innerHeight - 100 && document.querySelector('#sheet').style.transform === ''; }), 'and the sheet is back in place after "Keep editing"');
+  // the x in the corner asks too
+  await page.click('#sheet > .sheet-x');
+  await page.waitForSelector('#dialog .dialog-msg');
+  check(await page.locator('#sheetWrap').isVisible(), 'so does the x in the corner');
+  await page.click('#dialog [data-no]');
+  // Cancel is said on purpose: no question
+  await page.click('#sheet [data-close]'); await closed(page);
+  check(!(await page.locator('#dialogWrap:not([hidden])').count()), 'the Cancel button closes without a question');
+  await page.click('[data-add="solids"]'); await page.waitForSelector('#sheet .i-name');
+  await page.fill('#sheet .i-name', 'Pear');
+  await page.mouse.click(20, 40);
+  await page.click('#dialog [data-yes]'); await closed(page);
+  check((await list('&type=feed')).every((e) => !/Pear|Sweet potato/.test(e.data.food || '')), '"Discard" closes it and nothing was saved');
+  // saving never asks
+  await page.click('[data-add="medicine"]'); await page.waitForSelector('#sheet input[name="name"]');
+  await page.fill('#sheet input[name="name"]', 'Vitamin D');
+  await page.click('#sheet button[type="submit"]'); await closed(page);
+  check(!(await page.locator('#dialogWrap:not([hidden])').count()) && (await list('&type=medicine')).length === 1, 'saving a form asks nothing');
+
+  // ---------------------------------------------------------------- the sync dot
+  await sleep(2500); // the "saved" message has gone
+  check(await page.evaluate(() => { const b = document.querySelector('#sync'); const r = b.getBoundingClientRect(); const hit = document.elementFromPoint(r.left - 12, r.top + 4); return b.tagName === 'BUTTON' && b.getAttribute('aria-label') === 'Connected' && hit === b; }), 'the dot in the corner is a button with a name, and a tap near it lands on it');
+  await page.click('#sync');
+  check(/^Up to date\. Last checked at \d/.test(await toastText(page)), 'tapping it says the log is up to date and when that was checked: ' + JSON.stringify(await toastText(page)));
+  await shot(page, 'flow-6-sync');
+  await page.route('**/api/state*', (r) => r.abort());
+  await page.evaluate(() => refresh().catch(() => {}));
+  await page.waitForSelector('#sync.err');
+  await sleep(2500);
+  await page.click('#sync');
+  check(/^Not connected/.test(await toastText(page)), 'and when the last request failed, that it is not connected');
+  await page.unroute('**/api/state*');
+  await page.evaluate(() => refresh());
+
+  // ---------------------------------------------------------------- Summary: no tile for what is never logged
+  await page.click('[data-tab="summary"]'); await page.waitForSelector('#trends svg');
+  let tiles = await page.evaluate(() => [...document.querySelectorAll('.stat .k')].map((k) => k.textContent));
+  check(tiles.length === 5 && !tiles.includes('Tummy time'), 'with no tummy time ever logged, Summary has no "Tummy time 0m" tile: ' + tiles.join(', '));
+  await shot(page, 'flow-7-summary');
+  await add({ type: 'tummy', start: now - 9 * 86400e3, end: now - 9 * 86400e3 + 5 * M });
+  await page.click('[data-tab="home"]'); await page.click('[data-tab="summary"]'); await page.waitForSelector('#trends svg');
+  tiles = await page.evaluate(() => [...document.querySelectorAll('.stat')].map((k) => k.innerText.replace(/\s+/g, ' ')));
+  check(tiles.some((t) => /^Tummy time 0m today/i.test(t)), 'once it has been logged (here nine days ago), the tile is there, also on a day without any');
+
+  // ---------------------------------------------------------------- Settings in four groups
+  await page.click('[data-tab="settings"]'); await page.waitForSelector('#units');
+  const heads = await page.evaluate(() => [...document.querySelectorAll('#view h2, #view h3')].map((h) => `${h.tagName} ${h.textContent}`));
+  check(JSON.stringify(heads.filter((h) => h.startsWith('H2'))) === JSON.stringify(['H2 Family and sharing', 'H2 Preferences', 'H2 Reminders', 'H2 Data and backups']), 'Settings has four groups: ' + heads.join(' | '));
+  check(await page.evaluate(() => ['#addBaby', '#phoneBtn', '#units', '#nutrition', '#foodsBtn', '#pet', '#importBtn', '#scanBtn'].every((s) => document.querySelector(s))), 'and everything that was in Settings before is still there');
+  await shot(page, 'flow-8-settings');
+
+  // ---------------------------------------------------------------- Plan: a one-tap start
+  // (another baby, whose only entry today is a short sleep: not what starts a day by itself)
+  const two = (await api('POST', 'babies', { name: 'Noa', birth: new Date(Date.now() - 150 * 86400e3).toISOString().slice(0, 10) })).body.id;
+  const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
+  const woke = Math.min(now - 5 * M, midnight.getTime() + 10 * M);
+  const planPage = await ctx.newPage();
+  planPage.on('pageerror', (e) => errors.push(e.message));
+  await planPage.addInitScript((id) => localStorage.setItem('babyId', id), two);
+  await planPage.goto(BASE); await planPage.waitForSelector('[data-add="bottle"]');
+  await planPage.click('[data-tab="plan"]'); await planPage.waitForSelector('#startNow');
+  check(!(await planPage.locator('#startOffer').count()), 'with nothing to go on, "Start today\'s plan" offers only now or a time to pick');
+  if (woke >= midnight.getTime()) {
+    await api('POST', 'entries', { baby_id: two, type: 'sleep', start: woke - 40 * M, end: woke });
+    await planPage.reload(); await planPage.click('[data-tab="plan"]'); await planPage.waitForSelector('#startNow');
+    const label = await planPage.locator('#startOffer').innerText().catch(() => '');
+    check(/^Woke at \d/.test(label), 'after a wake-up today that did not start the day by itself, it offers that time: ' + JSON.stringify(label));
+    await shot(planPage, 'flow-9-plan');
+    await planPage.click('#startOffer'); await planPage.waitForSelector('.plan .prow');
+    const set = (await api('GET', `state?baby_id=${two}`)).body.babies.find((b) => b.id === two).settings.wake_today;
+    const want = new Date(woke); const hhmm = `${String(want.getHours()).padStart(2, '0')}:${String(want.getMinutes()).padStart(2, '0')}`;
+    check(set && set.time === hhmm, 'and one tap starts the plan at that time: ' + JSON.stringify(set));
+  } else console.log('skip the wake-up offer: run within five minutes after midnight');
+
+  // ---------------------------------------------------------------- on the iPhone app (its answers stood in)
+  const phone = await ctx.newPage();
+  phone.on('pageerror', (e) => errors.push(e.message));
+  let syncLine = 'Waiting to upload 2 changes to iCloud';
+  await phone.route('**/api/state*', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), local: true, direct: true, sync: syncLine, my_name: 'Dad' } });
+  });
+  await phone.goto(BASE); await phone.waitForSelector('.log-big');
+  check(await phone.evaluate(() => document.querySelector('#sync').classList.contains('wait') && document.querySelector('#sync').getAttribute('aria-label') === 'Waiting to upload 2 changes to iCloud'), 'on the iPhone app the dot is amber, and named, while changes wait for iCloud');
+  await phone.click('#sync');
+  check(await toastText(phone) === 'Waiting to upload 2 changes to iCloud', 'and a tap says what is waiting');
+  syncLine = 'Backed up to iCloud at 3:15 PM';
+  await phone.evaluate(() => refresh());
+  await sleep(2500);
+  await phone.click('#sync');
+  check(await toastText(phone) === 'Backed up to iCloud at 3:15 PM' && await phone.evaluate(() => !document.querySelector('#sync').classList.contains('wait')), 'or that it is backed up, with the dot green again');
+  await phone.click('[data-tab="settings"]'); await phone.waitForSelector('#myName');
+  const name = await phone.evaluate(() => {
+    const row = document.querySelector('#myName').closest('.settings-row'), words = row.querySelector('span'), sub = words.querySelector('.muted');
+    const lines = (el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
+    return { sub: lines(sub), words: Math.round(words.getBoundingClientRect().width), input: Math.round(document.querySelector('#myName').getBoundingClientRect().width), row: Math.round(row.getBoundingClientRect().width) };
+  });
+  check(name.sub <= 2 && name.words >= 140 && name.input >= 120 && name.words + name.input <= name.row, 'the "Your name" row reads as a sentence beside its field, not one word per line: ' + JSON.stringify(name));
+  const groups = await phone.evaluate(() => {
+    const under = (id) => { let el = document.querySelector(id)?.closest('.card'); while (el && el.tagName !== 'H2') el = el.previousElementSibling; return el?.textContent; };
+    return { share: under('#shareBaby'), name: under('#myName'), backups: under('#backupBtn'), stored: under('#leaveLocal'), copy: under('#importServer') };
+  });
+  check(groups.share === 'Family and sharing' && groups.name === 'Family and sharing' && groups.backups === 'Data and backups' && groups.stored === 'Data and backups' && groups.copy === 'Data and backups',
+    'sharing is under "Family and sharing"; where the log is kept, and its copies, under "Data and backups"');
+  await phone.waitForSelector('#toast', { state: 'hidden' });
+  await shot(phone, 'flow-10-settings-iphone');
+  await phone.evaluate(() => document.querySelector('#backupBtn').scrollIntoView({ block: 'center' }));
+  await shot(phone, 'flow-11-settings-iphone-data');
+
+  const real = errors.filter((e) => !/Failed to fetch|Can't reach|NetworkError/.test(e)); // the cut connection above
+  check(real.length === 0, 'no script errors on the pages' + (real.length ? ': ' + real.slice(0, 5).join(' | ') : ''));
+  await browser.close();
+  srv.kill();
+  console.log(fails ? `${fails} of ${n} FAILED` : `ALL ${n} PASSED`);
+  process.exit(fails ? 1 : 0);
+})().catch((e) => { console.error('ERROR', e); srv?.kill(); process.exit(2); });

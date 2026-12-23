@@ -329,12 +329,22 @@ for (const from of [process.env.AXE_CORE && path.join(process.env.AXE_CORE, 'axe
 
   // ---------------------------------------------------------------- a form that can't be saved says where
   await page.click('[data-add="bottle"]');
+  await page.fill('#sheet input[name="amount"]', ''); // a new bottle starts with the last one's amount
   await page.click('#sheet button[type="submit"]');
   await sleep(150);
   check(await page.evaluate(() => { const i = document.querySelector('#sheet input[name="amount"]'); return i.getAttribute('aria-invalid') === 'true' && document.getElementById(i.getAttribute('aria-describedby'))?.textContent === 'Enter an amount' && document.getElementById('live').textContent === 'Enter an amount'; }), 'a missing amount is said, and tied to the field');
   await page.fill('#sheet input[name="amount"]', '3');
   check(await page.evaluate(() => !document.querySelector('#sheet input[name="amount"]').hasAttribute('aria-invalid')), 'and no longer once something is typed');
-  await key('Escape'); await closed();
+  // a changed form is not closed by Escape without a question
+  await key('Escape');
+  await page.waitForSelector('#dialog .dialog-msg');
+  check(/Close without saving/.test(await page.innerText('#dialog .dialog-msg')) && await page.locator('#sheetWrap').isVisible() && await page.evaluate(() => document.querySelector('#dialog').contains(document.activeElement)),
+    'Escape on a changed form asks first, and focus is on the question');
+  await key('Escape');
+  await page.waitForSelector('#dialogWrap', { state: 'hidden' });
+  check(await page.locator('#sheetWrap').isVisible() && await page.inputValue('#sheet input[name="amount"]') === '3' && await page.evaluate(() => document.querySelector('#sheet').contains(document.activeElement)),
+    'Escape again keeps editing: the form is as it was, with focus back in it');
+  await key('Escape'); await page.click('#dialog [data-yes]'); await closed();
 
   // ---------------------------------------------------------------- a refresh leaves what hasn't changed
   await page.waitForSelector('[data-add="bottle"]');

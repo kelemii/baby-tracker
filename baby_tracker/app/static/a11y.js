@@ -21,7 +21,7 @@ function say(msg) {
 // The dot in the corner is the only sign that the last request failed.
 new MutationObserver(() => {
   const dot = $('#sync'), err = dot.classList.contains('err');
-  const text = err ? 'Not connected: the last change or refresh did not get through' : 'Connected';
+  const text = err ? 'Not connected: the last change or refresh did not get through' : dot.dataset.note || 'Connected';
   if (dot.getAttribute('aria-label') === text) return;
   dot.setAttribute('aria-label', text); dot.title = text;
   if (err) say('Not connected');
@@ -132,7 +132,7 @@ function closeButton(wrap) {
   const b = document.createElement('button');
   b.type = 'button'; b.className = 'sheet-x'; b.textContent = '×';
   b.setAttribute('aria-label', 'Close');
-  b.onclick = () => (wrap.id === 'dialogWrap' ? dialogDone?.(false) : closeSheet());
+  b.onclick = () => (wrap.id === 'dialogWrap' ? dialogDone?.(false) : dismissSheet());
   return b;
 }
 

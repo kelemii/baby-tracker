@@ -125,7 +125,7 @@ function solidsBody(entry) {
   const d = entry?.data || {};
   const items = solidItems(d).length ? solidItems(d) : d.food ? [{ name: d.food, amount: d.amount, kcal: d.kcal }] : [{}];
   const showRecent = localStorage.getItem('showRecentFoods') === '1';
-  return `<label class="check"><input type="checkbox" id="recentToggle" aria-controls="recentList" ${showRecent ? 'checked' : ''}><span>Choose from recent foods</span></label>
+  return `<label class="check"><input type="checkbox" id="recentToggle" data-nodraft aria-controls="recentList" ${showRecent ? 'checked' : ''}><span>Choose from recent foods</span></label>
     <div id="recentList" class="card list-card recent-list" ${showRecent ? '' : 'hidden'}><div class="empty">Loading…</div></div>
     <div class="field"><span>Foods</span><div id="items" data-edit="${entry ? 1 : 0}">${items.map((i) => solidRow(i, !!entry)).join('')}</div>
       <div class="items-foot"><button type="button" class="link" id="addItem">+ Add another food</button><b id="itemsTotal"></b></div>
