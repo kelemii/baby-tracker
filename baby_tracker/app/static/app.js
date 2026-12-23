@@ -649,8 +649,7 @@ function renderSettings() {
 // ---------------------------------------------------------------- sheets (forms)
 function openSheet(html, mount) {
   $('#sheet').innerHTML = html;
-  $('#sheetWrap').hidden = false;
-  document.body.style.overflow = 'hidden';
+  $('#sheetWrap').hidden = false; // (a11y.js: the page behind stops scrolling and can't be reached)
   mount?.($('#sheet'));
   // What the form holds as it opens: taken as soon as whoever opened it has finished
   // filling it in (the rest of this turn), and before anything can be typed.
@@ -682,7 +681,6 @@ function closeSheet() {
   if (review?.editing) return showReview();
   review = null;
   $('#sheetWrap').hidden = true;
-  document.body.style.overflow = '';
 }
 // the backdrop, and any close button a sheet didn't wire itself (one that did has
 // already run closeSheet; running it again here would close the import list too)

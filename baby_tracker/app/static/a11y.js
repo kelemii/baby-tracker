@@ -186,6 +186,8 @@ function syncModals() {
     }
   }
   BEHIND.forEach((el) => (el.inert = open.length > 0));
+  // and it stays where it is: the page itself is what scrolls, not <body> (style.css)
+  document.documentElement.classList.toggle('modal', open.length > 0);
   WRAPS.forEach((w) => (w.inert = !w.hidden && w !== top));
   open.forEach(dress);
   if (top) { if (!boxOf(top).contains(document.activeElement)) enter(top); } else giveBack(back);

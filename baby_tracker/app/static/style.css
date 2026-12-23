@@ -196,8 +196,12 @@ table.week td { text-align: right; padding: 9px 4px; border-top: 1px solid var(-
 table.week th:first-child, table.week td:first-child { text-align: left; }
 
 /* ---------- sheet ---------- */
-.sheet-wrap { position: fixed; inset: 0; z-index: 20; }
-.sheet-backdrop { position: absolute; inset: 0; background: rgba(10, 8, 14, .45); animation: fade .2s; }
+/* While a sheet or dialog is open the page behind it does not scroll. The lock has to be
+   on <html>: with overflow set on both, <html> is what the screen scrolls, and a lock on
+   <body> alone does nothing. */
+html.modal, html.modal body { overflow: hidden; }
+.sheet-wrap { position: fixed; inset: 0; z-index: 20; overscroll-behavior: contain; }
+.sheet-backdrop { position: absolute; inset: 0; background: rgba(10, 8, 14, .45); animation: fade .2s; touch-action: none; }
 .sheet {
   position: absolute; left: 0; right: 0; bottom: 0; max-height: 92vh; overflow-y: auto; overscroll-behavior: contain;
   background: var(--bg); border-radius: 24px 24px 0 0;
