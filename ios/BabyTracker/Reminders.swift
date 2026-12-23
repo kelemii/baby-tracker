@@ -51,9 +51,9 @@ enum Reminders {
         var p = plan
         p.baby = baby
         if let name = message["name"] as? String { p.name = name }
-        if let v = (message["rinse_after"] as? NSNumber)?.intValue, v > 0 { p.rinseAfter = v }
+        if let v = (message["rinse_after"] as? NSNumber)?.intValue, v > 0, v <= 1440 { p.rinseAfter = v }
         if let v = message["bath"] as? String, v.contains(":") { p.bath = v }
-        if let v = (message["feed_interval"] as? NSNumber)?.intValue, v > 0 { p.feedInterval = v }
+        if let v = (message["feed_interval"] as? NSNumber)?.intValue, v > 0, v <= 1440 { p.feedInterval = v }
         plan = p
     }
 
@@ -136,7 +136,7 @@ enum Reminders {
 
         // rinse: once per bottle, unless it was marked rinsed after that bottle
         if isOn(.rinse), let bottle {
-            let rinsedAt = (settings["rinsed_at"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }
+            let rinsedAt = time(settings, "rinsed_at")
             if !(rinsedAt.map { $0 >= bottle } ?? false) {
                 add("rinse", "Rinse the bottle", "It's been \(duration(p.rinseAfter)) since \(name)'s last bottle.",
                     at: bottle.addingTimeInterval(Double(p.rinseAfter) * 60))
@@ -185,8 +185,9 @@ enum Reminders {
     }
 
     private static func time(_ entry: Any?, _ key: String) -> Date? {
-        guard let ms = (entry as? [String: Any])?[key] as? NSNumber else { return nil }
-        return Date(timeIntervalSince1970: ms.doubleValue / 1000)
+        guard let ms = ((entry as? [String: Any])?[key] as? NSNumber)?.doubleValue,
+              ms >= 946_684_800_000, ms < 4_102_444_800_000 else { return nil }
+        return Date(timeIntervalSince1970: ms / 1000)
     }
 
     private static func duration(_ minutes: Int) -> String {

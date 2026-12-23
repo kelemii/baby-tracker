@@ -51,14 +51,16 @@ extension Snapshot {
     }
 
     private static func time(_ entry: [String: Any]?, _ key: String) -> Date? {
-        guard let ms = entry?[key] as? NSNumber else { return nil }
-        return Date(timeIntervalSince1970: ms.doubleValue / 1000)
+        // between 2000 and 2100, as the app itself only ever stores
+        guard let ms = (entry?[key] as? NSNumber)?.doubleValue, ms >= 946_684_800_000, ms < 4_102_444_800_000 else { return nil }
+        return Date(timeIntervalSince1970: ms / 1000)
     }
 
     private static func feedDetail(_ data: [String: Any], ounces: Bool) -> String {
         guard data["method"] as? String == "bottle" else { return "Solids" }
         var parts: [String] = []
-        if let ml = (data["amount"] as? NSNumber)?.doubleValue {
+        // only a sensible amount: converting a huge number to Int would stop the widget
+        if let ml = (data["amount"] as? NSNumber)?.doubleValue, ml >= 0, ml < 100_000 {
             parts.append(ounces ? "\((ml / 29.5735 * 10).rounded() / 10) oz".replacingOccurrences(of: ".0 ", with: " ")
                                 : "\(Int(ml.rounded())) ml")
         }
