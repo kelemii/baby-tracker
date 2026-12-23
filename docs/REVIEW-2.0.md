@@ -1,0 +1,159 @@
+# Naplet 2.0: review of security, stability and performance
+
+Reviewed in December 2026: the iPhone app (version 2.0), its iCloud sync, the widget, the web screens and the Home Assistant add-on. The fixes are on the branch `review-2.0`, starting from commit `84d7bbe` (add-on 1.15.1, app build 8). Nothing was merged to `main`, installed on a phone, uploaded to TestFlight, or changed in CloudKit Console or App Store Connect.
+
+## 1. Verdict
+
+**The version you are running (build 8) was not safe to rely on as the only copy of your child's log.** It worked day to day, but I found several ordinary situations in which it silently lost or overwrote what someone had logged, and three in which it could remove a whole child's log from every phone. None of them needed an attacker. They needed an old iPad being switched on, two people tapping at the same time, or the widget reading the database at the wrong moment.
+
+**The branch `review-2.0` fixes every one of those that I found**, along with the security holes in sharing and the slowdowns that would have come with years of data. The parts that decide what happens to your data (the on-phone database, the merge rules, the server and the screens) are covered by 217 automated checks that pass, where there were 122 before.
+
+**One step is still open as I write this.** The app as a whole has not yet been compiled on a Mac or run in the Simulator, because checking anything out on your Mac needs your OK first. Until that is done, the Swift changes outside the tested logic are unproven, and section 5 says exactly which.
+
+What worries me most, in order:
+
+1. **I could not test against real iCloud.** The sync rules are tested with made-up iCloud records, and I read every line of the code that talks to Apple's sync engine, but nobody has yet watched two real phones sync this version. Before your family updates, do the two-phone check in section 3.
+2. **iCloud is a sync, not a backup.** When someone deletes an entry, it is gone from every phone within seconds, and nothing keeps an older copy. The fixes make accidents much less likely, but the app still has no second copy of the log to go back to. An automatic backup is the first thing I would add.
+3. **Some limits of sharing are softer than they look.** They are not fixed, and their details are kept out of this file, which may be public. See the private report that goes with this file.
+4. **VoiceOver users cannot use the app properly** (the time picker cannot be operated at all). That matters for the App Store, and for anyone in the family who relies on it.
+
+If you do the two-phone check and it passes, I would trust this branch with your family's log. I would not have said that about build 8.
+
+## 2. What I fixed, most serious first
+
+Each item says what was wrong, what happens now, and in brackets how it was checked. The letters are explained in section 5: **S** phone logic tests, **U** upgrade test, **P** server tests, **B** browser tests, **Q** query comparison, **R** checked by reading the code only.
+
+### Could lose a whole log
+
+1. **A phone that had been off for a month could delete a restored child everywhere.** A deleted child is removed for good after 30 days. Every phone decided that for itself, whenever a screen or the widget asked for data, before it had heard from iCloud. An old phone that still believed "deleted 31 days ago" would remove the child, and that removal then travelled to every other phone, even if the child had been restored weeks earlier. Now only a phone that has just completed a fetch from iCloud removes anything, the widget never does, and the check is repeated inside the same database transaction as the removal. [S for the database part; R for "only after a successful fetch"]
+2. **Resetting encrypted iCloud data emptied the log on the phones.** When a person resets their end-to-end encrypted iCloud data (Apple offers this after a forgotten password), iCloud reports each zone as removed. The app treated that like "the owner deleted this child" and deleted its own copy. Now the phone keeps its copy and uploads it again. [S for the re-upload; R for recognising the event]
+3. **Changes from iCloud could be dropped for good.** If the database was busy when a batch of changes arrived (the widget is a separate process reading the same file), the batch failed, and Apple's engine does not send a batch twice. The database had no waiting time set at all, so "busy" was common. Now the database waits up to five seconds for the other process, a failed batch is retried, and if it still fails the phone fetches everything again at the next start. One record that cannot be stored no longer takes the rest of its batch with it. [S; R for the retry and the fetch-again flag]
+4. **The app stopped at launch if it could not open the database.** For example right after a restart, before the phone was first unlocked. It now opens the database when it first needs it and reports an error instead of stopping. [S for the store; R for the app start]
+
+### Silently overwrote what someone logged
+
+5. **A screen that was behind wiped other people's changes.** The screens saved a whole entry from their own copy. If your wife logged a night wake and your phone, still showing the sleep without it, tapped Stop, her wake was erased. The same happened with Awake, Back asleep and any edit form left open. Now every save says which version of the entry it was made from. One-tap actions are applied to the latest version. An edit form that is behind is refused with "Someone else just changed this", and you make the change again on the current version. This is fixed on the server and on the phone. [P, S, B]
+6. **Between phones, the later phone's whole entry replaced the other's.** With iCloud, if one phone added a note while another ended the sleep, one of the two changes was lost, depending on timing. Now changes are merged field by field against the version iCloud last held. Details inside an entry are merged one by one, and a sleep's night wakes are merged wake by wake. The later change wins only when both phones changed the very same field. [S, U]
+7. **An old copy could be uploaded as if it were the newest.** In two situations (signing in to iCloud again, and a record that was queued although it had not changed) a phone stamped its copy with the current time and uploaded it, which could roll back a newer edit made elsewhere. Now a record is uploaded only when it really has a change waiting, and it carries the time it was really changed. [S]
+8. **A change made at the exact moment iCloud changes arrived could be lost.** Incoming changes and the list of changes waiting for upload were read and written in separate steps. They are now handled in one transaction that holds the write lock from its start. [S, R]
+9. **Deletes that iCloud refused were forgotten**, so a deleted entry could come back later. They are now retried or settled according to the reason. [R]
+10. **Edits rounded values you did not touch.** Opening an entry and saving it dropped the seconds from its times, and turned a 3,456 g weight shown as "3.5 kg" into 3,500 g. Now a field that was not retyped keeps its exact stored value, and details that a form does not show are kept. [B]
+11. **Undo could put an entry back under the wrong child** if you switched child between Delete and Undo. [B]
+12. **On the server, removing a child for good could overtake a Restore** that arrived a moment earlier. The check and the removal now happen in one step. [P]
+
+### Sharing and security
+
+13. **A person you shared one child with could write to your other children.** Records arriving through a share were not checked against the zone they came in. Someone with access to one child's log, using their own tools rather than the app, could have changed another child's entries, or your units and food list. Now a record is accepted only if it belongs to the zone it arrived in. [S]
+14. **"Add only" could be sidestepped.** The check read the entry's id differently from the code that then acted on it, and it allowed the change when it could not tell who was asking. It now reads the id the same way and refuses when in doubt. [S]
+15. **Text from other phones could become part of the page.** An entry's kind, the unit names and several plan settings were written into the page without being made safe. The app's rule against running scripts written into a page meant this could not run code, but it could deface or blank a screen. All of these are now shown as plain text, and numbers are brought into a sensible range. [B]
+16. **One damaged or made-up record could blank Home or History, stop the app, or stop the widget.** For example a time far outside any real date made a sum overflow, which stops a Swift program at once. Records are now checked when they arrive (kinds, times between 2000 and 2100, sizes, valid details), sums cannot overflow, and a screen skips an entry it cannot show. Entries of a kind that a newer version might add are kept. [S, B; R for the widget and reminders]
+17. **In a log you may only view, your changes stayed on your phone only.** The app let you make them, iCloud refused them, and from then on your phone showed things nobody else saw. Now, once iCloud confirms the log is view only, those changes are undone and a message tells you how many. [S for the undoing; R for the message]
+18. **The widget could change the database.** It opened it with full rights and could even create an empty one. It now opens it read-only. [S for the read-only mode; R for the widget itself]
+19. **A second person sharing the same child with you replaced the first.** The second invitation is now refused with an explanation. [S]
+20. **After switching to a different iCloud account, the previous person's log was uploaded into it.** Now nothing is uploaded to another account by itself. See item 10 in section 3 for what is still open here. [S, R]
+21. **An entry could be moved to another child by a change request** on the phone, which also let it slip between logs with different sharing rules. Refused now; the screens never did this. [S]
+22. **Smaller ones.** A plan-settings request could remove the family's shared pet reminder. Time and date checks accepted a trailing line break. Restoring a child that was not deleted still caused an upload. A unit sent as something other than text made the server answer with an error page. [S, P]
+
+### Reliability
+
+23. **Tapping Save or Start twice logged two entries.** The same applied to adding a child, a food or an appointment. A second tap now does nothing while the first is being saved. [B]
+24. **Most failures were silent.** In Home Assistant and in the paired app, a tap that could not be saved showed nothing. Every failure now shows a message, and a first load that fails offers "Try again". [B]
+25. **History stopped at the newest 2,000 entries** of the period on screen, which is about two months of busy logging. Older days simply looked empty. It now loads in pieces with no ceiling. [B]
+26. **Exports from the phone** wrote about half of all times one millisecond early (so an export imported again could add duplicates), and a note containing a Windows line break split its row. [S]
+27. **The sync code read and wrote its own state from several threads without a lock**, and created each iCloud zone again with every upload. [R]
+28. **Summary could open on the day the app was last started** instead of today. [R]
+
+### Speed with years of data
+
+29. **Every open screen read the child's whole log every 20 seconds**, on the phone and on the server, and so did the Home Assistant sensors. With two indexes and a query written as three lookups, "today" on a test log of 78,000 entries (several years) went from 11.7 ms to 0.09 ms, a 31-day window from 14.1 ms to 3.3 ms. The new query returned exactly the same rows as the old one in 3,000 random comparisons. [Q, P, S]
+30. **Import read the whole log** to find duplicates; it now reads only the days the file covers. **Export** on the phone built a date formatter for every cell and ran on the main thread, freezing the app on a long log; it now runs in the background. **"Show older" in History** fetched everything again; it now fetches only the added week and keeps your place. The list of changes waiting for upload is no longer read on the main thread. [P, S, B; R for the threads]
+
+## 3. What still needs doing, most important first
+
+1. **Check sync on two real iPhones before the family updates.** Install a development build from Xcode on two phones signed in to different iCloud accounts, with one child shared. Then: log on both while one is in aeroplane mode and bring it back; add a note on one and stop the same sleep on the other; log two wakes on two phones during one sleep; delete on one and edit the same entry on the other; set one person to view only and try to log from their phone; force-quit during a sync. Every result should match section 4. I could not do this: it needs real phones and real iCloud accounts.
+2. **Add a backup.** I recommend an automatic copy of the database kept on the phone (for example one per day for two weeks), plus a reminder to export now and then. "Recently deleted" for entries, which another session may be building, covers the single-entry case. Neither exists today, so one wrong sync or one wrong tap has no way back. This is a feature, so it is yours to decide.
+3. **Decide what "Delete Naplet's data from iCloud" should do.** If someone removes the app's data in iCloud settings, Apple tells every phone that the data was "purged", and the app then deletes its local copy too. That is what Apple's guidance asks for, and it is the one remaining way to lose a log by a tap in Settings. I left it as it was because changing it is a design decision. I would keep the local copy and ask.
+4. **Four security limits remain, three in sharing and reading, one on the server.** They are not fixed, because each needs a design decision. Their details are in the private report only, since this file may be public.
+5. **Accessibility.** With VoiceOver or a keyboard the time dials cannot be operated at all, sheets have no Close button, focus is not moved into or out of a sheet, and several controls have no name. Pinch-zoom is switched off. Several text colours are below the usual contrast minimum, some tap targets are small, and animations ignore "Reduce Motion". I fixed only the cheapest parts (names for the day arrows, announced messages, Escape closes a sheet). The rest is design work.
+6. **Deleting has no "Are you sure?"**, only a short Undo message, and tapping outside a long form discards it. With "Recently deleted" this matters less; without it, I would add a confirmation.
+7. **A save whose answer is lost can be sent twice.** If the phone sends a new entry and the connection drops before the answer arrives, trying again logs it twice. This affects the paired and Home Assistant modes. The fix is for each new entry to carry an id chosen by the screen.
+8. **App Store readiness.** Both Info.plist files allow connections to any server without encryption rules (`NSAllowsArbitraryLoads`). Review will ask why; it should be narrowed to local networking, which pairing with your own server needs. Notification texts and the page title still say "Baby Tracker" instead of Naplet. Several messages say "he". The camera permission text is present although scanning is hidden when the app runs on its own. You will need a privacy policy page; "Data Not Collected" is the honest label, since nothing reaches you as the developer. The privacy manifests are now complete as far as I can tell. The iCloud schema must be deployed to production in CloudKit Console before release, which only you can do.
+9. **A delete on one phone and an edit on another: who wins depends on timing.** Today an edit made after the delete brings the entry back. That is defensible (nothing is lost) but it should be a decision. It also interacts with "Recently deleted".
+10. **Switching iCloud accounts leaves a half-and-half state.** The existing log is not uploaded to the new account (item 20 above), but entries logged afterwards are. The app should ask "Upload this log to this iCloud account?" once.
+11. **On the server, the number of a deleted entry can be given to the next new entry.** A screen that is behind could then delete the wrong entry. Edits are now protected by item 5; deletes are not. The phone is not affected (its ids are random).
+12. **Things the earlier review left open that are still open**: items 1, 4, 5, 6, 8, 10 and 11 in `docs/REVIEW-1.13.1.md`. That document also says the add-on's watchdog was switched on, but `baby_tracker/config.yaml` has no `watchdog:` line, so nothing restarts the add-on if it stops. Item 12 (no tests for the screens) is now answered by the browser tests.
+13. **Smaller things.** Two sleeps can run at once. On the server, plan settings and the food list are still saved whole, so two people editing them at the same time can overwrite each other (through iCloud they are merged). A phone that once synced and is then signed out of iCloud never removes children deleted 30 days ago. The 30-day removal on the server trusts the Raspberry Pi's clock. History puts every loaded row on the page, which was fine at 4,000 rows but will slow down if someone taps "Show older" a hundred times. The phone's copy of the server logic differs from the server in a number of small ways that do not affect your data.
+14. **No tests run by themselves.** A GitHub Action could run the server tests and the browser tests on every push. The phone tests need a Mac, or the Linux stand-in I used (section 5), which I can add to the repository if you want it.
+
+## 4. Changes in behaviour
+
+Everything not listed here works as before.
+
+**When two people use the log**
+
+- Stop, Awake and Back asleep from a screen that is behind are applied to the latest version of the entry instead of overwriting it. If someone else already ended it, you see "Someone else already ended this. Nothing was changed."
+- An edit form for an entry that someone changed while the form was open is not saved. You see "Someone else just changed this. It has been updated here: check it and try again."
+- Through iCloud, changes to the same entry from two phones are combined (see fix 6) instead of the later phone winning outright.
+- A second tap on Save or Start is ignored while the first is being saved. The Start timer sheet closes once the timer is saved.
+- If two people share the same child with you, the second invitation is refused.
+
+**Deleted children, sharing, accounts**
+
+- A child deleted 30 days ago disappears from a phone only after that phone has synced with iCloud, so it can linger on a phone that is offline. The widget never removes anything.
+- In a log you may only view, a change you make is undone after iCloud confirms it cannot be saved, and a message says so.
+- Signing out of iCloud keeps what the phone knows about iCloud's copies, so signing in again does not upload everything afresh.
+- Signing in with a different iCloud account does not upload the existing log to it by itself.
+- After a reset of encrypted iCloud data, the phone uploads its log again instead of deleting it.
+- Records from other phones that fail the new checks are skipped.
+
+**Screens**
+
+- A tap that could not be saved always shows a message. A first load that fails shows a card with "Try again".
+- History shows everything in the period, not only the newest 2,000 entries, and "Show older" keeps your place. Each time you open History it starts at the last week, and Summary starts at today.
+- Editing keeps the seconds of a time you did not touch and the exact weight, length, temperature or amount you did not retype.
+- Entries logged at the very same moment are listed in a fixed order.
+- In the app on its own, Settings no longer says the data is on your Home Assistant server, "Scan handwritten notes" is hidden there, and the import template opens as a file to save.
+- Escape closes a sheet. Messages at the bottom of the screen are announced by VoiceOver.
+
+**Under the hood, visible only to other software**
+
+- Changing an entry accepts `seen` (the entry's `updated_at` as the screen had it) and answers 409 when the entry has changed since. `updated_at` now always increases. The screens no longer send the child with an edit, and the phone refuses to move an entry to another child.
+- The phone uploads waiting changes when the app goes to the background, instead of a couple of seconds later only.
+- The widget opens the database read-only.
+- Exports made on the phone are cleaned up afterwards and are written in the background.
+- Add-on version 1.15.2, app build 9.
+
+**iCloud schema.** No iCloud field was added or changed and the schema-seed value in `CloudSync.swift` is still `ok-1`. The merge needs to remember the version iCloud last held; that is kept in one new column of the phone's own database (`sync_meta.base`), which never leaves the phone. Entries uploaded before the update have no remembered version, so for each of them the first conflict after the update is still settled the old way (the later change wins); after its next upload it is merged.
+
+## 5. How each fix was checked
+
+I have marked every fix above. This is what the letters mean, with the result from this review's own runs.
+
+| | What it is | Result |
+|---|---|---|
+| **P** | The server's tests, `python3 -m unittest discover -s baby_tracker/tests`. They start the real server and send it requests, including twelve saves of one entry at the same instant. | 61 tests pass, one is skipped in this environment. There were 52. |
+| **S** | The phone's logic tests, `ios/tests/main.swift`: the real Swift code for the database, the request handling and the merge rules, with two or three "phones" exchanging records. | 115 checks pass. There were 70. **Run so far only on Linux**, with a small stand-in for Apple's CloudKit record types. The run on a Mac (`sh ios/tests/run.sh`) is still to come. |
+| **U** | An upgrade test: the previous version (build 8) creates a log with 300 entries, marks them as uploaded and leaves three changes waiting; the new version then opens that same database file. | 13 checks pass. Nothing is lost, the waiting changes are still waiting, and merging works afterwards. Linux only, not in the repository. |
+| **B** | Browser tests, `node baby_tracker/tests/browser/ui.test.js`: the real screens in Chromium against the real server, with two pages acting as two phones. | 28 checks pass. New in this review. |
+| **Q** | The old and new day queries run side by side on a copy of a 78,000-entry log. | Same rows in 3,000 random comparisons; timings as in fix 29. |
+| **R** | Read only. I read the code and reasoned about it, and nothing ran it. | See below. |
+
+To confirm that the new tests really test the fixes, I removed three of the fixes again in a scratch copy (the zone check of fix 13, the merge of fix 6, and the version check of fix 5). Six of the new checks then failed, as they should.
+
+**What rests on reading alone.** The file that talks to Apple's sync engine, `ios/BabyTracker/Local/CloudSync.swift`, was largely rewritten and **has not been compiled yet**. The rules it calls into are tested (S), but these parts of fixes are not: removing deleted children only after a successful fetch (1), recognising an iCloud data reset (2), retrying a failed batch and fetching again (3), handling refused deletes (9), the view-only message (17), the account check (20), the locking (27), and the upload when the app goes to the background. The same is true of the widget's data reader and the reminders (16, 18), the app's start (4), and the export and import-template handling in the app's screen. Nothing in this review has run against real iCloud.
+
+**Also not verified:** whether the app's built-in page viewer applies the rule against inline scripts to the bundled screens. I added the same rule inside the page itself as a second line of defence. This is to be looked at in the Simulator.
+
+## 6. Where this could collide with the undo and "Recently deleted" work
+
+If the other session is adding undo and "Recently deleted" for entries, it will touch the same places. None of my changes block it, but these need care when the branches meet:
+
+- **`SyncStore.swift`**: the table list, `apply` (now one transaction, with the checks on arriving records and the merge) and `merge`. A new "deleted at" value for entries must be added to the merge rules, and its time must pass the new range check.
+- **`LocalAPI.swift`** and **`server.py`**: deleting an entry, and the day query, which is now three lookups joined together. If entries get a "deleted" marker, each of the three lookups must skip deleted entries, and the two new indexes may need it too.
+- **`app.js`**: `remove()`, the Undo message and `save()`. Saves now carry the version they were made from, and Undo re-creates the entry under its own child; an undo that restores instead of re-creating should replace that.
+- **Delete against edit between phones** (item 9 in section 3) should be decided together with that feature.
+- **iCloud**: a "deleted at" value for entries would be a new iCloud field. That is permanent once deployed and needs a new schema-seed value. This review added none.
+
+## 7. What I looked at and found sound
+
+So that the list above is not the whole picture: every stored value is put into iCloud's encrypted fields, and only the time of the last change is stored in the clear. A share is never public; people are invited by name. The bridge between the screens and the phone's database answers only the app's own bundled page. The pairing token is kept in the Keychain and the pairing pins the server's certificate. The database file is protected until the phone is first unlocked. The server's earlier fixes (version 1.13.1) are still in place. The design of the sync, with database triggers that queue every change so that nothing depends on the app remembering to do it, is a good one and I kept it.
