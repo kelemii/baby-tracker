@@ -559,19 +559,41 @@ async function renderSummary() {
 }
 
 // ---------------------------------------------------------------- settings
+// A short menu, and one page for each line of it: who is in the log and who sees it,
+// how things are shown, what the phone reminds of, and where the data is kept.
+const SETTINGS = [
+  { id: 'family', icon: '👶', title: 'Family and sharing', sub: () => S.babies.map((b) => b.name).join(', ') || 'Babies, and who sees the log' },
+  { id: 'prefs', icon: '📏', title: 'Units and calories', sub: () => `${S.prefs.volume}, ${S.prefs.weight}, ${S.prefs.length}, °${S.prefs.temp}` },
+  { id: 'reminders', icon: '🔔', title: 'Reminders', sub: () => `${S.prefs.pet_time ? `Feed ${petName()} at ${fmtTime(atTime(startOfDay(Date.now()), S.prefs.pet_time))}` : 'Pet feeding is off'}${native() ? ', notifications on this phone' : ''}` },
+  { id: 'data', icon: '💾', title: 'Data and backups', sub: () => (S.local ? S.sync || 'Import, export and backups' : 'Import, scan and export') },
+];
+// Opens a page of Settings (or the menu, with no id). Focus goes to the page's title,
+// and on the way back to the line that led there, so a screen reader carries on from it.
+function settingsGo(id) {
+  const from = S.setPage;
+  S.setPage = id || null;
+  window.scrollTo(0, 0);
+  renderSettings();
+  const to = id ? $('#setTitle') : $(`[data-set="${from}"]`);
+  if (to) (id ? focusText : focusOn)(to);
+}
 function renderSettings() {
   const seg = (key, opts) => `<div class="seg" role="radiogroup" aria-label="${key === 'temp' ? 'Temperature' : key}">${opts.map(([v, l]) => `<label><input type="radio" name="${key}" value="${v}" ${S.prefs[key] === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
-  // Four groups, in the order they are reached for: who is in the log and who sees it,
-  // how things are shown, what the phone reminds of, and where the data is kept.
-  $('#view').innerHTML = `
-    <h2>Family and sharing</h2>
-    <div class="card">${S.babies.map((b) => `<div class="settings-row"><div><b>${esc(b.name)}</b><div class="muted">${b.birth ? `Born ${esc(new Date(b.birth + 'T00:00').toLocaleDateString())}` : 'No birth date'}</div></div>
+  const pg = SETTINGS.find((p) => p.id === S.setPage);
+  if (!pg) {
+    $('#view').innerHTML = `<h2>Settings</h2>
+      <div class="card">${SETTINGS.map((p) => `<button type="button" class="settings-row nav-row" data-set="${p.id}">
+        <span class="nav-ico">${emo(p.icon)}</span><span><b>${p.title}</b><div class="muted">${esc(p.sub())}</div></span><span class="chev" aria-hidden="true">›</span></button>`).join('')}</div>`;
+    $$('[data-set]').forEach((b) => (b.onclick = () => settingsGo(b.dataset.set)));
+    return;
+  }
+  const pages = {
+    family: () => `<div class="card">${S.babies.map((b) => `<div class="settings-row"><div><b>${esc(b.name)}</b><div class="muted">${b.birth ? `Born ${esc(new Date(b.birth + 'T00:00').toLocaleDateString())}` : 'No birth date'}</div></div>
       <button class="btn small" data-baby="${b.id}" aria-label="Edit ${esc(b.name)}">Edit</button></div>`).join('')}
       <div class="settings-row"><button class="link" id="addBaby">+ Add another baby</button></div></div>
     ${deletedBabiesHtml('h3')}
-    ${sharingCard()}
-    <h2>Preferences</h2>
-    <h3 class="card-h">Units</h3>
+    ${sharingCard()}`,
+    prefs: () => `<h3 class="card-h">Units</h3>
     <div class="card" id="units">
       <div class="settings-row"><span>Volume</span>${seg('volume', [['oz', 'oz'], ['ml', 'ml']])}</div>
       <div class="settings-row"><span>Weight</span>${seg('weight', [['lb', 'lb'], ['kg', 'kg']])}</div>
@@ -583,17 +605,15 @@ function renderSettings() {
       <div class="settings-row"><span>Formula<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="formula_kcal_oz" aria-label="Formula, kcal per fl oz" value="${esc(S.prefs.formula_kcal_oz ?? 20)}"></div>
       <div class="settings-row"><span>Milk<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="breastmilk_kcal_oz" aria-label="Milk, kcal per fl oz" value="${esc(S.prefs.breastmilk_kcal_oz ?? 20)}"></div>
       <div class="settings-row"><span>Solid foods<div class="muted">${S.foods.length} foods with calories</div></span><button class="btn small" id="foodsBtn" aria-label="Edit solid foods">Edit</button></div>
-    </div>
-    <h2>Reminders</h2>
-    <h3 class="card-h">Pet</h3>
+    </div>`,
+    reminders: () => `<h3 class="card-h">Pet</h3>
     <div class="card" id="pet">
       <div class="settings-row"><span>Morning feeding<div class="muted">Shows on Home until marked fed. Clear the time to turn it off.</div></span><input class="mini pet-in" type="time" name="pet_time" aria-label="Morning feeding time" value="${esc(S.prefs.pet_time || '')}"></div>
       <div class="settings-row"><span>Second feeding<div class="muted">Hours after the first is marked fed, for example 12. Leave empty for none.</div></span><input class="mini pet-in" type="number" inputmode="decimal" min="1" max="23" step="any" name="pet_again_hours" aria-label="Second feeding, hours after the first" placeholder="None" value="${esc(S.prefs.pet_again_hours ?? '')}"></div>
       <div class="settings-row"><span>Pet's name</span><input class="mini pet-in" type="text" name="pet_name" aria-label="Pet's name" placeholder="the pet" maxlength="30" autocomplete="off" value="${esc(S.prefs.pet_name || '')}"></div>
     </div>
-    ${notifySection()}
-    <h2>Data and backups</h2>
-    <div class="card">
+    ${notifySection()}`,
+    data: () => `<div class="card">
       <div class="settings-row"><span>Import from a CSV file</span><button class="btn small" id="importBtn">Import</button></div>
       ${S.local ? '' : '<div class="settings-row"><span>Scan handwritten notes<div class="muted">Photo of a paper log → entries</div></span><button class="btn small" id="scanBtn">Scan</button></div>'}
       <div class="settings-row"><span>Export ${esc(baby()?.name || '')}'s log</span><a class="btn small" href="api/export.csv?baby_id=${S.babyId}" download aria-label="Export as CSV">CSV</a></div>
@@ -601,12 +621,18 @@ function renderSettings() {
       ${phoneDataRows()}
       <div class="settings-row"><span class="muted">${S.local ? 'The log is stored on this iPhone. With iCloud on, it is also kept in your iCloud and shared with the people you invite.'
         : `Data is stored on your Home Assistant server and included in its backups.${S.user ? ` Signed in as ${esc(S.user)}.` : ''}`}</span></div>
-    </div>`;
-  $('#addBaby').onclick = () => babySheet();
+    </div>`,
+  };
+  $('#view').innerHTML = `<button type="button" class="link set-back" id="setBack"><span aria-hidden="true">‹ </span>Settings</button>
+    <h2 id="setTitle">${pg.title}</h2>
+    ${pages[pg.id]()}`;
+  $('#setBack').onclick = () => settingsGo();
+  // (each page has only some of these)
+  $('#addBaby')?.addEventListener('click', () => babySheet());
   wireDeletedBabies();
-  $('#importBtn').onclick = () => importSheet();
-  if ($('#scanBtn')) $('#scanBtn').onclick = () => scanSheet();
-  $('#foodsBtn').onclick = () => foodsSheet();
+  $('#importBtn')?.addEventListener('click', () => importSheet());
+  $('#scanBtn')?.addEventListener('click', () => scanSheet());
+  $('#foodsBtn')?.addEventListener('click', () => foodsSheet());
   $('#backupBtn')?.addEventListener('click', backupSheet);
   $('#phoneBtn')?.addEventListener('click', phoneSheet);
   $('#leaveLocal')?.addEventListener('click', () => nativeSend({ type: 'leaveLocal' }));
@@ -629,21 +655,22 @@ function renderSettings() {
   });
   $('#useLocal')?.addEventListener('click', () => nativeSend({ type: 'useLocal' }));
   wireNotify();
-  $('#nutrition').onchange = async (ev) => {
+  const on = (sel, fn) => { const el = $(sel); if (el) el.onchange = fn; };
+  on('#nutrition', async (ev) => {
     if (!ev.target.name) return;
     try { S.prefs = cleanPrefs(await api('PUT', 'prefs', { [ev.target.name]: ev.target.value })); toast('Saved'); }
     catch (err) { toast(err.message); ev.target.value = S.prefs[ev.target.name]; }
-  };
-  $('#pet').onchange = async (ev) => {
+  });
+  on('#pet', async (ev) => {
     if (!ev.target.name) return;
     try { S.prefs = cleanPrefs(await api('PUT', 'prefs', { [ev.target.name]: ev.target.value })); toast('Saved'); wireNotify(); }
     catch (err) { toast(err.message); ev.target.value = S.prefs[ev.target.name] || ''; }
-  };
+  });
   $$('[data-baby]').forEach((b) => (b.onclick = () => babySheet(S.babies.find((x) => x.id === +b.dataset.baby))));
-  $('#units').onchange = async (ev) => {
+  on('#units', async (ev) => {
     try { S.prefs = cleanPrefs(await api('PUT', 'prefs', { [ev.target.name]: ev.target.value })); toast('Saved'); }
     catch (err) { toast(err.message); renderSettings(); } // back to what is really saved
-  };
+  });
 }
 
 // ---------------------------------------------------------------- sheets (forms)
@@ -1126,7 +1153,7 @@ document.addEventListener('click', async (ev) => {
   if (el.dataset.tab) {
     // a tab opens on today and the last week, not where it was left days ago
     if (el.dataset.tab !== S.tab) { S.sumDay = startOfDay(Date.now()); S.histDays = 7; }
-    S.tab = el.dataset.tab; window.scrollTo(0, 0); return render();
+    S.tab = el.dataset.tab; S.setPage = null; window.scrollTo(0, 0); return render();
   }
   if (el.dataset.add) return openAdd(el.dataset.add);
   if (el.dataset.filter) { S.histFilter = el.dataset.filter; return renderHistory(); }

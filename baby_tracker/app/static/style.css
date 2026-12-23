@@ -294,6 +294,14 @@ html.keys .toast button:focus-visible { outline-color: var(--toast-accent); }
 .mini.name-in { width: 46%; max-width: 200px; text-align: left; }
 /* a card's own title inside a group of Settings */
 .card-h { font-size: 13px; font-weight: 600; color: var(--muted); margin: 14px 4px 6px; }
+/* Settings: the menu, and the way back from one of its pages */
+button.settings-row { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); font: inherit; color: inherit; text-align: left; padding: 14px 0; cursor: pointer; }
+button.settings-row:last-child { border-bottom: 0; }
+.settings-row > .nav-ico { flex: none; font-size: 22px; width: 30px; text-align: center; }
+.settings-row > .chev { flex: none; font-size: 22px; line-height: 1; color: var(--muted); }
+.nav-row b { font-weight: 600; }
+.nav-row .muted { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-back { display: block; margin: 8px 0 -14px; padding: 10px 4px; font-size: 16px; }
 h2 + .card-h { margin-top: 0; }
 .muted { color: var(--muted); font-size: 13px; }
 

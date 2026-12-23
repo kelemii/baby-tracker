@@ -194,12 +194,80 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
   tiles = await page.evaluate(() => [...document.querySelectorAll('.stat')].map((k) => k.innerText.replace(/\s+/g, ' ')));
   check(tiles.some((t) => /^Tummy time 0m today/i.test(t)), 'once it has been logged (here nine days ago), the tile is there, also on a day without any');
 
-  // ---------------------------------------------------------------- Settings in four groups
-  await page.click('[data-tab="settings"]'); await page.waitForSelector('#units');
-  const heads = await page.evaluate(() => [...document.querySelectorAll('#view h2, #view h3')].map((h) => `${h.tagName} ${h.textContent}`));
-  check(JSON.stringify(heads.filter((h) => h.startsWith('H2'))) === JSON.stringify(['H2 Family and sharing', 'H2 Preferences', 'H2 Reminders', 'H2 Data and backups']), 'Settings has four groups: ' + heads.join(' | '));
-  check(await page.evaluate(() => ['#addBaby', '#phoneBtn', '#units', '#nutrition', '#foodsBtn', '#pet', '#importBtn', '#scanBtn'].every((s) => document.querySelector(s))), 'and everything that was in Settings before is still there');
+  // ---------------------------------------------------------------- Settings: a menu and four pages
+  await page.click('[data-tab="settings"]'); await page.waitForSelector('[data-set]');
+  const menu = await page.evaluate(() => [...document.querySelectorAll('[data-set]')].map((b) => `${b.querySelector('b').textContent}: ${b.querySelector('.muted').textContent}`));
+  check(JSON.stringify(menu.map((m) => m.split(':')[0])) === JSON.stringify(['Family and sharing', 'Units and calories', 'Reminders', 'Data and backups']) && menu[0] === 'Family and sharing: Mia' && /^Units and calories: ml, lb, in, °F$/.test(menu[1]) && /Feed Biscuit at /.test(menu[2]),
+    'Settings opens as a menu of four lines, each saying what is set: ' + menu.join(' | '));
+  check(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), 'the menu fits on one screen');
   await shot(page, 'flow-8-settings');
+  const has = {};
+  for (const [id, title, sels] of [['family', 'Family and sharing', ['#addBaby', '[data-baby]', '#phoneBtn']], ['prefs', 'Units and calories', ['#units', '#nutrition', '#foodsBtn']], ['reminders', 'Reminders', ['#pet']], ['data', 'Data and backups', ['#importBtn', '#scanBtn', 'a[download]']]]) {
+    await page.click(`[data-set="${id}"]`); await page.waitForSelector('#setTitle');
+    has[id] = await page.evaluate(([t, list]) => document.querySelector('#setTitle').textContent === t && list.every((x) => document.querySelector(x)) && document.querySelectorAll('[data-set]').length === 0, [title, sels]);
+    await shot(page, `flow-8-settings-${id}`);
+    await page.click('#setBack'); await page.waitForSelector('[data-set]');
+  }
+  check(Object.values(has).every(Boolean), 'each line opens its own page, with everything that was in Settings before, and "Settings" leads back: ' + JSON.stringify(has));
+  await page.click('[data-set="prefs"]'); await page.waitForSelector('#units');
+  await page.click('#units label:has(input[name="volume"][value="oz"])'); await sleep(400);
+  check(await page.evaluate(() => !!document.querySelector('#units') && document.querySelector('#units input[name="volume"]:checked').value === 'oz'), 'changing a setting keeps its page open');
+  await page.click('#units label:has(input[name="volume"][value="ml"])'); await sleep(400);
+  await page.click('[data-tab="home"]'); await page.click('[data-tab="settings"]'); await page.waitForSelector('[data-set]');
+  check(await page.locator('#setTitle').count() === 0, 'coming back to the Settings tab starts at the menu again');
+
+  // ---------------------------------------------------------------- the page behind a sheet stays put
+  {
+    const cdp = await ctx.newCDPSession(page);
+    // a finger put down at (x, y) and moved by dist (negative: upwards), in small steps
+    const drag = async (x, y, dist) => {
+      const pt = (yy) => [{ x, y: yy, id: 1 }];
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt(y) });
+      for (let i = 1; i <= 10; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pt(y + dist * i / 10) }); await sleep(16); }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    };
+    const at = () => page.evaluate(() => Math.round(scrollY));
+    const push = async () => { // a wheel, a finger on the dimmed part, a finger on the sheet
+      await page.mouse.move(195, 30); await page.mouse.wheel(0, 300); await sleep(250);
+      await drag(195, 30, -200); await sleep(250);
+      const r = await page.evaluate(() => { const b = [...document.querySelectorAll('.sheet')].filter((e) => e.getClientRects().length).pop().getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+      await drag(r.x, r.y, -200); await sleep(250);
+    };
+    for (let i = 0; i < 12; i++) await add({ type: 'diaper', start: now - (i + 2) * 86400e3 / 6, data: { kind: 'wet' } });
+    await page.click('[data-tab="history"]'); await page.waitForSelector('#hist .row');
+    await drag(195, 500, -120); await sleep(300);
+    const y0 = await at();
+    check(y0 > 0, 'History is long enough to scroll here, and a finger scrolls it');
+    await page.click('#hist .row[data-edit]'); await page.waitForSelector('#sheet form');
+    await push();
+    check(await at() === y0, 'with a form open, the page behind it does not scroll: ' + JSON.stringify([y0, await at()]));
+    await page.click('#sheet #del, #sheet [data-del], #sheet .btn.danger');
+    await page.waitForSelector('#dialogWrap:not([hidden])', { timeout: 1500 }).catch(() => {});
+    if (await page.locator('#dialogWrap').isVisible()) {
+      await push();
+      check(await at() === y0, 'nor with a question on top of it');
+      await page.keyboard.press('Escape'); await page.waitForSelector('#dialogWrap', { state: 'hidden' });
+      await page.keyboard.press('Escape'); await closed(page);
+    } else { // the entry was deleted with an Undo instead of a question
+      await closed(page);
+      await page.click('#toast button').catch(() => {});
+    }
+    await sleep(300);
+    check(await page.evaluate(() => !document.documentElement.classList.contains('modal')), 'the lock is taken off when everything is closed');
+    await page.mouse.move(195, 400); await page.mouse.wheel(0, 100); await sleep(250);
+    check(await at() !== y0, 'and the page scrolls again');
+    await page.click('[data-tab="settings"]'); await page.click('[data-set="prefs"]'); await page.click('#foodsBtn'); await page.waitForSelector('#sheetWrap:not([hidden]) h3');
+    const inner = await page.evaluate(() => { const s = document.querySelector('#sheet'); return s.scrollHeight > s.clientHeight + 40; });
+    if (inner) {
+      await sleep(500); // it slides up first
+      const r = await page.evaluate(() => { const b = document.querySelector('#sheet').getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+      const y1 = await at();
+      await drag(r.x, r.y, -200); await sleep(300);
+      check(await page.evaluate(() => document.querySelector('#sheet').scrollTop > 0) && await at() === y1, 'a long sheet still scrolls inside itself, and only itself');
+    } else console.log('skip the food list is not long enough to scroll in this window');
+    await page.keyboard.press('Escape'); await closed(page);
+    await cdp.detach();
+  }
 
   // ---------------------------------------------------------------- Plan: a one-tap start
   // (another baby, whose only entry today is a short sleep: not what starts a day by itself)
@@ -225,7 +293,7 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
   } else console.log('skip the wake-up offer: run within five minutes after midnight');
 
   // ---------------------------------------------------------------- the pet's second feeding
-  await page.click('[data-tab="settings"]'); await page.waitForSelector('#pet');
+  await page.click('[data-tab="settings"]'); await page.click('[data-set="reminders"]'); await page.waitForSelector('#pet');
   check(await page.inputValue('#pet input[name="pet_again_hours"]') === '', 'Settings has a "Second feeding" field, empty until it is set');
   await page.fill('#pet input[name="pet_again_hours"]', '30'); await page.press('#pet input[name="pet_again_hours"]', 'Tab');
   await sleep(400);
@@ -296,23 +364,26 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
   await sleep(2500);
   await phone.click('#sync');
   check(await toastText(phone) === 'Backed up to iCloud at 3:15 PM' && await phone.evaluate(() => !document.querySelector('#sync').classList.contains('wait')), 'or that it is backed up, with the dot green again');
-  await phone.click('[data-tab="settings"]'); await phone.waitForSelector('#myName');
+  await phone.click('[data-tab="settings"]'); await phone.waitForSelector('[data-set]');
+  check(await phone.innerText('[data-set="data"] .muted') === 'Backed up to iCloud at 3:15 PM', 'on the iPhone, the menu says on its "Data and backups" line how the backup stands');
+  await phone.waitForSelector('#toast', { state: 'hidden' });
+  await shot(phone, 'flow-10-settings-iphone');
+  await phone.click('[data-set="family"]'); await phone.waitForSelector('#myName');
   const name = await phone.evaluate(() => {
     const row = document.querySelector('#myName').closest('.settings-row'), words = row.querySelector('span'), sub = words.querySelector('.muted');
     const lines = (el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight));
     return { sub: lines(sub), words: Math.round(words.getBoundingClientRect().width), input: Math.round(document.querySelector('#myName').getBoundingClientRect().width), row: Math.round(row.getBoundingClientRect().width) };
   });
   check(name.sub <= 2 && name.words >= 140 && name.input >= 120 && name.words + name.input <= name.row, 'the "Your name" row reads as a sentence beside its field, not one word per line: ' + JSON.stringify(name));
-  const groups = await phone.evaluate(() => {
-    const under = (id) => { let el = document.querySelector(id)?.closest('.card'); while (el && el.tagName !== 'H2') el = el.previousElementSibling; return el?.textContent; };
-    return { share: under('#shareBaby'), name: under('#myName'), backups: under('#backupBtn'), stored: under('#leaveLocal'), copy: under('#importServer') };
-  });
-  check(groups.share === 'Family and sharing' && groups.name === 'Family and sharing' && groups.backups === 'Data and backups' && groups.stored === 'Data and backups' && groups.copy === 'Data and backups',
-    'sharing is under "Family and sharing"; where the log is kept, and its copies, under "Data and backups"');
+  const fam = await phone.evaluate(() => ['#shareBaby', '#peopleBaby', '#myName'].every((x) => document.querySelector(x)) && !document.querySelector('#backupBtn'));
+  await shot(phone, 'flow-10-settings-iphone-family');
+  await phone.click('#setBack'); await phone.click('[data-set="data"]'); await phone.waitForSelector('#backupBtn');
+  const dat = await phone.evaluate(() => ['#backupBtn', '#leaveLocal', '#importServer', '#importBtn'].every((x) => document.querySelector(x)) && !document.querySelector('#myName'));
+  check(fam && dat, 'sharing is on the "Family and sharing" page; where the log is kept, and its copies, on "Data and backups"');
   await phone.waitForSelector('#toast', { state: 'hidden' });
-  await shot(phone, 'flow-10-settings-iphone');
-  await phone.evaluate(() => document.querySelector('#backupBtn').scrollIntoView({ block: 'center' }));
   await shot(phone, 'flow-11-settings-iphone-data');
+  await phone.click('#setBack'); await phone.click('[data-set="reminders"]'); await phone.waitForSelector('#pet');
+  await shot(phone, 'flow-11-settings-iphone-reminders');
 
   const real = errors.filter((e) => !/Failed to fetch|Can't reach|NetworkError/.test(e)); // the cut connection above
   check(real.length === 0, 'no script errors on the pages' + (real.length ? ': ' + real.slice(0, 5).join(' | ') : ''));

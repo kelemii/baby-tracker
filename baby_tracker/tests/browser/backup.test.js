@@ -57,7 +57,7 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
 
   // the add-on never offers it
   await page.goto(BASE);
-  await page.click('[data-tab="settings"]');
+  await page.click('[data-tab="settings"]'); await page.click('[data-set="data"]');
   await page.waitForSelector('#importBtn');
   check(!(await page.locator('#backupBtn').count()), 'the add-on (Home Assistant has its own backups) does not show the row');
 
@@ -98,7 +98,7 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
     return json({ error: 'not found' }, 404);
   });
   await page.reload();
-  await page.click('[data-tab="settings"]');
+  await page.click('[data-tab="settings"]'); await page.click('[data-set="data"]');
   await page.waitForSelector('#backupBtn');
   await page.locator('#backupBtn').scrollIntoViewIfNeeded();
   await shot(page, '5-settings-row');
