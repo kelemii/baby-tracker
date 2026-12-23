@@ -279,6 +279,22 @@ for (const from of [process.env.AXE_CORE && path.join(process.env.AXE_CORE, 'axe
   check(await page.evaluate(() => document.activeElement?.dataset.filter === 'diaper' && document.activeElement.getAttribute('aria-pressed') === 'true'), 'choosing a filter keeps focus on it');
   await page.click('[data-filter="all"]');
 
+  // deleting: Undo is said, and Recently deleted can be used
+  await page.waitForSelector('.row[data-t="bath"]');
+  await page.click('.row[data-t="bath"]'); await page.waitForSelector('#sheet [data-del]'); await page.click('#sheet [data-del]');
+  await closed();
+  await page.waitForSelector('#toast:not([hidden]) button');
+  await sleep(150);
+  check(/deleted\. Undo is available/.test(await page.evaluate(() => document.getElementById('live').textContent)), 'after a delete, the message and its Undo are said');
+  await page.waitForSelector('#binOpen');
+  await sheet('Recently deleted', click('#binOpen'), '#sheet .bin-row');
+  await page.click('#binOpen'); await page.waitForSelector('#sheet [data-undelete]');
+  check(/^Restore Bath, /.test(await page.getAttribute('#sheet [data-undelete]', 'aria-label')), 'each Restore button says which entry it restores');
+  await page.focus('#sheet [data-undelete]'); await key('Enter');
+  await page.waitForSelector('#bin .empty');
+  check(await page.evaluate(() => document.querySelector('#sheet').contains(document.activeElement)), 'after restoring, focus is still inside the sheet');
+  await key('Escape'); await closed();
+
   await tab('summary', '#trends svg');
   await audit('Summary');
   const alts = await page.evaluate(() => [...document.querySelectorAll('#trends svg')].map((s) => s.getAttribute('aria-label')));

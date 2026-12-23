@@ -1074,8 +1074,10 @@ document.addEventListener('click', async (ev) => {
   if (el.dataset.filter) { S.histFilter = el.dataset.filter; return renderHistory(); }
   if (el.dataset.stop) { const e = S.active.find((x) => x.id === +el.dataset.stop); if (e) return stopTimer(e); }
   const id = +(el.dataset.edit || el.dataset.open);
-  let e = S.active.find((x) => x.id === id) || S.today.find((x) => x.id === id);
-  e = e || cache.get(id);
+  // The newest copy this page holds: Home's and History's are fetched at different
+  // moments, and a form opened from the older one would be refused as out of date.
+  const e = [S.active.find((x) => x.id === id), S.today.find((x) => x.id === id), cache.get(id)]
+    .filter(Boolean).sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))[0];
   if (e) openEdit(e);
 });
 $('#babySwitch').onclick = babyPicker;

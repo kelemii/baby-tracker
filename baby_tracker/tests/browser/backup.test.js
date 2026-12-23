@@ -18,6 +18,31 @@ function startServer() {
   srv = spawn('python3', [path.join(__dirname, 'serve.py')], { env: { ...process.env, DATA_DIR: DATA, PORT: String(PORT), INGRESS_ONLY: '0', PYTHONUNBUFFERED: '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
   return new Promise((res) => srv.stdout.on('data', (d) => { if (String(d).includes('listening')) res(); }));
 }
+// With AXE_CORE=<folder of axe-core> the sheets are also run through axe.
+let axeSource = null;
+try { axeSource = fs.readFileSync(path.join(process.env.AXE_CORE || '', 'axe.min.js'), 'utf8'); } catch { /* not installed: skipped */ }
+// What a screen reader needs of the open sheet: a named dialog that holds the focus, the page
+// behind out of reach, and a name on every control.
+const sheetIsUsable = async (page) => {
+  const plain = await page.evaluate(() => {
+    const sheet = document.querySelector('#sheet');
+    const name = (el) => (el.getAttribute('aria-label') || (el.getAttribute('aria-labelledby') || '').split(' ').map((id) => document.getElementById(id)?.textContent || '').join(' ')
+      || el.closest('label')?.textContent || el.textContent || '').trim();
+    const unnamed = [...sheet.querySelectorAll('button, a[href], input, select, textarea')].filter((el) => !name(el)).map((el) => el.outerHTML.slice(0, 80));
+    const problems = [];
+    if (sheet.getAttribute('role') !== 'dialog' || !name(sheet)) problems.push('the sheet is not a named dialog');
+    if (!sheet.contains(document.activeElement)) problems.push('focus is not in the sheet');
+    if (!document.querySelector('#view').closest('[inert]')) problems.push('the page behind can be reached');
+    if (unnamed.length) problems.push('no name: ' + unnamed.join(' | '));
+    return problems;
+  });
+  if (axeSource) {
+    await page.evaluate(axeSource);
+    plain.push(...await page.evaluate(async () => (await window.axe.run(document.querySelector('#sheet'), { resultTypes: ['violations'] })).violations
+      .filter((v) => ['serious', 'critical'].includes(v.impact)).map((v) => `axe ${v.id}: ${v.nodes[0].target.join(' ')}`)));
+  }
+  return plain;
+};
 const toastText = (page) => page.locator('#toast:not([hidden])').innerText().catch(() => '');
 
 (async () => {
@@ -83,6 +108,8 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
   check(rows.length === 4 && /Daily copy · 1204 entries · 402 KB/.test(rows[0]) && /Before joining a shared log/.test(rows[2]) && /1\.2 MB/.test(rows[3]),
     'the list shows each copy: when, what kind, how many entries, how big');
   await shot(page, '6-backups');
+  let problems = await sheetIsUsable(page);
+  check(!problems.length, 'the list of copies can be used with VoiceOver and a keyboard' + (problems.length ? ': ' + problems.join('; ') : ''));
 
   await page.click('#backupNow');
   await page.waitForFunction(() => document.querySelectorAll('[data-backup]').length === 5);
@@ -99,6 +126,8 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
   check(/3 entries to bring back/.test(text) && /1 appointment to bring back/.test(text) && /2 entries were changed since/.test(text)
     && /1 entry is in Recently deleted/.test(text) && /only someone with full access/.test(text), 'before restoring, the screen says what would come back, child by child');
   check(/<b>Theo<\/b>/.test(text) && !(await page.locator('#sheet b b').count()), 'a name is shown as text, never as markup');
+  problems = await sheetIsUsable(page);
+  check(!problems.length, 'and so can the restore screen' + (problems.length ? ': ' + problems.join('; ') : ''));
   if (SHOTS) { // a tidy picture: no leftover message, an ordinary name
     await page.waitForSelector('#toast', { state: 'hidden', timeout: 9000 });
     await page.evaluate(() => { for (const b of document.querySelectorAll('#sheet b')) if (b.textContent.includes('Theo')) b.textContent = 'Theo'; });
