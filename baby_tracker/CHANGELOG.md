@@ -1,3 +1,38 @@
+## 1.15.2
+Fixes from a review of the add-on and the iPhone app (`docs/REVIEW-2.0.md`), aimed at never losing or overwriting what someone logged. How you log is unchanged; the changes you may notice are listed here. iPhone app: build 9.
+
+**Two people, one log**
+- **A screen that is behind can no longer undo someone else's change.** If one phone logs a night wake and another, still showing the sleep without it, taps Stop, Awake or Back asleep, the tap is now applied to the latest version and the wake is kept. It used to be wiped. If you save an edit form for an entry that someone changed while the form was open, it is not saved: you see "Someone else just changed this", the list shows their version, and you make your change again.
+- **Tapping Save or Start twice logs one entry**, not two. The same goes for adding a baby, a food or an appointment.
+- **A tap that could not be saved says so** ("Can't reach the server"), in Home Assistant and in the paired app too. Before, most buttons failed without a word.
+- iPhone app with iCloud: **changes made on two phones to the same entry are combined.** One adds a note while the other ends the sleep: both are kept. Two wakes logged on two phones in the same night: both are kept. Plan settings changed on two phones are merged setting by setting. Only when both change the very same field does the later change win. Before, the later phone's whole entry replaced the other's.
+
+**Nothing lost**
+- iPhone app: **a phone that was switched off for a month can no longer remove a child that was restored in the meantime.** A deleted child is removed for good only by a phone that has just synced, never by the widget.
+- iPhone app: **resetting your encrypted iCloud data no longer empties the log on your phones.** The phone keeps its copy and uploads it again.
+- iPhone app: a batch of changes from iCloud that could not be saved (for example while the widget was reading) is fetched again instead of being skipped; one damaged entry no longer holds back the others.
+- iPhone app: a change is uploaded when you leave the app, so the others see it straight away.
+- iPhone app: if you change something in a log you may only view, the change is undone and you are told. It used to stay on your phone only, where nobody else could see it.
+- **Editing an entry no longer changes what you didn't touch.** Times keep their seconds, and a weight, length, temperature or bottle amount keeps its exact value (a 3456 g weight shown as "3.5 kg" used to be saved back as 3500 g).
+- **Undo after deleting** puts the entry back under the baby it belonged to, also if you switched baby in between.
+- iPhone app: an exported file keeps every millisecond, and a note with a line break no longer splits its row.
+- Removing a deleted baby for good can no longer overtake a Restore that arrived a moment earlier.
+
+**Years of data**
+- **History shows everything.** It used to stop at the newest 2,000 entries of the period on screen (about two months of busy logging); older days looked empty. "Show older" now loads just the extra week and keeps your place on the page.
+- Home and Plan refresh every 20 seconds; that no longer reads the baby's whole log each time, on the server (including the Home Assistant sensors) and on the phone. Importing a file reads only the days the file covers.
+
+**Safety**
+- iPhone app: entries that arrive from other people's phones are checked like the ones you type. A damaged or made-up one can no longer blank Home or History, stop the app or the widget, or put anything but text on the screen.
+- iPhone app: someone you shared one child with cannot change another child, or your units and food list, through that share. "Add only" can no longer be sidestepped with an oddly written request.
+- iPhone app: the widget only reads the log; it can no longer change or create the database.
+
+**Smaller things**
+- Summary opens on today (it could open on the day the app was last started), and History opens on the last week each time you go to it.
+- Inside the app on its own, Settings no longer says the data is on your Home Assistant server, "Scan handwritten notes" is hidden (it isn't available there yet), and the import template opens as a file to save.
+- iPhone app: an entry can no longer be moved to another child by a change request (the screens never did this).
+- Escape closes a form, the day arrows in Summary have names for VoiceOver, and messages at the bottom of the screen are announced.
+
 ## 1.15.1
 - **Time dials:** a flick now spins them much faster, and the hours and minutes go round (59 is followed by 00, and back the other way).
 
