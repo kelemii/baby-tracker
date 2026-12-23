@@ -14,7 +14,7 @@ iPhone app: build 10.
 
 **Backups on the iPhone** (the app used on its own; inside Home Assistant the server's backups already cover this)
 - **The app saves a copy of the whole log on the iPhone once a day**, when you open it. The last 7 days are kept, and one copy a week for 5 weeks. The copies stay on the phone and are never sent anywhere. They are part of the iPhone's own backup and go when the app is deleted.
-- **Settings > Data > Backups on this iPhone** lists the copies, with "Back up now". Tapping a copy shows, child by child, what restoring it would bring back.
+- **Settings > Data and backups > Backups on this iPhone** lists the copies, with "Back up now". Tapping a copy shows, child by child, what restoring it would bring back.
 - **Restoring never replaces the log.** It brings back entries and appointments that are in the copy and no longer exist, and a child that is gone with them. Everything logged since stays. Entries in Recently deleted are left there. If you tick the box, entries that were changed since are also put back as they were. A copy of the log as it is now is saved first.
 - What a restore brings back is uploaded to iCloud like any other change, so the other phones get it too.
 - A copy is also saved before you join a log someone shares with you.
@@ -32,7 +32,8 @@ iPhone app: build 10.
 - **The dot in the top corner can be tapped.** It says "Up to date" and when that was last checked, or that the last change did not get through. In the iPhone app it says what iCloud is doing ("Backed up to iCloud at…", "Waiting to upload 2 changes…") and is amber while changes are waiting or iCloud has a problem.
 - **Plan, "Start today's plan"**: when a wake-up was logged today that did not start the day by itself (before 4 AM, or after a sleep shorter than two hours), a "Woke at…" button starts the plan at that time in one tap. Otherwise, if you set the start by hand on an earlier day, "Same as last time" offers that time.
 - **Summary leaves out the Tummy time tile** for a baby with no tummy time in the last month, instead of showing "0m".
-- **Settings is in four groups**: Family and sharing (babies, sharing, your name, the iPhone app), Preferences (units, calories), Reminders (pet, notifications) and Data and backups (import, export, backups, where the log is kept). Nothing was removed; "Nutrition" is now called "Calories". The "Your name" row no longer breaks into one word per line on a phone.
+- **Settings opens as a short menu**: Family and sharing (babies, sharing, your name, the iPhone app), Units and calories, Reminders (pet, notifications) and Data and backups (import, export, backups, where the log is kept). Each line says what is set and opens its own page; "Settings" at the top of a page, or the Settings tab, leads back. Everything that was in Settings is still there.
+- **The page behind an open form no longer scrolls.** Before, a finger on the dimmed part, or on a short form, moved the screen underneath. This holds for every form, list and question that opens over a screen.
 - Tapping an entry in History right after someone else changed it opens their version. It could open an older copy held by Home, and saving was then refused.
 
 **A second pet feeding**

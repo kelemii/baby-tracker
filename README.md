@@ -346,7 +346,7 @@ backup to keep the database consistent. You can also export a CSV from **Setting
 
 A deleted entry is kept for 30 days and can be brought back from **History > Recently
 deleted**. The iPhone app used on its own (without this add-on) also saves a copy of its
-log on the phone every day: **Settings > Backups on this iPhone**.
+log on the phone every day: **Settings > Data and backups > Backups on this iPhone**.
 
 ## Running it on a computer (for development)
 
