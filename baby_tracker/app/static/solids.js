@@ -96,9 +96,9 @@ function portionChips(it) {
   const key = portionKey(it.amount, it.unit);
   const known = PORTIONS.some((p) => portionKey(p.amount, p.unit) === key);
   const chips = PORTIONS.map((p) => `<button type="button" class="chip ${portionKey(p.amount, p.unit) === key ? 'sel' : ''}"
-      data-portion="${esc(portionKey(p.amount, p.unit))}">${p.label}${p.oz ? `<small> · ${p.oz}</small>` : ''}</button>`);
+      data-portion="${esc(portionKey(p.amount, p.unit))}" aria-pressed="${portionKey(p.amount, p.unit) === key}">${p.label}${p.oz ? `<small> · ${p.oz}</small>` : ''}</button>`);
   // an older entry with some other amount keeps it as a chip of its own
-  if (key && !known) chips.unshift(`<button type="button" class="chip sel" data-portion="${esc(key)}">${esc(key)}</button>`);
+  if (key && !known) chips.unshift(`<button type="button" class="chip sel" data-portion="${esc(key)}" aria-pressed="true">${esc(key)}</button>`);
   return chips.join('');
 }
 
@@ -109,13 +109,13 @@ function solidRow(it = {}, edit = false) {
   const kcalBox = edit ? `<div class="ir2 two-kcal">
       <label><small>Served</small><div class="unit i-kcalbox"><input type="number" class="i-kcal" inputmode="decimal" step="any" min="0" placeholder="Calories" value="${hasKcal ? esc(kr1(+it.kcal)) : ''}"><em>kcal</em></div></label>
       <label><small>Eaten</small><div class="unit"><input type="number" class="i-ate" inputmode="decimal" step="any" min="0" placeholder="All" value="${ate != null ? esc(ate) : hasKcal ? esc(kr1(+it.kcal)) : ''}"><em>kcal</em></div></label></div>
-    <div class="i-shares" role="group" aria-label="Share eaten">${EATEN_SHARES.map(([f, l]) => `<button type="button" class="chip" data-share="${f}">${l}</button>`).join('')}</div>
-    <div class="i-slider"><input type="range" class="i-pct" min="0" max="100" step="1" value="100" aria-label="Share eaten"><output class="i-pctv">100%</output></div>`
-    : `<div class="ir2"><div class="unit i-kcalbox"><input type="number" class="i-kcal" inputmode="decimal" step="any" min="0" placeholder="Calories" value="${hasKcal ? esc(Math.round(it.kcal)) : ''}"><em>kcal</em></div></div>`;
-  return `<div class="item-row card" data-auto="${hasKcal ? 0 : 1}" data-linked="${ate == null ? 1 : 0}">
-    <div class="ir1"><input type="text" class="i-name" list="foodNames" placeholder="Food, e.g. banana" value="${esc(it.name || '')}" autocomplete="off">
-      <button type="button" class="x" aria-label="Remove">×</button></div>
-    <div class="chips i-portions">${portionChips(it)}</div>
+    <div class="i-shares" role="group" aria-label="Share eaten">${EATEN_SHARES.map(([f, l]) => `<button type="button" class="chip" data-share="${f}" aria-pressed="false">${l}</button>`).join('')}</div>
+    <div class="i-slider"><input type="range" class="i-pct" min="0" max="100" step="1" value="100" aria-label="Share eaten, percent"><output class="i-pctv" aria-hidden="true">100%</output></div>`
+    : `<div class="ir2"><div class="unit i-kcalbox"><input type="number" class="i-kcal" inputmode="decimal" step="any" min="0" placeholder="Calories" aria-label="Calories" value="${hasKcal ? esc(Math.round(it.kcal)) : ''}"><em>kcal</em></div></div>`;
+  return `<div class="item-row card" role="group" aria-label="Food" data-auto="${hasKcal ? 0 : 1}" data-linked="${ate == null ? 1 : 0}">
+    <div class="ir1"><input type="text" class="i-name" list="foodNames" placeholder="Food, e.g. banana" aria-label="Food" value="${esc(it.name || '')}" autocomplete="off">
+      <button type="button" class="x" aria-label="Remove this food">×</button></div>
+    <div class="chips i-portions" role="group" aria-label="Portion">${portionChips(it)}</div>
     ${kcalBox}
     <div class="i-hint"></div>
   </div>`;
@@ -125,7 +125,7 @@ function solidsBody(entry) {
   const d = entry?.data || {};
   const items = solidItems(d).length ? solidItems(d) : d.food ? [{ name: d.food, amount: d.amount, kcal: d.kcal }] : [{}];
   const showRecent = localStorage.getItem('showRecentFoods') === '1';
-  return `<label class="check"><input type="checkbox" id="recentToggle" ${showRecent ? 'checked' : ''}><span>Choose from recent foods</span></label>
+  return `<label class="check"><input type="checkbox" id="recentToggle" aria-controls="recentList" ${showRecent ? 'checked' : ''}><span>Choose from recent foods</span></label>
     <div id="recentList" class="card list-card recent-list" ${showRecent ? '' : 'hidden'}><div class="empty">Loading…</div></div>
     <div class="field"><span>Foods</span><div id="items" data-edit="${entry ? 1 : 0}">${items.map((i) => solidRow(i, !!entry)).join('')}</div>
       <div class="items-foot"><button type="button" class="link" id="addItem">+ Add another food</button><b id="itemsTotal"></b></div>
@@ -167,7 +167,7 @@ function wireSolids(el) {
     if (!ate) return;
     const served = $('.i-kcal', row).value;
     if (row.dataset.linked === '1' && !typing) ate.value = served;
-    $$('[data-share]', row).forEach((c) => c.classList.toggle('sel', served !== '' && ate.value !== '' && Math.abs(+served * +c.dataset.share - +ate.value) < 0.06));
+    $$('[data-share]', row).forEach((c) => c.setAttribute('aria-pressed', c.classList.toggle('sel', served !== '' && ate.value !== '' && Math.abs(+served * +c.dataset.share - +ate.value) < 0.06)));
     // slider shows eaten as a share of served
     const pct = $('.i-pct', row);
     if (pct) {
@@ -204,7 +204,7 @@ function wireSolids(el) {
     // outline the recent foods already in the list
     const names = new Set(readSolidItems(el).map((i) => foodKey(i.name)));
     const all = $$('[data-recent]', recent), picked = all.filter((b) => names.has(b.dataset.recent));
-    all.forEach((b) => b.classList.toggle('sel', names.has(b.dataset.recent)));
+    all.forEach((b) => b.setAttribute('aria-pressed', b.classList.toggle('sel', names.has(b.dataset.recent))));
     // with a food picked, show only the picked ones unless expanded
     const open = recent.dataset.expanded === '1' || !picked.length;
     all.forEach((b) => (b.hidden = !open && !names.has(b.dataset.recent)));
@@ -240,8 +240,8 @@ function wireSolids(el) {
     const chip = ev.target.closest('[data-portion]');
     if (chip) {
       const row = chip.closest('.item-row'), was = chip.classList.contains('sel');
-      $$('.chip', chip.parentElement).forEach((c) => c.classList.remove('sel'));
-      if (!was) chip.classList.add('sel'); // tap again to clear
+      $$('.chip', chip.parentElement).forEach((c) => { c.classList.remove('sel'); c.setAttribute('aria-pressed', 'false'); });
+      if (!was) { chip.classList.add('sel'); chip.setAttribute('aria-pressed', 'true'); } // tap again to clear
       fill(row); update();
       return;
     }

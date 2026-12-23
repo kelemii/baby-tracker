@@ -41,7 +41,7 @@ function averagesCard(a7, a30) {
   const cell = (a, f) => (a.days ? f(a) : '—');
   const note = (a, n) => (a.days && a.days < n ? `<small>${a.days} day${a.days === 1 ? '' : 's'} so far</small>` : '');
   return `<div class="card"><table class="week avg">
-    <tr><th>Per day</th><th>Last 7 days${note(a7, 7)}</th><th>Last 30 days${note(a30, 30)}</th></tr>
+    <tr><th scope="col">Per day</th><th scope="col">Last 7 days${note(a7, 7)}</th><th scope="col">Last 30 days${note(a30, 30)}</th></tr>
     ${rows.map(([k, f]) => `<tr><td>${k}</td><td>${cell(a7, f)}</td><td>${cell(a30, f)}</td></tr>`).join('')}
   </table>${a7.days ? '' : '<div class="hint">Averages start after the first full day of tracking.</div>'}
   <div class="hint" style="text-align:left">Complete days only; today isn't counted yet.</div></div>`;
@@ -58,7 +58,8 @@ function niceTicks(max) {
 }
 
 // A single-series column chart. points: [{ d, v, partial, tip: [strong, ...secondary] }]
-function columnChart(id, points, avg, width, dp = 1) {
+// `alt` is what a screen reader says in place of the picture.
+function columnChart(id, points, avg, width, dp = 1, alt = '') {
   const H = 150, top = 16, bottom = 20, left = 30, right = 6;
   const plotW = width - left - right, plotH = H - top - bottom;
   const ticks = niceTicks(Math.max(...points.map((p) => p.v), avg || 0));
@@ -81,8 +82,8 @@ function columnChart(id, points, avg, width, dp = 1) {
   const avgLine = avg ? `<line class="avg" x1="${left}" x2="${width - right}" y1="${y(avg)}" y2="${y(avg)}"/>
     <text class="avg-l" x="${width - right}" y="${y(avg) - 4}" text-anchor="end">avg ${avgNum(avg, dp)}</text>` : '';
   const hits = points.map((p, i) => `<rect class="hit" data-i="${i}" x="${left + i * band}" y="${top}" width="${band}" height="${plotH}"/>`).join('');
-  return `<div class="chart" id="${id}"><svg width="${width}" height="${H}" viewBox="0 0 ${width} ${H}" role="img">${grid}${bars}${avgLine}${labels}${hits}</svg>
-    <div class="tip" hidden><b></b><span></span></div></div>`;
+  return `<div class="chart" id="${id}"><svg width="${width}" height="${H}" viewBox="0 0 ${width} ${H}" role="img" aria-label="${esc(alt)}">${grid}${bars}${avgLine}${labels}${hits}</svg>
+    <div class="tip" aria-hidden="true" hidden><b></b><span></span></div></div>`;
 }
 
 function wireChart(el, points) {
@@ -117,12 +118,20 @@ function trendsHtml(list, today, range, width, a) {
     kcal: days.map(({ d, s }) => ({ d, v: Math.round(s.kcal), partial: d === today,
       tip: [kcalFmt(s.kcal), date(d)] })),
   };
-  const block = (key, name) => `<div class="card trend"><div class="trend-h"><b>${name}</b><span>per day</span></div>${columnChart(`ch-${key}`, charts[key], a.days ? a[key] : null, width, key === 'kcal' ? 0 : 1)}</div>`;
+  // The chart in words: the range and the average, and today. Every day's number is in the table below.
+  const alt = (key, name) => {
+    const full = charts[key].filter((p) => !p.partial), vs = full.map((p) => p.v), unit = key === 'kcal' ? ' kcal' : '';
+    const on = (v) => full.filter((p) => p.v === v).map((p) => new Date(p.d).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })).slice(0, 2).join(' and ');
+    const lo = Math.min(...vs), hi = Math.max(...vs);
+    return `${name} per day, last ${range} days. ${!vs.length ? '' : lo === hi ? `${lo}${unit} every day. ` : `Lowest ${lo}${unit} on ${on(lo)}, highest ${hi}${unit} on ${on(hi)}. `}`
+      + `${a.days ? `Average ${avgNum(a[key], key === 'kcal' ? 0 : 1)}${unit}. ` : ''}Today so far: ${charts[key][charts[key].length - 1].v}${unit}.`;
+  };
+  const block = (key, name) => `<div class="card trend"><div class="trend-h"><b>${name}</b><span>per day</span></div>${columnChart(`ch-${key}`, charts[key], a.days ? a[key] : null, width, key === 'kcal' ? 0 : 1, alt(key, name))}</div>`;
   const html = `${block('feeds', 'Feeds')}${block('diapers', 'Diapers')}${block('kcal', 'Calories')}
     <p class="hint">Tap a bar for details. Today's bar is lighter because the day isn't over.</p>
-    <button type="button" class="link" id="trendTable">Show as table</button>
+    <button type="button" class="link" id="trendTable" aria-expanded="false" aria-controls="trendTableBox">Show as table</button>
     <div class="card" id="trendTableBox" hidden><table class="week">
-      <tr><th>Day</th><th>Feeds</th><th>kcal</th><th>Diapers</th><th>W/D</th></tr>
+      <tr><th scope="col">Day</th><th scope="col">Feeds</th><th scope="col">kcal</th><th scope="col">Diapers</th><th scope="col" aria-label="Wet / dirty">W/D</th></tr>
       ${[...days].reverse().map(({ d, s }) => `<tr><td>${d === today ? 'Today' : new Date(d).toLocaleDateString([], { weekday: 'short', month: 'numeric', day: 'numeric' })}</td>
         <td>${s.feeds}</td><td>${s.kcal ? Math.round(s.kcal) : '–'}</td><td>${s.diapers}</td><td>${s.wet}/${s.dirty}</td></tr>`).join('')}
     </table></div>`;
@@ -142,5 +151,6 @@ function renderTrends(list, today) {
     const t = $('#trendTableBox');
     t.hidden = !t.hidden;
     ev.target.textContent = t.hidden ? 'Show as table' : 'Hide table';
+    ev.target.setAttribute('aria-expanded', !t.hidden);
   };
 }

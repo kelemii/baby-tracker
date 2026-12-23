@@ -25,13 +25,13 @@ function phoneSection() {
 }
 
 async function phoneSheet() {
-  openSheet(`<h3>📱 Phone app</h3><div class="empty">Loading…</div>`);
+  openSheet(`<h3><span>${emo('📱')} Phone app</span></h3><div class="empty">Loading…</div>`);
   let data;
   try { data = await api('GET', 'devices'); }
   catch (err) { toast(err.message); return closeSheet(); }
   const d = data.direct;
   if (!d.enabled) {
-    return openSheet(`<h3>📱 Phone app</h3>
+    return openSheet(`<h3><span>${emo('📱')} Phone app</span></h3>
       <p class="muted">The iPhone app connects straight to this add-on over HTTPS on its own port, so it is off until you turn it on:</p>
       <ol class="steps">
         <li>In Home Assistant open <b>Settings → Add-ons → Baby Tracker → Configuration</b>.</li>
@@ -44,14 +44,14 @@ async function phoneSheet() {
       <div class="sheet-foot"><button class="btn block" data-close>Close</button></div>`, (el) => $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet)));
   }
   const url = localStorage.getItem('directUrl') || `https://${location.hostname}:${d.port}`;
-  openSheet(`<h3>📱 Phone app</h3>
+  openSheet(`<h3><span>${emo('📱')} Phone app</span></h3>
     <h2>Paired phones</h2>
     <div class="card list-card">${data.devices.map((v) => `<div class="settings-row"><div><b>${esc(v.name)}</b>
       <div class="muted">${v.last_used ? `Last used ${ago(v.last_used)}` : 'Not used yet'}${v.created_by ? ` · added by ${esc(v.created_by)}` : ''}</div></div>
-      <button class="btn small danger" data-revoke="${v.id}">Remove</button></div>`).join('') || '<div class="empty">No phones yet.</div>'}</div>
+      <button class="btn small danger" data-revoke="${v.id}" aria-label="Remove ${esc(v.name)}">Remove</button></div>`).join('') || '<div class="empty">No phones yet.</div>'}</div>
     <h2>Add a phone</h2>
     <form id="pairForm" novalidate>
-      <label class="field"><span>Phone name</span><input name="name" maxlength="40" placeholder="e.g. Mom's iPhone" required></label>
+      <label class="field"><span>Phone name</span><input name="name" maxlength="40" placeholder="e.g. Mom's iPhone" required aria-required="true"></label>
       <label class="field"><span>Address the phone will use</span><input name="url" type="url" inputmode="url" autocapitalize="off" value="${esc(url)}"></label>
       <p class="muted">Use the Pi's address as your phone reaches it (over the VPN, this is its local IP) and the port you set in the add-on's Network settings.</p>
       <div class="sheet-foot"><button type="button" class="btn" data-close>Close</button><button class="btn primary">Create setup link</button></div>
@@ -67,8 +67,8 @@ async function phoneSheet() {
       const f = new FormData(ev.target);
       const name = f.get('name').trim();
       let addr = f.get('url').trim().replace(/\/+$/, '');
-      if (!name) return toast('Give the phone a name');
-      if (!/^https:\/\/[^/\s]+$/i.test(addr)) return toast('Address should look like https://192.168.1.10:8443');
+      if (!name) return toast(flag(ev.target.elements.namedItem('name'), 'Give the phone a name'));
+      if (!/^https:\/\/[^/\s]+$/i.test(addr)) return toast(flag(ev.target.elements.namedItem('url'), 'Address should look like https://192.168.1.10:8443'));
       try {
         const dev = await api('POST', 'devices', { name });
         localStorage.setItem('directUrl', addr);
@@ -81,11 +81,11 @@ async function phoneSheet() {
 function pairResult(dev, addr) {
   const pin = dev.direct.self_signed ? dev.direct.pin : '';
   const link = `babytracker://pair?url=${encodeURIComponent(addr)}&token=${encodeURIComponent(dev.token)}${pin ? `&pin=${pin}` : ''}`;
-  openSheet(`<h3>📱 ${esc(dev.name)}</h3>
+  openSheet(`<h3><span>${emo('📱')} ${esc(dev.name)}</span></h3>
     <p>On that iPhone, with the Naplet app installed, either tap the button below (if you're on that phone now) or copy the setup link and paste it into the app.</p>
     <a class="btn primary block" href="${esc(link)}">Open in Naplet</a>
     <button class="btn block" id="copyLink">Copy setup link</button>
-    <textarea class="setup-link" readonly rows="4">${esc(link)}</textarea>
+    <textarea class="setup-link" readonly rows="4" aria-label="Setup link">${esc(link)}</textarea>
     <p class="warn">This link is shown only once. It works like a password: anyone who has it can use the tracker until you remove the phone here.</p>
     <div class="sheet-foot"><button class="btn block" data-done>Done</button></div>`, (el) => {
     $('[data-done]', el).onclick = () => phoneSheet();
@@ -137,7 +137,7 @@ async function wireNotify() {
   const st = await nativeSend({ type: 'getNotify' });
   if (!st || !box.isConnected) return;
   const row = (key, title, sub) => `<label class="settings-row"><span>${title}<div class="muted">${sub}</div></span>
-    <input type="checkbox" class="switch" data-n="${key}" ${st[key] ? 'checked' : ''}></label>`;
+    <input type="checkbox" class="switch" role="switch" data-n="${key}" ${st[key] ? 'checked' : ''}></label>`;
   const c = planConfig(baby());
   box.innerHTML = `${row('rinse', 'Rinse the bottle', `${hm(c.rinse_after)} after each bottle`)}
     ${row('bath', 'Bath time', `Every day at ${fmtTime(atTime(startOfDay(Date.now()), c.bath))} unless a bath is logged`)}

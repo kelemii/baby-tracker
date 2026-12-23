@@ -116,8 +116,8 @@ function openScanReview(build, note = '') {
     title: 'Scanned notes', babyId: S.babyId, build, day: today, rows: build(today), retype: editScanRow,
     head: () => {
       const other = !days.some(([d]) => d === review.day);
-      return `${note}<div class="seg" id="scanDay">${days.map(([d, l]) => `<label><input type="radio" name="scanDay" value="${d}" ${d === review.day ? 'checked' : ''}><span>${l}</span></label>`).join('')}
-        <label class="scan-other"><input type="date" max="${toInput(today).slice(0, 10)}"><span>${other ? esc(new Date(review.day).toLocaleDateString([], { month: 'short', day: 'numeric' })) : 'Other day'}</span></label></div>
+      return `${note}<div class="seg" id="scanDay" role="group" aria-label="The day these notes are from">${days.map(([d, l]) => `<label><input type="radio" name="scanDay" value="${d}" ${d === review.day ? 'checked' : ''}><span>${l}</span></label>`).join('')}
+        <label class="scan-other"><input type="date" aria-label="Other day" max="${toInput(today).slice(0, 10)}"><span>${other ? esc(new Date(review.day).toLocaleDateString([], { month: 'short', day: 'numeric' })) : 'Other day'}</span></label></div>
         <p class="muted" style="font-size:13px">Aa retypes an entry the way it is written on paper.</p>`;
     },
     wire: (el) => {
@@ -243,7 +243,7 @@ async function scanSheet() {
   const caps = native() ? await nativeSend({ type: 'caps' }) : { camera: true };
   const noCam = !caps?.camera;
   if (!st.available || !st.configured) {
-    return openSheet(`<h3><span>📷</span>Scan handwritten notes</h3>
+    return openSheet(`<h3>${emo('📷')}Scan handwritten notes</h3>
       <p>Take a photo of a paper log and it's read into entries you can check before importing.</p>
       ${!st.available ? `<div class="card">Scanning isn't available in this install of the add-on (the reader couldn't be installed on this device).</div>`
         : `<div class="card stack"><b>One-time setup</b>
@@ -252,16 +252,17 @@ async function scanSheet() {
           <div class="muted">Each scan costs about 2–3¢. Photos are sent to Anthropic only when you scan.</div></div>`}
       <div class="sheet-foot"><button class="btn primary" data-close>OK</button></div>`, (el) => $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet)));
   }
-  openSheet(`<h3><span>📷</span>Scan handwritten notes</h3>
+  openSheet(`<h3>${emo('📷')}Scan handwritten notes</h3>
     <p class="muted" style="margin-top:-6px">Photograph one day's page, flat and well lit. You'll check every entry before anything is saved.</p>
     ${noCam ? '<div class="card scan-warn">In this version of the iPhone app, choose <b>Photo Library</b>. Taking a photo here needs the next app update.</div>' : ''}
-    <label class="btn primary scan-pick"><input type="file" id="scanFile" accept="image/*" hidden>Choose or take a photo</label>
+    <label class="btn primary scan-pick"><input type="file" id="scanFile" class="sr" accept="image/*">Choose or take a photo</label>
     <div id="scanBusy" class="muted" hidden><span class="spin"></span> Reading the notes… this takes about half a minute.</div>
     <div class="sheet-foot"><button class="btn" data-close>Cancel</button></div>`, (el) => {
     $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
     $('#scanFile', el).onchange = async (ev) => {
       const f = ev.target.files[0]; if (!f) return;
       $('.scan-pick', el).hidden = true; $('#scanBusy', el).hidden = false;
+      say('Reading the notes. This takes about half a minute.');
       try {
         const [image] = await Promise.all([shrinkPhoto(f), loadRecentFoods().catch(() => null)]);
         const res = await api('POST', 'scan', { baby_id: S.babyId, image, media_type: 'image/jpeg' });

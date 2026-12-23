@@ -209,7 +209,7 @@ function importSheet() {
       Times without a time zone are read as this phone's local time. Entries that are already there are skipped.</p>
     <label class="field"><span>Import into</span><select id="impBaby">${S.babies.map((b) => `<option value="${b.id}" ${b.id === S.babyId ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></label>
     <label class="field"><span>CSV file</span><input type="file" id="impFile" accept=".csv,text/csv,text/plain"></label>
-    <div id="impPreview"></div>
+    <div id="impPreview" role="status"></div>
     <button type="button" class="link" id="impGo" hidden></button>
     <div class="sheet-foot"><button class="btn" data-close>Cancel</button><button class="btn primary" id="impReview" disabled>Review and edit</button></div>`, (el) => {
     let parsed = null;
@@ -229,7 +229,7 @@ function importSheet() {
         ${Object.keys(counts).length ? `<div class="muted">${Object.entries(counts).map(([k, v]) => `${v} ${esc(k.toLowerCase())}`).join(' · ')}</div>` : ''}
         ${Object.entries(parsed.skipped).map(([k, v]) => `<div class="muted">Skipping ${v} (${esc(k)})</div>`).join('')}
         ${parsed.errors.length ? `<div style="color:var(--danger)">${parsed.errors.length} row${parsed.errors.length === 1 ? '' : 's'} can't be read:</div>
-          <div class="muted" style="max-height:140px;overflow:auto">${parsed.errors.slice(0, 50).map(esc).join('<br>')}${parsed.errors.length > 50 ? '<br>…' : ''}</div>` : ''}
+          <div class="muted" style="max-height:140px;overflow:auto" tabindex="0" role="group" aria-label="Rows that can't be read">${parsed.errors.slice(0, 50).map(esc).join('<br>')}${parsed.errors.length > 50 ? '<br>…' : ''}</div>` : ''}
       </div>`;
       rev.disabled = !parsed.entries.length;
       go.hidden = !parsed.entries.length;
@@ -271,14 +271,14 @@ function reviewRowHtml(r, i) {
   const kind = r.type === 'feed' && r.data?.method === 'solids' ? 'solids' : r.type;
   const span = TIMER_TYPES.has(r.type) && r.end > r.start;
   return `<div class="scan-row ${r.on ? '' : 'off'} ${flags.length ? 'flag' : ''}" data-t="${esc(kind)}">
-    <label class="scan-on"><input type="checkbox" data-on="${i}" ${r.on ? 'checked' : ''} aria-label="Import this"></label>
+    <label class="scan-on"><input type="checkbox" data-on="${i}" ${r.on ? 'checked' : ''} aria-label="Import ${fmtTime(r.start)} ${esc(d.title)}"></label>
     <button type="button" class="scan-main" data-row="${i}">
-      <span class="ic">${d.icon}</span>
+      <span class="ic" aria-hidden="true">${d.icon}</span>
       <span class="scan-txt"><b>${fmtTime(r.start)}${span ? ` – ${fmtTime(r.end)}` : ''}</b> ${esc(d.title)}${d.det ? `<small> · ${esc(d.det)}</small>` : ''}
         ${r.raw ? `<span class="scan-raw">“${esc(r.raw)}”</span>` : ''}
         ${r.edited ? '<span class="scan-flag ok">Changed</span>' : ''}${flags.map((f) => `<span class="scan-flag">${esc(f)}</span>`).join('')}</span>
-      <span class="chev">›</span></button>
-    ${review?.retype && i >= 0 ? `<button type="button" class="scan-re" data-retype="${i}" aria-label="Retype this entry as text">Aa</button>` : ''}</div>`;
+      <span class="chev" aria-hidden="true">›</span></button>
+    ${review?.retype && i >= 0 ? `<button type="button" class="scan-re" data-retype="${i}" aria-label="Aa: retype ${fmtTime(r.start)} ${esc(d.title)} as text">Aa</button>` : ''}</div>`;
 }
 
 function renderReview() {
@@ -288,7 +288,7 @@ function renderReview() {
   let html = '', last = null;
   rows.slice(0, rv.shown).forEach((r, i) => {
     const day = startOfDay(r.start);
-    if (days.size > 1 && day !== last) html += `<div class="day-h"><b>${esc(dayLabel(day))}</b></div>`;
+    if (days.size > 1 && day !== last) html += `<div class="day-h" role="heading" aria-level="4"><b>${esc(dayLabel(day))}</b></div>`;
     last = day;
     html += reviewRowHtml(r, i);
   });
@@ -302,8 +302,8 @@ function renderReview() {
 function showReview() {
   const rv = review;
   rv.editing = false;
-  openSheet(`<h3><span>📝</span>${esc(rv.title)}</h3>
-    <p class="muted" id="rvSum"></p>${rv.head?.() || ''}
+  openSheet(`<h3>${emo('📝')}${esc(rv.title)}</h3>
+    <p class="muted" id="rvSum" role="status"></p>${rv.head?.() || ''}
     <div class="rv-bar"><button type="button" class="link" id="rvAll">Select all</button><button type="button" class="link" id="rvNone">Select none</button></div>
     <div id="rvList" class="scan-list"></div>
     <p class="muted" style="font-size:13px">Tap an entry to change anything about it. Nothing is saved until you import; entries that are already there are skipped.</p>
