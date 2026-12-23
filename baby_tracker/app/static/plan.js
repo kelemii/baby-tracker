@@ -78,9 +78,11 @@ function foodsSheet(onDone, editing) {
       ev.preventDefault();
       const fd = Object.fromEntries(new FormData(form));
       if (!fd.name.trim() || fd.kcal === '') return toast('Enter a name and calories');
+      if (form.dataset.busy) return; // a second tap would add the food twice
+      form.dataset.busy = '1';
       const item = { id: f.id || `f${Date.now()}`, name: fd.name.trim(), unit: fd.unit, kcal: +fd.kcal };
       try { await saveList(f.id ? list.map((x) => (x.id === f.id ? item : x)) : [...list, item]); foodsSheet(onDone); }
-      catch (err) { toast(err.message); }
+      catch (err) { toast(err.message); delete form.dataset.busy; }
     };
   });
 }
@@ -97,9 +99,19 @@ function planDefaults(b) {
   const r = AGE_PLAN.find((x) => m < x[0]);
   return { wake_window: r[1], nap_min: r[2], naps: r[3], feed_interval: r[4], solid_meals: r[5], bedtime: '19:30', bath: '18:30', rinse_after: 75 };
 }
+// The plan's settings as whole numbers and clock times. Anything else that was
+// stored (they can arrive from another phone) falls back to the default: the
+// plan is built from these in loops and they are shown in the page.
+const PLAN_RANGES = { wake_window: [10, 600], nap_min: [10, 300], feed_interval: [60, 480], naps: [0, 6], solid_meals: [0, 4], rinse_after: [5, 720] };
 function planConfig(b) {
-  const d = planDefaults(b), s = b?.settings || {};
-  const c = Object.fromEntries(Object.keys(d).map((k) => [k, s[k] ?? d[k]]));
+  const d = planDefaults(b), s = b?.settings || {}, c = {};
+  for (const k of Object.keys(d)) {
+    const v = s[k];
+    if (ownKey(PLAN_RANGES, k)) {
+      const [lo, hi] = PLAN_RANGES[k], n = typeof v === 'number' || (typeof v === 'string' && v.trim() !== '') ? Number(v) : NaN;
+      c[k] = Number.isFinite(n) && n >= lo && n <= hi ? Math.round(n) : d[k];
+    } else c[k] = typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : d[k];
+  }
   return { ...c, defaults: d };
 }
 const atTime = (day, hhmm) => { const [h, m] = String(hhmm).split(':').map(Number); const d = new Date(day); d.setHours(h || 0, m || 0, 0, 0); return d.getTime(); };
@@ -108,7 +120,7 @@ const hm = (min) => (min >= 60 ? `${Math.floor(min / 60)}h${min % 60 ? ` ${min %
 
 function dayStart(list, day) {
   const s = baby()?.settings?.wake_today;
-  if (s && s.date === ymd(day)) return { t: atTime(day, s.time), how: 'set by you', manual: true };
+  if (s && s.date === ymd(day) && typeof s.time === 'string') return { t: atTime(day, s.time), how: 'set by you', manual: true };
   // clock times, not hours after midnight: a day with a clock change is 23 or 25 hours long
   const from = atTime(day, '04:00');
   const woke = list.filter((e) => e.type === 'sleep' && e.end != null && e.end >= from && e.end < atTime(day, '12:00') && e.end - e.start >= 2 * HOUR)
@@ -339,7 +351,7 @@ function petCard() {
     <button type="button" class="btn small primary" id="petFedBtn">Fed</button></div>`;
 }
 async function markPetFed() {
-  try { S.prefs = await api('PUT', 'prefs', { pet_fed_at: Date.now() }); render(); toast(`${cap1(petName())} fed`); }
+  try { S.prefs = cleanPrefs(await api('PUT', 'prefs', { pet_fed_at: Date.now() })); render(); toast(`${cap1(petName())} fed`); }
   catch (err) { toast(err.message); }
 }
 const cap1 = (s) => s.charAt(0).toUpperCase() + s.slice(1);

@@ -24,12 +24,13 @@ async function api(method, path, body) {
       const r = await localApi().postMessage({ method, path, body: body === undefined ? null : JSON.parse(JSON.stringify(body)) });
       ({ status, data } = r); ok = status >= 200 && status < 300;
     } else {
-      const r = await fetch('api/' + path, opts);
+      let r;
+      try { r = await fetch('api/' + path, opts); } catch { throw new Error("Can't reach the server. Check the connection and try again."); }
       data = await r.json().catch(() => ({})); status = r.status; ok = r.ok;
       if (!ok && !data.error) data.error = r.statusText;
     }
     if (status === 401) signedOut();
-    if (!ok) throw new Error(data.error || 'Something went wrong');
+    if (!ok) { const err = new Error(data.error || 'Something went wrong'); err.status = status; throw err; }
     $('#sync').classList.remove('err');
     if (method !== 'GET') nativeChanged();
     return data;
@@ -53,7 +54,8 @@ const addDays = (ms, n) => { const d = new Date(ms); d.setDate(d.getDate() + n);
 const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 const pad = (n) => String(n).padStart(2, '0');
 function toInput(ms) { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; }
-const fromInput = (v) => (v ? new Date(v).getTime() : null);
+// "@<ms>" is an exact time a form kept because its field wasn't touched (see formSheet)
+const fromInput = (v) => (!v ? null : v[0] === '@' ? +v.slice(1) : new Date(v).getTime());
 
 function fmtDur(ms, secs = false) {
   ms = Math.max(0, ms);
@@ -89,6 +91,14 @@ function babyAge(birth) {
 
 // units: stored canonically as ml, grams, cm, °C
 const P = () => S.prefs;
+// The unit names are put into the page as they are, so only the known ones are
+// kept (settings can arrive from another phone).
+const UNITS = { volume: ['oz', 'ml'], weight: ['lb', 'kg'], length: ['in', 'cm'], temp: ['F', 'C'] };
+function cleanPrefs(p) {
+  const out = { ...(p || {}) };
+  for (const [k, opts] of Object.entries(UNITS)) if (!opts.includes(out[k])) out[k] = opts[0];
+  return out;
+}
 const round1 = (n) => String(Math.round(n * 10) / 10);
 const volIn = (v) => (v === '' || v == null ? null : P().volume === 'oz' ? +v * OZ : +v);
 const volOut = (ml) => (ml == null ? '' : P().volume === 'oz' ? round1(ml / OZ) : String(Math.round(ml)));
@@ -125,6 +135,8 @@ const TYPES = {
   bath: { icon: '🛁', label: 'Bath' },
   note: { icon: '📝', label: 'Note' },
 };
+// also for a kind of entry this version doesn't know (logged by a newer one)
+const typeOf = (type) => (ownKey(TYPES, type) ? TYPES[type] : { icon: '•', label: String(type || 'Entry') });
 const TIMER_TYPES = new Set(['sleep', 'tummy']);
 const DIAPER = { wet: ['💧', 'Wet'], dirty: ['💩', 'Dirty'], mixed: ['💧💩', 'Both'], dry: ['✨', 'Dry'] };
 const POOP_COLORS = { yellow: '#e8c547', green: '#7a9a3a', brown: '#8a5a2b', black: '#2a2522', red: '#c0392b', white: '#ece8dc' };
@@ -137,12 +149,12 @@ const activeOf = (type) => S.active.find((e) => e.type === type);
 // esc() (or textContent), never as HTML.
 function describe(e) {
   const d = e.data || {};
-  const t = TYPES[e.type] || { icon: '•', label: e.type };
+  const t = typeOf(e.type);
   let title = t.label, det = '';
   const dur = e.end != null ? e.end - e.start : Date.now() - e.start;
   switch (e.type) {
     case 'feed':
-      if (d.method === 'bottle') { title = 'Bottle'; det = `${[vol(d.amount), CONTENTS[d.contents]].filter(Boolean).join(' ')} · ${kcalFmt(bottleKcal(d))}`; }
+      if (d.method === 'bottle') { title = 'Bottle'; det = `${[vol(d.amount), ownKey(CONTENTS, d.contents) && CONTENTS[d.contents]].filter(Boolean).join(' ')} · ${kcalFmt(bottleKcal(d))}`; }
       else {
         title = 'Solids';
         const items = solidItems(d);
@@ -170,32 +182,75 @@ const solidItems = (d) => (Array.isArray(d?.items) ? d.items.filter((i) => i && 
 // ---------------------------------------------------------------- data loading
 async function loadState() {
   const st = await api('GET', `state${S.babyId ? `?baby_id=${S.babyId}` : ''}`);
-  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: st.prefs, foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, user: st.user, direct: !!st.direct, local: !!st.local, sync: st.sync || '', myName: st.my_name || '' });
+  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: cleanPrefs(st.prefs), foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, user: st.user, direct: !!st.direct, local: !!st.local, sync: st.sync || '', myName: st.my_name || '' });
   if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
   if (S.babyId) S.today = await entries(startOfDay(Date.now()));
   if (S.nativeBaby !== S.babyId) { S.nativeBaby = S.babyId; nativeChanged(); } // the app times reminders for this baby
   renderHeader();
 }
 const cache = new Map();
-async function entries(from, to) {
-  const list = await api('GET', `entries?baby_id=${S.babyId}&from=${from}${to ? `&to=${to}` : ''}`);
+// Every entry in [from, to), newest first. The server answers at most PAGE at a
+// time, so a long stretch is fetched in pieces: nothing is silently left out.
+const PAGE = 2000;
+async function entries(from, to, type) {
+  const baby = S.babyId, out = new Map();
+  for (let before = to; ;) {
+    const page = await api('GET', `entries?baby_id=${baby}&from=${from}${before ? `&to=${before}` : ''}${type ? `&type=${type}` : ''}&limit=${PAGE}`);
+    page.forEach((e) => out.set(e.id, e));
+    if (page.length < PAGE) break;
+    const next = page[page.length - 1].start + 1; // again from the oldest one's own moment, in case others share it
+    if (before && next >= before) break;
+    before = next;
+  }
+  const list = [...out.values()].sort((a, b) => b.start - a.start || b.id - a.id);
   list.forEach((e) => cache.set(e.id, e));
   return list;
 }
 
 async function refresh() {
-  try { await loadState(); render(); } catch (e) { console.error(e); }
+  try { await loadState(); render(); } catch (e) {
+    console.error(e);
+    // nothing on the page yet: say why, rather than staying blank
+    if (!S.babies.length && !$('#view').firstChild) {
+      $('#view').innerHTML = `<div class="card" style="margin-top:30px;text-align:center;padding:24px 18px"><p class="muted"></p><button class="btn primary" id="retry">Try again</button></div>`;
+      $('#view p').textContent = e.message || "Couldn't load the log";
+      $('#retry').onclick = () => { $('#view').innerHTML = ''; refresh(); };
+    }
+  }
 }
 
-// Inside the app on its own, a change can be refused (someone with view-only or
-// add-only access): say why, also for buttons that don't handle errors.
-window.addEventListener('unhandledrejection', (ev) => { if (localApi() && ev.reason?.message) toast(ev.reason.message); });
+// A change can fail (no connection, or refused for someone with view-only or
+// add-only access): say why, also for buttons that don't handle errors themselves.
+window.addEventListener('unhandledrejection', (ev) => { if (ev.reason?.message) toast(ev.reason.message); });
 
-async function save(entry) {
-  const body = { ...entry, baby_id: S.babyId };
-  const res = entry.id ? await api('PUT', `entries/${entry.id}`, body) : await api('POST', 'entries', body);
+// Saves an entry: a new one, or (with an id) a change to one. A change says which
+// version of the entry it was made from: `basis`, the entry as this page has it.
+// If someone has changed the entry since, the answer is 409 and nothing is saved,
+// so a screen that is behind can't undo what they did.
+async function save(entry, basis) {
+  let res;
+  if (entry.id != null) {
+    const { baby_id, ...body } = entry; // an entry stays with its child
+    if (basis?.updated_at != null) body.seen = basis.updated_at;
+    try { res = await api('PUT', `entries/${entry.id}`, body); }
+    catch (err) { if (err.status === 409) await refresh(); throw err; }
+    if (basis && res && typeof res === 'object') Object.assign(basis, res); // what the page holds is now this version
+  } else {
+    res = await api('POST', 'entries', { baby_id: S.babyId, ...entry });
+  }
   await refresh();
   return res;
+}
+// A one-tap change to a running entry (Stop, Awake, Back asleep). If someone
+// changed the entry since this page last looked, the tap is applied to their
+// version instead of being refused.
+async function onLatest(e, change) {
+  try { return await change(e); } catch (err) {
+    if (err.status !== 409) throw err;
+    const latest = S.active.find((x) => x.id === e.id); // save() has refreshed
+    if (!latest) throw new Error('Someone else already ended this. Nothing was changed.');
+    return change(latest);
+  }
 }
 async function remove(entry, undo = true) {
   await api('DELETE', `entries/${entry.id}`);
@@ -259,9 +314,9 @@ function wireDeletedBabies() {
 
 function timerCard(e) {
   if (e.type === 'sleep') return sleepTimerCard(e);
-  const t = TYPES[e.type];
-  return `<div class="card timer" data-t="${e.type}">
-    <div class="info" data-open="${e.id}"><div class="ttl"><span class="pulse"></span>${t.label}</div>
+  const t = typeOf(e.type);
+  return `<div class="card timer" data-t="${esc(e.type)}">
+    <div class="info" data-open="${e.id}"><div class="ttl"><span class="pulse"></span>${esc(t.label)}</div>
     <div class="sub">since ${fmtTime(e.start)}</div>
     <div class="clock" data-tick="${e.id}"></div></div>
     <button class="btn primary" data-stop="${e.id}">Stop</button></div>`;
@@ -288,7 +343,7 @@ function renderHome() {
   const sleepMs = sleepIn(T, startOfDay(Date.now()), Date.now());
 
   $('#view').innerHTML = `
-    ${S.active.length ? `<h2>In progress</h2><div class="stack">${S.active.map(timerCard).join('')}</div>` : ''}
+    ${S.active.length ? `<h2>In progress</h2><div class="stack">${S.active.map((e) => { try { return timerCard(e); } catch (err) { console.error(err); return ''; } }).join('')}</div>` : ''}
     ${rinseCard()}
     ${petCard()}
     ${nextApptCard()}
@@ -333,12 +388,30 @@ function tick() {
 setInterval(tick, 1000);
 
 // ---------------------------------------------------------------- history
-async function renderHistory() {
+// S.hist is what is loaded: { key, from, list }. "Show older" fetches only the
+// days it adds and keeps your place on the page.
+async function renderHistory(older = false) {
   const filters = [['all', 'All'], ['feed', '🍼 Feeds'], ['diaper', '🧷 Diapers'], ['sleep', '😴 Sleep'], ['growth', '📏 Growth'], ['other', 'Other']];
-  $('#view').innerHTML = `<div class="chips" style="margin-top:8px">${filters.map(([k, l]) => `<button class="chip ${S.histFilter === k ? 'on' : ''}" data-filter="${k}">${l}</button>`).join('')}</div><div id="hist"><div class="empty">Loading…</div></div>`;
-  const from = addDays(startOfDay(Date.now()), -(S.histDays - 1));
-  let list = await entries(from);
   const main = ['feed', 'diaper', 'sleep', 'growth'];
+  const key = `${S.babyId}|${S.histFilter}`, type = main.includes(S.histFilter) ? S.histFilter : '';
+  const from = addDays(startOfDay(Date.now()), -(S.histDays - 1));
+  if (older && S.hist?.key === key && $('#hist')) {
+    const more = $('#more');
+    if (more) { more.disabled = true; more.textContent = 'Loading…'; }
+    const added = await entries(from, S.hist.from, type);
+    if (S.tab !== 'history' || S.hist?.key !== key || !$('#hist')) return;
+    const have = new Set(S.hist.list.map((e) => e.id));
+    S.hist.list.push(...added.filter((e) => !have.has(e.id)));
+    S.hist.list.sort((a, b) => b.start - a.start || b.id - a.id);
+    S.hist.from = from;
+  } else {
+    $('#view').innerHTML = `<div class="chips" style="margin-top:8px">${filters.map(([k, l]) => `<button class="chip ${S.histFilter === k ? 'on' : ''}" data-filter="${k}" aria-pressed="${S.histFilter === k}">${l}</button>`).join('')}</div><div id="hist"><div class="empty">Loading…</div></div>`;
+    if (cache.size > 5000) cache.clear();
+    const loaded = await entries(from, undefined, type);
+    if (S.tab !== 'history' || !$('#hist')) return; // another tab was opened meanwhile
+    S.hist = { key, from, list: loaded };
+  }
+  let list = S.hist.list;
   if (S.histFilter === 'other') list = list.filter((e) => !main.includes(e.type));
   else if (S.histFilter !== 'all') list = list.filter((e) => e.type === S.histFilter);
   const days = new Map();
@@ -347,13 +420,15 @@ async function renderHistory() {
     <div class="card">${es.map(row).join('')}</div></div>`).join('');
   $('#hist').innerHTML = (html || `<div class="empty">No entries in the last ${S.histDays} days.</div>`) +
     `<div style="text-align:center;margin-top:14px"><button class="btn small" id="more">Show older</button></div>`;
-  $('#more').onclick = () => { S.histDays += 7; renderHistory(); };
+  $('#more').onclick = () => { S.histDays += 7; renderHistory(true); };
 }
 function row(e) {
-  const d = describe(e);
+  let d;
+  // one entry that can't be shown must not take the whole list with it
+  try { d = describe(e); } catch (err) { console.error(err); d = { icon: '•', title: typeOf(e.type).label, det: '' }; }
   const dur = e.end != null && e.end > e.start && ['sleep', 'tummy'].includes(e.type);
   const kind = e.type === 'feed' && e.data?.method === 'solids' ? 'solids' : e.type; // colour as on Home
-  return `<button class="row" data-t="${kind}" data-edit="${e.id}">
+  return `<button class="row" data-t="${esc(kind)}" data-edit="${e.id}">
     <span class="ic">${d.icon}</span>
     <span class="main"><div class="ttl">${esc(d.title)}</div><div class="det">${esc(d.det)}</div></span>
     <span class="when">${fmtTime(e.start)}${dur ? `<br>– ${fmtTime(e.end)}` : ''}${e.created_by ? `<br><small>${esc(e.created_by)}</small>` : ''}</span></button>`;
@@ -384,20 +459,21 @@ async function renderSummary() {
   $('#view').innerHTML = `<div class="empty">Loading…</div>`;
   const list = await entries(addDays(today, -31));
   const dayList = day < addDays(today, -29) ? await entries(addDays(day, -1), addDays(day, 1)) : list;
+  if (S.tab !== 'summary' || S.sumDay !== day) return; // another tab or day was opened meanwhile
   const s = daySummary(dayList, day, addDays(day, 1));
   const stat = (t, k, v, sub) => `<div class="card stat" data-t="${t}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
   S.avg7 = averages(list, today, 7); S.avg30 = averages(list, today, 30);
   $('#view').innerHTML = `
     <div class="card daynav" style="margin-top:8px">
-      <button class="btn small" id="prevDay">‹</button><b>${dayLabel(day)}</b>
-      <button class="btn small" id="nextDay" ${day >= today ? 'disabled' : ''}>›</button></div>
+      <button class="btn small" id="prevDay" aria-label="Previous day">‹</button><b>${dayLabel(day)}</b>
+      <button class="btn small" id="nextDay" aria-label="Next day" ${day >= today ? 'disabled' : ''}>›</button></div>
     <div class="stat-grid" style="margin-top:10px">
       ${stat('feed', 'Feeds', s.feeds, [s.bottleN && `${s.bottleN} bottle`, s.solids && `${s.solids} solids`].filter(Boolean).join(' · ') || '—')}
       ${stat('feed', 'Calories', Math.round(s.kcal), (() => { const t = kcalTarget(); return t.kcal ? `target ~${t.kcal} kcal` : 'kcal (estimate)'; })())}
       ${stat('feed', 'Bottle total', vol(s.bottleMl) || '0', `${s.bottleN} bottle${s.bottleN === 1 ? '' : 's'}`)}
       ${stat('diaper', 'Diapers', s.diapers, `${s.wet} wet · ${s.dirty} dirty`)}
       ${stat('sleep', 'Sleep', fmtDur(s.sleepMs), `${s.sleepN} sleep${s.sleepN === 1 ? '' : 's'} · longest ${fmtDur(s.longest)}${s.wakes ? ` · woke ${s.wakes}×` : ''}`)}
-      ${stat('tummy', 'Tummy time', fmtDur(s.tummyMs), 'today')}
+      ${stat('tummy', 'Tummy time', fmtDur(s.tummyMs), day === today ? 'today' : 'that day')}
     </div>
     <h2>Averages</h2>
     ${averagesCard(S.avg7, S.avg30)}
@@ -442,14 +518,15 @@ function renderSettings() {
     <h2>Data</h2>
     <div class="card">
       <div class="settings-row"><span>Import from a CSV file</span><button class="btn small" id="importBtn">Import</button></div>
-      <div class="settings-row"><span>Scan handwritten notes<div class="muted">Photo of a paper log → entries</div></span><button class="btn small" id="scanBtn">Scan</button></div>
+      ${S.local ? '' : '<div class="settings-row"><span>Scan handwritten notes<div class="muted">Photo of a paper log → entries</div></span><button class="btn small" id="scanBtn">Scan</button></div>'}
       <div class="settings-row"><span>Export ${esc(baby()?.name || '')}'s log</span><a class="btn small" href="api/export.csv?baby_id=${S.babyId}" download>CSV</a></div>
-      <div class="settings-row"><span class="muted">Data is stored on your Home Assistant server and included in its backups.${S.user ? ` Signed in as ${esc(S.user)}.` : ''}</span></div>
+      <div class="settings-row"><span class="muted">${S.local ? 'The log is stored on this iPhone. With iCloud on, it is also kept in your iCloud and shared with the people you invite.'
+        : `Data is stored on your Home Assistant server and included in its backups.${S.user ? ` Signed in as ${esc(S.user)}.` : ''}`}</span></div>
     </div>`;
   $('#addBaby').onclick = () => babySheet();
   wireDeletedBabies();
   $('#importBtn').onclick = () => importSheet();
-  $('#scanBtn').onclick = () => scanSheet();
+  if ($('#scanBtn')) $('#scanBtn').onclick = () => scanSheet();
   $('#foodsBtn').onclick = () => foodsSheet();
   $('#phoneBtn')?.addEventListener('click', phoneSheet);
   $('#leaveLocal')?.addEventListener('click', () => nativeSend({ type: 'leaveLocal' }));
@@ -474,18 +551,18 @@ function renderSettings() {
   wireNotify();
   $('#nutrition').onchange = async (ev) => {
     if (!ev.target.name) return;
-    try { S.prefs = await api('PUT', 'prefs', { [ev.target.name]: ev.target.value }); toast('Saved'); }
+    try { S.prefs = cleanPrefs(await api('PUT', 'prefs', { [ev.target.name]: ev.target.value })); toast('Saved'); }
     catch (err) { toast(err.message); ev.target.value = S.prefs[ev.target.name]; }
   };
   $('#pet').onchange = async (ev) => {
     if (!ev.target.name) return;
-    try { S.prefs = await api('PUT', 'prefs', { [ev.target.name]: ev.target.value }); toast('Saved'); wireNotify(); }
+    try { S.prefs = cleanPrefs(await api('PUT', 'prefs', { [ev.target.name]: ev.target.value })); toast('Saved'); wireNotify(); }
     catch (err) { toast(err.message); ev.target.value = S.prefs[ev.target.name] || ''; }
   };
   $$('[data-baby]').forEach((b) => (b.onclick = () => babySheet(S.babies.find((x) => x.id === +b.dataset.baby))));
   $('#units').onchange = async (ev) => {
-    S.prefs = await api('PUT', 'prefs', { [ev.target.name]: ev.target.value });
-    toast('Saved');
+    try { S.prefs = cleanPrefs(await api('PUT', 'prefs', { [ev.target.name]: ev.target.value })); toast('Saved'); }
+    catch (err) { toast(err.message); renderSettings(); } // back to what is really saved
   };
 }
 
@@ -607,7 +684,7 @@ function confirmTyped(message, expected, ok = 'Delete') {
 }
 
 const F = {
-  time: (name, label, ms, id = '') => `<div class="field" data-when><span>${label}</span><input type="hidden" name="${name}"${id ? ` id="${id}"` : ''} value="${ms ? toInput(ms) : ''}"><button type="button" class="when-btn">${whenLabel(ms)}</button></div>`,
+  time: (name, label, ms, id = '') => `<div class="field" data-when><span>${label}</span><input type="hidden" name="${name}"${id ? ` id="${id}"` : ''}${ms ? ` data-exact="${+ms}"` : ''} value="${ms ? toInput(ms) : ''}"><button type="button" class="when-btn">${whenLabel(ms)}</button></div>`,
   num: (name, label, val, unit = '', step = 'any') => `<label class="field"><span>${label}</span><div class="unit"><input type="number" inputmode="decimal" step="${step}" min="0" name="${name}" value="${esc(val ?? '')}">${unit ? `<em>${unit}</em>` : ''}</div></label>`,
   text: (name, label, val, ph = '') => `<label class="field"><span>${label}</span><input type="text" name="${name}" value="${esc(val ?? '')}" placeholder="${esc(ph)}"></label>`,
   note: (val) => `<label class="field"><span>Note</span><textarea name="note" placeholder="Optional">${esc(val ?? '')}</textarea></label>`,
@@ -615,7 +692,7 @@ const F = {
   pick: (name, opts, sel, cls = '') => `<div class="pick ${cls}">${Object.entries(opts).map(([v, [i, l]]) => `<label><input type="radio" name="${name}" value="${v}" ${sel === v ? 'checked' : ''}><span><i>${i}</i>${l}</span></label>`).join('')}</div>`,
   foot: (entry, label = 'Save') => `<div class="sheet-foot">${entry?.id ? '<button type="button" class="btn danger" data-del>Delete</button>' : '<button type="button" class="btn" data-close>Cancel</button>'}<button class="btn primary" type="submit">${label}</button></div>`,
 };
-const title = (type, text) => `<h3><span>${TYPES[type].icon}</span>${text}</h3>`;
+const title = (type, text) => `<h3><span>${typeOf(type).icon}</span>${esc(text)}</h3>`;
 
 // While set, the next entry form edits an entry that is not saved yet (a row of
 // the import list, see import.js): { done(entry) } gets what the form built
@@ -629,15 +706,22 @@ function formSheet(html, entry, build) {
     const form = $('form', el);
     form.onsubmit = async (ev) => {
       ev.preventDefault();
+      if (form.dataset.busy) return; // a second tap while the first is still being saved
       const fd = Object.fromEntries(new FormData(form));
+      // Editing: a time that wasn't touched keeps its seconds (the picker works in whole minutes).
+      if (entry) for (const i of $$('input[type="hidden"][data-exact]', form)) if (i.name && i.value === toInput(+i.dataset.exact)) fd[i.name] = `@${i.dataset.exact}`;
+      form.dataset.busy = '1';
       try {
         const out = build(fd);
         if (!out) return;
         if (d) return d.done(out);
-        await save({ ...(entry?.id ? { id: entry.id } : {}), ...out });
+        await save({ ...(entry?.id != null ? { id: entry.id } : {}), ...out }, entry);
         closeSheet();
-        toast(`${TYPES[out.type || entry.type].label} saved`);
-      } catch (err) { toast(err.message); }
+        toast(`${typeOf(out.type || entry.type).label} saved`);
+      } catch (err) {
+        if (err.status === 409) closeSheet(); // the list behind now shows their version
+        toast(err.message);
+      } finally { delete form.dataset.busy; }
     };
     const del = $('[data-del]', el);
     if (del) del.onclick = async () => { closeSheet(); await remove(entry); };
@@ -672,7 +756,9 @@ function feedSheet(entry, method) {
     const start = needTime(fd.start);
     if (!fd.amount) throw new Error('Enter an amount');
     localStorage.setItem('lastContents', fd.contents);
-    return { type: 'feed', start, end: start, data: { method, contents: fd.contents, amount: volIn(fd.amount) }, note: fd.note };
+    // an amount that wasn't retyped keeps its exact value (the field shows it rounded)
+    const amount = d.amount != null && d.method === method && fd.amount === volOut(d.amount) ? d.amount : volIn(fd.amount);
+    return { type: 'feed', start, end: start, data: { ...(d.method === method ? d : {}), method, contents: fd.contents, amount }, note: fd.note };
   });
   const el = $('#sheet'), form = $('form', el);
   const upd = () => {
@@ -701,7 +787,11 @@ function timerSheet(type, entry) {
       ${liveWakesField(act)}
       <div class="sheet-foot"><button class="btn danger" id="tDiscard">Discard</button>
         <button class="btn" id="tWake">${w ? '😴 Back asleep' : '👀 Awake'}</button><button class="btn primary" id="tStop">Stop</button></div>`, (el) => {
-      $('#tStart').onchange = async (ev) => { const s = fromInput(ev.target.value); if (s && s <= Date.now()) { await save({ id: act.id, start: s }); tick(); } };
+      $('#tStart').onchange = async (ev) => {
+        const s = fromInput(ev.target.value);
+        if (!s || s > Date.now() || ev.target.value === toInput(act.start)) return; // not changed: keep its seconds
+        try { await save({ id: act.id, start: s }, act); tick(); } catch (err) { toast(err.message); timerSheet(type); }
+      };
       wireLiveWakes(el, act);
       $('#tWake').onclick = async () => { closeSheet(); await (w ? markAsleep(act) : markAwake(act)); };
       $('#tStop').onclick = async () => { closeSheet(); await stopSleep(act); };
@@ -715,7 +805,11 @@ function timerSheet(type, entry) {
       <div class="card" style="text-align:center;margin-bottom:14px"><div class="muted">In progress</div><div class="clock" style="font-size:40px;font-weight:800" data-tick="${act.id}"></div></div>
       ${F.time('', 'Started', act.start, 'tStart')}
       <div class="sheet-foot"><button class="btn danger" id="tDiscard">Discard</button><button class="btn primary" id="tStop">Stop</button></div>`, (el) => {
-      $('#tStart').onchange = async (ev) => { const s = fromInput(ev.target.value); if (s && s <= Date.now()) { await save({ id: act.id, start: s }); tick(); } };
+      $('#tStart').onchange = async (ev) => {
+        const s = fromInput(ev.target.value);
+        if (!s || s > Date.now() || ev.target.value === toInput(act.start)) return; // not changed: keep its seconds
+        try { await save({ id: act.id, start: s }, act); tick(); } catch (err) { toast(err.message); timerSheet(type); }
+      };
       $('#tStop').onclick = async () => { closeSheet(); await stopTimer(act); };
       $('#tDiscard').onclick = async () => { closeSheet(); await remove(act); };
       tick();
@@ -741,12 +835,17 @@ function timerSheet(type, entry) {
   const res = $('#tResume');
   if (res) res.onclick = () => resumeSleep(entry);
   const go = $('#tGo');
-  if (go) go.onclick = async () => { closeSheet(); await save({ type, start: Date.now(), end: null, data: {} }); toast(`${TYPES[type].label} timer started`); };
+  if (go) go.onclick = async () => {
+    if (go.disabled) return;
+    go.disabled = true; // one timer, however many taps
+    try { await save({ type, start: Date.now(), end: null, data: {} }); closeSheet(); toast(`${TYPES[type].label} timer started`); }
+    catch (err) { go.disabled = false; toast(err.message); }
+  };
 }
 async function stopTimer(e) {
   if (e.type === 'sleep') return stopSleep(e);
-  await save({ id: e.id, end: Math.max(Date.now(), e.start) });
-  toast(`${TYPES[e.type].label} · ${fmtDur(Date.now() - e.start)}`);
+  await onLatest(e, (x) => save({ id: x.id, end: Math.max(Date.now(), x.start) }, x));
+  toast(`${typeOf(e.type).label} · ${fmtDur(Date.now() - e.start)}`);
 }
 
 // ----- simple event forms
@@ -757,7 +856,9 @@ function diaperSheet(entry) {
     `<div class="field"><span>Color (optional)</span>${F.pick('color', colors, d.color, 'colors')}</div>` +
     F.time('start', 'Time', entry?.start ?? Date.now()) + F.note(entry?.note) + F.foot(entry), entry, (fd) => {
     const start = needTime(fd.start);
-    return { type: 'diaper', start, end: start, data: { kind: fd.kind, ...(fd.color ? { color: fd.color } : {}) }, note: fd.note };
+    const data = { ...d, kind: fd.kind };
+    if (fd.color) data.color = fd.color; else delete data.color;
+    return { type: 'diaper', start, end: start, data, note: fd.note };
   });
   // tapping a selected color again clears it
   $$('input[name="color"]', $('#sheet')).forEach((r) => r.addEventListener('click', function () {
@@ -768,21 +869,22 @@ function diaperSheet(entry) {
 
 function growthSheet(entry) {
   const d = entry?.data || {};
+  // what each weight field shows; a weight that isn't retyped keeps its exact value
+  const tot = d.weight != null ? d.weight / LB * 16 : null;
+  const shown = d.weight == null ? {} : { kg: round1(d.weight / 1000), lb: String(Math.floor(tot / 16)), oz: round1(tot % 16) };
   let wField;
-  if (P().weight === 'kg') wField = F.num('kg', 'Weight', d.weight != null ? round1(d.weight / 1000) : '', 'kg');
-  else {
-    const tot = d.weight != null ? d.weight / LB * 16 : null;
-    wField = `<div class="two">${F.num('lb', 'Weight', tot != null ? Math.floor(tot / 16) : '', 'lb', '1')}${F.num('oz', '&nbsp;', tot != null ? round1(tot % 16) : '', 'oz')}</div>`;
-  }
+  if (P().weight === 'kg') wField = F.num('kg', 'Weight', shown.kg ?? '', 'kg');
+  else wField = `<div class="two">${F.num('lb', 'Weight', shown.lb ?? '', 'lb', '1')}${F.num('oz', '<span aria-hidden="true">&nbsp;</span><span class="sr">Ounces</span>', shown.oz ?? '', 'oz')}</div>`;
   formSheet(title('growth', entry ? 'Edit growth' : 'Growth') + F.time('start', 'Date', entry?.start ?? Date.now()) + wField +
     `<div class="two">${F.num('length', 'Length', lenOut(d.length), P().length)}${F.num('head', 'Head circ.', lenOut(d.head), P().length)}</div>` +
     F.note(entry?.note) + F.foot(entry), entry, (fd) => {
     const start = needTime(fd.start, 'date');
     let w = null;
-    if (P().weight === 'kg') w = fd.kg ? +fd.kg * 1000 : null;
-    else if (fd.lb || fd.oz) w = ((+fd.lb || 0) * 16 + (+fd.oz || 0)) / 16 * LB;
+    if (P().weight === 'kg') w = fd.kg ? (fd.kg === shown.kg ? d.weight : +fd.kg * 1000) : null;
+    else if (fd.lb || fd.oz) w = fd.lb === shown.lb && fd.oz === shown.oz ? d.weight : ((+fd.lb || 0) * 16 + (+fd.oz || 0)) / 16 * LB;
     if (w == null && !fd.length && !fd.head) throw new Error('Enter at least one measurement');
-    return { type: 'growth', start, end: start, data: { weight: w, length: lenIn(fd.length), head: lenIn(fd.head) }, note: fd.note };
+    const same = (typed, stored) => (stored != null && typed === lenOut(stored) ? stored : lenIn(typed));
+    return { type: 'growth', start, end: start, data: { ...d, weight: w, length: same(fd.length, d.length), head: same(fd.head, d.head) }, note: fd.note };
   });
 }
 
@@ -791,12 +893,12 @@ function otherSheet(type, entry) {
   let body = '';
   if (type === 'medicine') body = F.text('name', 'Medicine', d.name, 'e.g. Vitamin D') + F.text('dose', 'Dose', d.dose, 'e.g. 1 drop');
   if (type === 'temp') body = F.num('value', 'Temperature', tempOut(d.value), '°' + P().temp);
-  formSheet(title(type, (entry ? 'Edit ' : '') + TYPES[type].label) + F.time('start', 'Time', entry?.start ?? Date.now()) + body +
+  formSheet(title(type, (entry ? 'Edit ' : '') + typeOf(type).label) + F.time('start', 'Time', entry?.start ?? Date.now()) + body +
     F.note(entry?.note) + F.foot(entry), entry, (fd) => {
     const start = needTime(fd.start);
-    let data = {};
-    if (type === 'medicine') { if (!fd.name) throw new Error('Enter the medicine name'); data = { name: fd.name, dose: fd.dose }; }
-    if (type === 'temp') { if (!fd.value) throw new Error('Enter a temperature'); data = { value: tempIn(fd.value) }; }
+    let data = { ...d };
+    if (type === 'medicine') { if (!fd.name) throw new Error('Enter the medicine name'); data = { ...d, name: fd.name, dose: fd.dose }; }
+    if (type === 'temp') { if (!fd.value) throw new Error('Enter a temperature'); data = { ...d, value: d.value != null && fd.value === tempOut(d.value) ? d.value : tempIn(fd.value) }; }
     if (type === 'note' && !fd.note) throw new Error('Write a note');
     return { type, start, end: start, data, note: fd.note };
   });
@@ -819,11 +921,15 @@ function babySheet(b) {
     $$('[data-close]', el).forEach((x) => (x.onclick = closeSheet));
     $('form', el).onsubmit = async (ev) => {
       ev.preventDefault();
-      const fd = Object.fromEntries(new FormData(ev.target));
+      const form = ev.target, fd = Object.fromEntries(new FormData(form));
       if (!fd.name.trim()) return toast('Enter a name');
-      if (b) await api('PUT', `babies/${b.id}`, fd);
-      else { const nb = await api('POST', 'babies', fd); S.babyId = nb.id; localStorage.setItem('babyId', nb.id); }
-      closeSheet(); await refresh();
+      if (form.dataset.busy) return; // a second tap would add the baby twice
+      form.dataset.busy = '1';
+      try {
+        if (b) await api('PUT', `babies/${b.id}`, fd);
+        else { const nb = await api('POST', 'babies', fd); S.babyId = nb.id; localStorage.setItem('babyId', nb.id); }
+        closeSheet(); await refresh();
+      } catch (err) { toast(err.message); } finally { delete form.dataset.busy; }
     };
     const del = $('#delBaby', el);
     if (del) del.onclick = async () => {
@@ -884,7 +990,11 @@ document.addEventListener('click', async (ev) => {
     const e = S.active.find((x) => x.id === +(el.dataset.wake || el.dataset.resume));
     if (e) return el.dataset.wake ? markAwake(e) : markAsleep(e);
   }
-  if (el.dataset.tab) { S.tab = el.dataset.tab; window.scrollTo(0, 0); return render(); }
+  if (el.dataset.tab) {
+    // a tab opens on today and the last week, not where it was left days ago
+    if (el.dataset.tab !== S.tab) { S.sumDay = startOfDay(Date.now()); S.histDays = 7; }
+    S.tab = el.dataset.tab; window.scrollTo(0, 0); return render();
+  }
   if (el.dataset.add) return openAdd(el.dataset.add);
   if (el.dataset.filter) { S.histFilter = el.dataset.filter; return renderHistory(); }
   if (el.dataset.stop) { const e = S.active.find((x) => x.id === +el.dataset.stop); if (e) return stopTimer(e); }
@@ -896,7 +1006,14 @@ document.addEventListener('click', async (ev) => {
 $('#babySwitch').onclick = babyPicker;
 
 // keep in sync with other caregivers
-document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#sheetWrap').hidden && !S.signedOut) refresh(); });
+const typing = () => ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && $('#sheetWrap').hidden && !S.signedOut && !typing()) refresh(); });
 setInterval(() => { if (!document.hidden && $('#sheetWrap').hidden && !S.signedOut && ['home', 'plan'].includes(S.tab)) refresh(); }, 20000);
+// Escape closes what is open, for a keyboard
+document.addEventListener('keydown', (ev) => {
+  if (ev.key !== 'Escape') return;
+  if (!$('#dialogWrap').hidden) dialogDone?.(false); else if (!$('#sheetWrap').hidden) closeSheet();
+});
 
-refresh();
+// once every script of the page is in (this one is the first of several)
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', refresh); else refresh();

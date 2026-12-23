@@ -492,3 +492,6 @@ label.settings-row { cursor: pointer; }
 .scan-flag.ok { background: none; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
 .scan-list .day-h { margin: 10px 4px 0; }
 .row-btns { display: flex; gap: 6px; flex: none; margin-left: 8px; }
+
+/* read by screen readers, not shown */
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

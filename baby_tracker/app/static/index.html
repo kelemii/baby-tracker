@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <!-- the same rules the server sends as a header, for where the page is opened without one -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'self'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
   <meta name="theme-color" content="#f6f3ef" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#16151a" media="(prefers-color-scheme: dark)">
@@ -14,7 +16,7 @@
       <span class="baby-name" id="babyName">Baby Tracker</span>
       <span class="baby-age" id="babyAge"></span>
     </button>
-    <span class="sync" id="sync" title="Sync status"></span>
+    <span class="sync" id="sync" title="Sync status" role="img" aria-label="Connection"></span>
   </header>
 
   <main id="view"></main>
@@ -35,7 +37,7 @@
     <div class="sheet-backdrop"></div>
     <section class="sheet dialog" id="dialog" role="alertdialog" aria-modal="true"></section>
   </div>
-  <div class="toast" id="toast" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="app.js"></script>
   <script src="timepick.js"></script>

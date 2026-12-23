@@ -51,7 +51,7 @@ let recentFoods = null; // { key: { name, week, last, item, perTsp, kcal } }, ne
 async function loadRecentFoods() {
   const now = Date.now(), weekAgo = now - 7 * DAY;
   const list = await entries(now - 30 * DAY);
-  const out = {};
+  const out = Object.create(null); // keyed by food name: one called "constructor" must not find anything
   // newest first, so the first time we see a food is the latest
   for (const e of [...list].sort((a, b) => b.start - a.start)) {
     if (e.type !== 'feed' || e.data.method !== 'solids') continue;

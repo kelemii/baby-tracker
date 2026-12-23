@@ -4,7 +4,9 @@
    start..end is the whole stretch "in bed"; actual sleep is that minus the
    wakes. Uses helpers from app.js. */
 
-const wakesOf = (e) => (e?.type === 'sleep' && Array.isArray(e.data?.wakes) ? [...e.data.wakes].sort((a, b) => a.start - b.start) : []);
+// Only wakes that have a time: one that doesn't (a damaged entry from another phone) is left out.
+const wakesOf = (e) => (e?.type === 'sleep' && Array.isArray(e.data?.wakes)
+  ? e.data.wakes.filter((w) => w && typeof w === 'object' && Number.isFinite(w.start) && (w.end == null || Number.isFinite(w.end))).sort((a, b) => a.start - b.start) : []);
 const openWake = (e) => { const w = wakesOf(e); const last = w[w.length - 1]; return e?.end == null && last && last.end == null ? last : null; };
 
 // The sleep split into alternating asleep / awake pieces.
@@ -35,27 +37,31 @@ const asleepIn = (e, from, to) => sleepSegments(e).filter((s) => s.kind === 'sle
   .reduce((a, s) => a + Math.max(0, Math.min(s.end, to) - Math.max(s.start, from)), 0);
 
 // ---------------------------------------------------------------- actions
-async function markAwake(e) {
+// Each of these works from the entry as the page has it. If someone else has
+// changed the sleep since (logged a wake from their phone), onLatest does it
+// again on their version, so nothing they logged is lost.
+const markAwake = (e) => onLatest(e, async (e) => {
   if (openWake(e)) return;
-  await save({ id: e.id, data: { ...e.data, wakes: [...wakesOf(e), { start: Date.now(), end: null }] } });
+  await save({ id: e.id, data: { ...e.data, wakes: [...wakesOf(e), { start: Date.now(), end: null }] } }, e);
   toast('Awake · tap "Back asleep" when he settles');
-}
-async function markAsleep(e) {
+});
+const markAsleep = (e) => onLatest(e, async (e) => {
   const w = openWake(e);
   if (!w) return;
   const now = Date.now();
-  await save({ id: e.id, data: { ...e.data, wakes: wakesOf(e).map((x) => (x === w ? { ...x, end: now } : x)) } });
+  await save({ id: e.id, data: { ...e.data, wakes: wakesOf(e).map((x) => (x === w ? { ...x, end: now } : x)) } }, e);
   toast(`Back asleep · awake ${fmtDur(now - w.start)}`);
-}
+});
 // Stopping while awake ends the sleep when he woke (that wake was the morning).
-async function stopSleep(e) {
-  const w = openWake(e), now = Date.now();
-  const end = w ? Math.max(e.start, w.start) : Math.max(now, e.start);
+const stopSleep = (e) => onLatest(e, async (e) => {
+  const w = openWake(e), now = Date.now(), from = e.start;
+  const end = w ? Math.max(from, w.start) : Math.max(now, from);
   const wakes = wakesOf(e).filter((x) => x !== w);
-  await save({ id: e.id, end, data: { ...e.data, wakes } });
-  const st = sleepStats({ ...e, end, data: { ...e.data, wakes } });
+  const data = { ...e.data, wakes };
+  await save({ id: e.id, end, data }, e);
+  const st = sleepStats({ type: 'sleep', start: from, end, data });
   toast(`Sleep · ${fmtDur(st.asleep)} asleep${st.wakes ? ` · woke ${st.wakes}×` : ''}`);
-}
+});
 
 // ---------------------------------------------------------------- display
 const durShort = (ms) => fmtDur(ms);
@@ -73,7 +79,7 @@ function sleepDetail(e) {
 // ---------------------------------------------------------------- resume a stopped sleep
 // Only the baby's latest sleep, only when no sleep is running, and not one that
 // ended in the future.
-const canResumeSleep = (e) => e?.type === 'sleep' && e.end != null && e.end <= Date.now()
+const canResumeSleep = (e) => e?.type === 'sleep' && e.id != null && e.end != null && e.end <= Date.now()
   && !activeOf('sleep') && S.last?.sleep?.id === e.id;
 
 // Puts the sleep back in progress. A gap of a few minutes is taken as a mistaken
@@ -84,7 +90,7 @@ async function resumeSleep(e) {
   const go = async (wakes) => {
     closeSheet();
     try {
-      await save({ id: e.id, end: null, data: { ...e.data, wakes } });
+      await save({ id: e.id, end: null, data: { ...e.data, wakes } }, e);
       toast('Sleep resumed');
     } catch (err) { toast(err.message); }
   };
@@ -205,7 +211,7 @@ function wireLiveWakes(el, e) {
   const commit = async (wakes) => {
     const top = el.scrollTop;
     try { wakes = checkWakes(wakes, e.start, Date.now()); } catch (err) { toast(err.message); return reopen(top); }
-    try { await save({ id: e.id, data: { ...e.data, wakes } }); } catch (err) { toast(err.message); }
+    try { await save({ id: e.id, data: { ...e.data, wakes } }, e); } catch (err) { toast(err.message); }
     reopen(top);
   };
   const saved = (except) => $$('[data-live]', rows).filter((r) => r !== except).map(readRow);

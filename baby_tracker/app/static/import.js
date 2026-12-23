@@ -95,7 +95,7 @@ const CONTENT_ALIASES = { formula: 'formula', 'breast milk': 'breastmilk', breas
 function templateRow(r) {
   const rawType = (r.type || '').trim().toLowerCase();
   if (SKIP_TYPE.test(rawType) || (['feed', 'feeding'].includes(rawType) && SKIP_SUB.test((r.subtype || '').trim()))) return { skip: 'breastfeeding or pumping' };
-  const type = TYPE_ALIASES[rawType];
+  const type = ownKey(TYPE_ALIASES, rawType) && TYPE_ALIASES[rawType];
   if (!type) throw new Error(`unknown type "${r.type}"`);
   const start = parseWhen(r.start || [r.date, r.time].filter(Boolean).join(' '));
   if (start == null) throw new Error(`can't read the start time "${r.start || r.date || ''}"`);
@@ -135,7 +135,7 @@ function templateRow(r) {
       break;
     }
     case 'diaper': {
-      const kind = DIAPER_KINDS[sub] || DIAPER_KINDS[rawType];
+      const kind = (ownKey(DIAPER_KINDS, sub) && DIAPER_KINDS[sub]) || (ownKey(DIAPER_KINDS, rawType) && DIAPER_KINDS[rawType]);
       if (!kind) throw new Error(`diaper subtype should be wet, dirty, mixed or dry (got "${r.subtype}")`);
       e.data = { kind };
       if (details && POOP_COLORS[details.toLowerCase()]) e.data.color = details.toLowerCase();
@@ -173,7 +173,7 @@ function templateRow(r) {
 // One row of this app's own export
 function exportRow(r) {
   const type = r.type;
-  if (!TYPES[type]) return { skip: `type "${type}" is not used any more` };
+  if (!ownKey(TYPES, type)) return { skip: `type "${type}" is not used any more` };
   let data = {};
   try { data = JSON.parse(r.details || '{}'); } catch { throw new Error('details column is not valid JSON'); }
   if (type === 'feed' && !['bottle', 'solids'].includes(data.method)) return { skip: 'breastfeeding' };
@@ -220,8 +220,10 @@ function importSheet() {
       try { parsed = parseImport(await f.text()); }
       catch (err) { parsed = null; prev.innerHTML = `<div class="card" style="color:var(--danger)">${esc(err.message)}</div>`; rev.disabled = true; go.hidden = true; return; }
       const counts = {};
-      parsed.entries.forEach((e) => { const k = e.type === 'feed' ? (e.data.method === 'solids' ? 'Solids' : 'Bottle feeds') : TYPES[e.type].label; counts[k] = (counts[k] || 0) + 1; });
-      const span = parsed.entries.length ? `${new Date(Math.min(...parsed.entries.map((e) => e.start))).toLocaleDateString()} – ${new Date(Math.max(...parsed.entries.map((e) => e.start))).toLocaleDateString()}` : '';
+      parsed.entries.forEach((e) => { const k = e.type === 'feed' ? (e.data.method === 'solids' ? 'Solids' : 'Bottle feeds') : typeOf(e.type).label; counts[k] = (counts[k] || 0) + 1; });
+      // (not Math.min(...list): a long file has more entries than a function takes arguments)
+      const first = parsed.entries.reduce((m, e) => Math.min(m, e.start), Infinity), last = parsed.entries.reduce((m, e) => Math.max(m, e.start), -Infinity);
+      const span = parsed.entries.length ? `${new Date(first).toLocaleDateString()} – ${new Date(last).toLocaleDateString()}` : '';
       prev.innerHTML = `<div class="card stack" style="margin-bottom:12px">
         <div><b>${parsed.entries.length} entries ready</b>${span ? ` <span class="muted">(${span})</span>` : ''}</div>
         ${Object.keys(counts).length ? `<div class="muted">${Object.entries(counts).map(([k, v]) => `${v} ${esc(k.toLowerCase())}`).join(' · ')}</div>` : ''}

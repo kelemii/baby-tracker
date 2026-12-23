@@ -70,7 +70,8 @@ function apptSheet(a) {
     if ($('#apptBack', el)) $('#apptBack', el).onclick = apptListSheet;
     if ($('#apptDel', el)) $('#apptDel', el).onclick = async () => {
       if (!(await confirmSheet(`Delete "${a.title}"?`, { ok: 'Delete', danger: true }))) return;
-      await api('DELETE', `appointments/${a.id}`); await refresh(); apptListSheet(); toast('Appointment deleted');
+      try { await api('DELETE', `appointments/${a.id}`); await refresh(); apptListSheet(); toast('Appointment deleted'); }
+      catch (err) { toast(err.message); }
     };
     form.onsubmit = async (ev) => {
       ev.preventDefault();
@@ -79,10 +80,12 @@ function apptSheet(a) {
       if (!fd.title.trim()) return toast('Enter what the appointment is');
       if (!start) return toast('Set the date and time');
       const body = { baby_id: S.babyId, title: fd.title, start, location: fd.location, notes: fd.notes };
+      if (form.dataset.busy) return; // a second tap would add it twice
+      form.dataset.busy = '1';
       try {
         if (a) await api('PUT', `appointments/${a.id}`, body); else await api('POST', 'appointments', body);
         await refresh(); apptListSheet(); toast('Appointment saved');
-      } catch (err) { toast(err.message); }
+      } catch (err) { toast(err.message); delete form.dataset.busy; }
     };
   });
 }
