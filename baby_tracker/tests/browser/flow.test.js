@@ -224,6 +224,61 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
     check(set && set.time === hhmm, 'and one tap starts the plan at that time: ' + JSON.stringify(set));
   } else console.log('skip the wake-up offer: run within five minutes after midnight');
 
+  // ---------------------------------------------------------------- the pet's second feeding
+  await page.click('[data-tab="settings"]'); await page.waitForSelector('#pet');
+  check(await page.inputValue('#pet input[name="pet_again_hours"]') === '', 'Settings has a "Second feeding" field, empty until it is set');
+  await page.fill('#pet input[name="pet_again_hours"]', '30'); await page.press('#pet input[name="pet_again_hours"]', 'Tab');
+  await sleep(400);
+  check(/1 to 23 hours/.test(await toastText(page)) && await page.inputValue('#pet input[name="pet_again_hours"]') === '', 'more than 23 hours is refused, and says why');
+  await page.fill('#pet input[name="pet_again_hours"]', '12'); await page.press('#pet input[name="pet_again_hours"]', 'Tab');
+  await sleep(400);
+  check((await api('GET', 'state')).body.prefs.pet_again_hours === 12, 'a number of hours is saved');
+  await shot(page, 'flow-12-pet-setting');
+  // When the second card shows, with the clock set by hand: breakfast at 7:00, marked fed at 7:10.
+  const at = (h, m = 0) => new Date(2026, 5, 10, h, m).getTime();
+  const cardAt = (prefs, t) => page.evaluate(([pr, now]) => {
+    const real = Date.now, mine = S.prefs;
+    S.prefs = { ...mine, pet_name: 'Biscuit', pet_time: '07:00', pet_again_hours: 12, pet_fed_at: 0, pet_fed2_at: 0, ...pr };
+    Date.now = () => now;
+    try { const d = document.createElement('div'); d.innerHTML = petCard(); return [...d.querySelectorAll('.pet-card')].map((c) => c.textContent.replace(/\s+/g, ' ').trim()); } finally { Date.now = real; S.prefs = mine; }
+  }, [prefs, t]);
+  const fed = { pet_fed_at: at(7, 10) };
+  let seen = await cardAt({}, at(9));
+  check(seen.length === 1 && /^🐾 Feed Biscuit Due since 7:00 AM/.test(seen[0]), 'before the first feeding is marked there is one card, the morning one: ' + JSON.stringify(seen));
+  check((await cardAt(fed, at(9))).length === 0 && (await cardAt(fed, at(16))).length === 0, 'marked fed at 7:10: no card that morning, nor at 4:00 PM');
+  seen = await cardAt(fed, at(16, 15));
+  check(seen.length === 1 && /^🐾 Feed Biscuit again Second feeding at 7:10 PM Fed$/.test(seen[0]), 'from 3 hours before, a second card says when: ' + JSON.stringify(seen));
+  seen = await cardAt(fed, at(19, 40));
+  check(seen.length === 1 && /^🐾 Feed Biscuit again Due since 7:10 PM · 30m ago Fed$/.test(seen[0]), '12 hours after the first, it is due: ' + JSON.stringify(seen));
+  check((await cardAt({ ...fed, pet_fed2_at: at(18, 30) }, at(19, 40))).length === 0, 'not once it is marked fed, also when that was early');
+  check((await cardAt({ ...fed, pet_fed2_at: at(-5) }, at(19, 40))).length === 1, 'yesterday\'s mark does not count for today');
+  seen = await cardAt(fed, at(27, 59)); // 3:59 the next morning, never marked
+  check(seen.length === 1 && /again/.test(seen[0]), 'it stays overnight if nobody marks it');
+  seen = await cardAt(fed, at(28)); // 4:00: three hours before breakfast
+  check(seen.length === 1 && /^🐾 Feed Biscuit Reminder at 7:00 AM Fed$/.test(seen[0]), 'until the next morning\'s card takes over: ' + JSON.stringify(seen));
+  check((await cardAt({ pet_fed_at: at(16, 10) }, at(27))).length === 0, 'a first feeding so late that the second would run into the next morning gets none');
+  check((await cardAt({ ...fed, pet_again_hours: undefined }, at(19, 40))).length === 0 && (await cardAt({ ...fed, pet_again_hours: 'x' }, at(19, 40))).length === 0, 'none when it is not set');
+  check((await cardAt({ ...fed, pet_time: '' }, at(19, 40))).length === 0, 'none when the pet reminder is off');
+
+  // Marking it, for real: breakfast a minute ago, and the second feeding one hour after the first.
+  const t0 = new Date(Date.now() - M);
+  if (t0.getDate() === new Date().getDate()) {
+    await api('PUT', 'prefs', { pet_time: `${String(t0.getHours()).padStart(2, '0')}:${String(t0.getMinutes()).padStart(2, '0')}`, pet_again_hours: 1 });
+    await page.click('[data-tab="home"]'); await page.waitForSelector('#petFedBtn');
+    check(await page.locator('.pet-card').count() === 1, 'Home shows the morning card');
+    await page.click('#petFedBtn');
+    await page.waitForSelector('#petFed2Btn');
+    const first = (await api('GET', 'state')).body.prefs.pet_fed_at;
+    check(first > Date.now() - 10000 && await page.locator('.pet-card').count() === 1 && /Feed Biscuit again Second feeding at /.test((await page.innerText('.pet-card')).replace(/\s+/g, ' ')), '"Fed" on it brings up the second feeding (here an hour later)');
+    await shot(page, 'flow-13-pet-second');
+    await page.click('#petFed2Btn');
+    await page.waitForSelector('.pet-card', { state: 'detached' });
+    const after = (await api('GET', 'state')).body.prefs;
+    check(after.pet_fed2_at >= first && after.pet_fed_at === first, '"Fed" on the second card marks the second feeding and leaves the first as it was');
+    check(/Biscuit fed/.test(await toastText(page)), 'and says so');
+  } else console.log('skip marking the pet fed: run later than a minute after midnight');
+  await api('PUT', 'prefs', { pet_time: '00:01', pet_again_hours: '' });
+
   // ---------------------------------------------------------------- on the iPhone app (its answers stood in)
   const phone = await ctx.newPage();
   phone.on('pageerror', (e) => errors.push(e.message));

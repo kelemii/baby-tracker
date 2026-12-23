@@ -255,6 +255,23 @@ class InputChecks(unittest.TestCase):
         _, _, st = call("GET", f"/api/state?baby_id={gone}")
         self.assertIn(st["baby_id"], [b["id"] for b in st["babies"]])
 
+    def test_pet_second_feeding(self):
+        # a number of hours after the first; "" or 0 turns it off again
+        self.assertEqual(call("PUT", "/api/prefs", {"pet_again_hours": "12"})[2]["pet_again_hours"], 12)
+        self.assertEqual(call("PUT", "/api/prefs", {"pet_again_hours": 10.5})[2]["pet_again_hours"], 10.5)
+        for bad in ("soon", 0.5, 24, -3, "NaN", True, [12]):
+            self.assertEqual(call("PUT", "/api/prefs", {"pet_again_hours": bad})[0], 400, bad)
+        self.assertEqual(call("GET", "/api/state")[2]["prefs"]["pet_again_hours"], 10.5)
+        # marking the second feeding is kept apart from the first
+        now = int(time.time() * 1000)
+        _, _, p = call("PUT", "/api/prefs", {"pet_fed_at": now - 1000})
+        _, _, p = call("PUT", "/api/prefs", {"pet_fed2_at": now})
+        self.assertEqual((p["pet_fed_at"], p["pet_fed2_at"]), (now - 1000, now))
+        self.assertEqual(call("PUT", "/api/prefs", {"pet_fed2_at": now + 3600000})[0], 400)
+        for off in ("", 0, None):
+            call("PUT", "/api/prefs", {"pet_again_hours": 12})
+            self.assertNotIn("pet_again_hours", call("PUT", "/api/prefs", {"pet_again_hours": off})[2])
+
     def test_settings_checks(self):
         self.assertEqual(call("PUT", "/api/prefs", {"pet_time": "7:30pm"})[0], 400)
         self.assertEqual(call("PUT", "/api/prefs", {"formula_kcal_oz": "NaN"})[0], 400)

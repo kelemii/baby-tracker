@@ -343,7 +343,8 @@ async function markRinsed() {
 
 // ---------------------------------------------------------------- morning pet feeding
 // Shown on Home from 3 hours before the pet's feeding time until it's marked fed that
-// day. The iPhone app sends the reminder at that time (and again an hour later).
+// day. The iPhone app sends the reminder at that time (and again an hour later), and the
+// same for a second feeding some hours after the first.
 const petName = () => S.prefs.pet_name || 'the pet';
 function petDue() {
   const t = S.prefs.pet_time;
@@ -352,17 +353,28 @@ function petDue() {
   if (Date.now() < at - 3 * HOUR || (S.prefs.pet_fed_at || 0) >= today) return null;
   return at;
 }
-function petCard() {
-  const at = petDue();
-  if (!at) return '';
-  const late = Date.now() >= at;
-  return `<div class="card rinse-card pet-card"><span class="ic" aria-hidden="true">🐾</span>
-    <span class="main"><span class="ttl">Feed ${esc(petName())}</span>
-      <span class="det">${late ? `Due since ${fmtTime(at)} · ${fmtDur(Date.now() - at)} ago` : `Reminder at ${fmtTime(at)}`}</span></span>
-    <button type="button" class="btn small primary" id="petFedBtn" aria-label="Fed: ${esc(petName())} has eaten">Fed</button></div>`;
+// The second feeding: a set number of hours after the first was marked fed. Shown from
+// 3 hours before it is due until it is marked, or until the next morning's card takes over.
+function petDue2() {
+  const p = S.prefs, hours = +p.pet_again_hours, fed = +p.pet_fed_at || 0;
+  if (!p.pet_time || !(hours >= 1 && hours <= 23) || !fed || (+p.pet_fed2_at || 0) >= fed) return null;
+  const at = fed + hours * HOUR, until = atTime(addDays(startOfDay(fed), 1), p.pet_time) - 3 * HOUR;
+  if (at >= until || Date.now() < at - 3 * HOUR || Date.now() >= until) return null;
+  return at;
 }
-async function markPetFed() {
-  try { S.prefs = cleanPrefs(await api('PUT', 'prefs', { pet_fed_at: Date.now() })); render(); toast(`${cap1(petName())} fed`); }
+function petCard() {
+  const card = (at, again) => {
+    const late = Date.now() >= at;
+    return `<div class="card rinse-card pet-card"><span class="ic" aria-hidden="true">🐾</span>
+    <span class="main"><span class="ttl">Feed ${esc(petName())}${again ? ' again' : ''}</span>
+      <span class="det">${late ? `Due since ${fmtTime(at)} · ${fmtDur(Date.now() - at)} ago` : `${again ? 'Second feeding' : 'Reminder'} at ${fmtTime(at)}`}</span></span>
+    <button type="button" class="btn small primary" id="${again ? 'petFed2Btn' : 'petFedBtn'}" aria-label="Fed: ${esc(petName())} has eaten${again ? ' again' : ''}">Fed</button></div>`;
+  };
+  const first = petDue(), second = petDue2();
+  return (first ? card(first, false) : '') + (second ? card(second, true) : '');
+}
+async function markPetFed(again) {
+  try { S.prefs = cleanPrefs(await api('PUT', 'prefs', { [again === true ? 'pet_fed2_at' : 'pet_fed_at']: Date.now() })); render(); toast(`${cap1(petName())} fed`); }
   catch (err) { toast(err.message); }
 }
 const cap1 = (s) => s.charAt(0).toUpperCase() + s.slice(1);

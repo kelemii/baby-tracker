@@ -436,7 +436,8 @@ function renderHome() {
     ${kcalCard(kcalIn(T, startOfDay(Date.now()), Infinity))}
 `);
   if ($('#rinsedBtn')) $('#rinsedBtn').onclick = markRinsed;
-  if ($('#petFedBtn')) $('#petFedBtn').onclick = markPetFed;
+  if ($('#petFedBtn')) $('#petFedBtn').onclick = () => markPetFed(false);
+  if ($('#petFed2Btn')) $('#petFed2Btn').onclick = () => markPetFed(true);
   tick();
 }
 
@@ -587,6 +588,7 @@ function renderSettings() {
     <h3 class="card-h">Pet</h3>
     <div class="card" id="pet">
       <div class="settings-row"><span>Morning feeding<div class="muted">Shows on Home until marked fed. Clear the time to turn it off.</div></span><input class="mini pet-in" type="time" name="pet_time" aria-label="Morning feeding time" value="${esc(S.prefs.pet_time || '')}"></div>
+      <div class="settings-row"><span>Second feeding<div class="muted">Hours after the first is marked fed, for example 12. Leave empty for none.</div></span><input class="mini pet-in" type="number" inputmode="decimal" min="1" max="23" step="any" name="pet_again_hours" aria-label="Second feeding, hours after the first" placeholder="None" value="${esc(S.prefs.pet_again_hours ?? '')}"></div>
       <div class="settings-row"><span>Pet's name</span><input class="mini pet-in" type="text" name="pet_name" aria-label="Pet's name" placeholder="the pet" maxlength="30" autocomplete="off" value="${esc(S.prefs.pet_name || '')}"></div>
     </div>
     ${notifySection()}

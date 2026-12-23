@@ -130,7 +130,7 @@ enum LocalAPI {
             for pet in try sharedPets() {
                 guard let access = try sharedAccess(pet.baby) else { continue }
                 if !access.writable { return Reply(status: 403, body: ["error": "You can view this log, but not change it"]) }
-                if access.addOnly, b.keys.contains("pet_time") || b.keys.contains("pet_name") {
+                if access.addOnly, b.keys.contains("pet_time") || b.keys.contains("pet_name") || b.keys.contains("pet_again_hours") {
                     return Reply(status: 403, body: ["error": "You can mark the pet fed, but not change the reminder"])
                 }
             }
@@ -370,7 +370,25 @@ enum LocalAPI {
 
     // MARK: settings
 
-    static let petKeys = ["pet_time", "pet_name", "pet_fed_at"]
+    static let petKeys = ["pet_time", "pet_name", "pet_fed_at", "pet_again_hours", "pet_fed2_at"]
+
+    /// When the pet's second feeding is due: a set number of hours after the first was
+    /// marked fed. Nil when there is none, when it is already marked, or when it would
+    /// fall where the next morning's reminder takes over (3 hours before that feeding).
+    static func petSecondDue(_ prefs: [String: Any], calendar cal: Calendar = .current) -> Date? {
+        guard let hours = number(prefs["pet_again_hours"]), hours >= 1, hours <= 23,
+              let fedMS = number(prefs["pet_fed_at"]), fedMS > 0, fedMS < Double(maxMS),
+              let t = prefs["pet_time"] as? String else { return nil }
+        if let again = number(prefs["pet_fed2_at"]), again >= fedMS { return nil }
+        let hm = t.split(separator: ":").compactMap { Int($0) }
+        guard hm.count == 2 else { return nil }
+        let fed = Date(timeIntervalSince1970: fedMS / 1000)
+        let due = fed.addingTimeInterval(hours * 3600)
+        guard let nextDay = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: fed)),
+              let morning = cal.date(bySettingHour: hm[0], minute: hm[1], second: 0, of: nextDay),
+              due < morning.addingTimeInterval(-3 * 3600) else { return nil }
+        return due
+    }
 
     /// Children whose log carries the pet reminder, so it's shared with their
     /// family: it lives in the child's settings as "pet".
@@ -413,6 +431,8 @@ enum LocalAPI {
             if let v = shared.pet["pet_time"] as? String, matches(timeRE, v) { p["pet_time"] = v }
             if let v = shared.pet["pet_name"] as? String, case let name = clean(v, max: 30), !name.isEmpty { p["pet_name"] = name }
             if let v = number(shared.pet["pet_fed_at"]), v > 0, v < Double(maxMS) { p["pet_fed_at"] = Int64(v) }
+            if let v = number(shared.pet["pet_again_hours"]), v >= 1, v <= 23 { p["pet_again_hours"] = v }
+            if let v = number(shared.pet["pet_fed2_at"]), v > 0, v < Double(maxMS) { p["pet_fed2_at"] = Int64(v) }
         }
         return p
     }
@@ -728,6 +748,24 @@ enum LocalAPI {
             let v = try asInt(b["pet_fed_at"], "pet_fed_at")
             guard v > 0, v <= nowMS() + 60_000 else { throw BadRequest("pet_fed_at must not be in the future") }
             p["pet_fed_at"] = v
+        }
+        // a second feeding, this many hours after the first was marked fed ("" or 0: none),
+        // and when that one was marked
+        if b.keys.contains("pet_again_hours") {
+            let raw = b["pet_again_hours"]
+            let text = (raw as? String)?.trimmingCharacters(in: .whitespaces)
+            if raw == nil || raw is NSNull || text == "" || text == "0" || number(raw) == 0 {
+                p.removeValue(forKey: "pet_again_hours")
+            } else {
+                guard let v = number(raw) ?? Double(text ?? "x"), v.isFinite else { throw BadRequest("pet_again_hours must be a number of hours") }
+                guard v >= 1, v <= 23 else { throw BadRequest("The second feeding should be 1 to 23 hours after the first") }
+                p["pet_again_hours"] = v
+            }
+        }
+        if b.keys.contains("pet_fed2_at") {
+            let v = try asInt(b["pet_fed2_at"], "pet_fed2_at")
+            guard v > 0, v <= nowMS() + 60_000 else { throw BadRequest("pet_fed2_at must not be in the future") }
+            p["pet_fed2_at"] = v
         }
         var own = p
         let shared = try sharedPets()

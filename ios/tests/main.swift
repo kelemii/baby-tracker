@@ -178,11 +178,53 @@ check(call("PUT", "prefs", ["pet_time": "08:00"]).status == 200 && petPrefs()["p
 try! a.setShared("baby-\(copied)", owner: "someone", writable: true, addOnly: true)
 check(call("PUT", "prefs", ["pet_fed_at": now]).status == 200 && (petPrefs()["pet_fed_at"] as? NSNumber)?.int64Value == now, "add only can mark the pet fed")
 check(call("PUT", "prefs", ["pet_name": "x"]).status == 403, "but not rename it")
+check(call("PUT", "prefs", ["pet_fed2_at": now]).status == 200 && (petPrefs()["pet_fed2_at"] as? NSNumber)?.int64Value == now, "add only can mark the second feeding too")
+check(call("PUT", "prefs", ["pet_again_hours": 6]).status == 403, "but not change when it is")
 try! a.setShared("baby-\(copied)", owner: "someone", writable: false, addOnly: false)
 check(call("PUT", "prefs", ["pet_fed_at": now]).status == 403, "view only can't mark it fed")
+check(call("PUT", "prefs", ["pet_fed2_at": now]).status == 403, "nor the second feeding")
 try! LocalStore.shared.run("DELETE FROM sync_zones")
+check(call("PUT", "prefs", ["pet_again_hours": "12"]).status == 200 && (petPrefs()["pet_again_hours"] as? NSNumber)?.doubleValue == 12, "the owner sets a second feeding, and it reaches the shared copy")
 try! LocalAPI.setPetShared(false, babyID: copied)
 check(!(try! LocalAPI.isPetShared(copied)) && petPrefs()["pet_name"] as? String == "Rex", "unsharing keeps the owner's pet")
+check((petPrefs()["pet_again_hours"] as? NSNumber)?.doubleValue == 12, "and its second feeding")
+
+// ---------- the pet's second feeding ----------
+do {
+    let bad: [Any] = ["soon", 0.5, 24, -3, "NaN", true, [12]]
+    check(bad.allSatisfy { call("PUT", "prefs", ["pet_again_hours": $0]).status == 400 }, "a second feeding must be 1 to 23 hours after the first")
+    check(call("PUT", "prefs", ["pet_again_hours": 10.5]).status == 200 && (petPrefs()["pet_again_hours"] as? NSNumber)?.doubleValue == 10.5, "half hours are fine")
+    check(call("PUT", "prefs", ["pet_fed2_at": now + 3_600_000]).status == 400, "the second feeding can't be marked in the future")
+    let offs: [Any] = ["", 0, NSNull()]
+    check(offs.allSatisfy { _ = call("PUT", "prefs", ["pet_again_hours": 12]); return call("PUT", "prefs", ["pet_again_hours": $0]).status == 200 && petPrefs()["pet_again_hours"] == nil },
+          "empty or 0 turns it off again")
+
+    // when it is due: worked out in a fixed time zone, from 7:10 on a morning in June
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = TimeZone(identifier: "America/New_York")!
+    let fed = cal.date(from: DateComponents(year: 2026, month: 6, day: 10, hour: 7, minute: 10))!
+    let ms = { (d: Date) in Int64(d.timeIntervalSince1970 * 1000) }
+    var p: [String: Any] = ["pet_time": "07:00", "pet_again_hours": 12, "pet_fed_at": ms(fed)]
+    check(LocalAPI.petSecondDue(p, calendar: cal) == fed.addingTimeInterval(12 * 3600), "the second feeding is due 12 hours after the first was marked fed")
+    p["pet_fed2_at"] = ms(fed.addingTimeInterval(11 * 3600))
+    check(LocalAPI.petSecondDue(p, calendar: cal) == nil, "not once it is marked fed, also when that was early")
+    p["pet_fed2_at"] = ms(fed.addingTimeInterval(-86_400))
+    check(LocalAPI.petSecondDue(p, calendar: cal) != nil, "yesterday's mark doesn't count for today")
+    p["pet_fed2_at"] = nil
+    p["pet_again_hours"] = nil
+    check(LocalAPI.petSecondDue(p, calendar: cal) == nil, "none when it isn't set")
+    p["pet_again_hours"] = 12; p["pet_fed_at"] = nil
+    check(LocalAPI.petSecondDue(p, calendar: cal) == nil, "none before the first feeding is marked")
+    p["pet_fed_at"] = ms(fed); p["pet_time"] = nil
+    check(LocalAPI.petSecondDue(p, calendar: cal) == nil, "none when the pet reminder is off")
+    // a late first feeding: the second would land where tomorrow's reminder takes over (from 4:00)
+    p["pet_time"] = "07:00"; p["pet_fed_at"] = ms(fed.addingTimeInterval(9 * 3600)) // 16:10
+    check(LocalAPI.petSecondDue(p, calendar: cal) == nil, "none when it would run into the next morning's reminder")
+    p["pet_again_hours"] = 11.5 // 03:40, just before
+    check(LocalAPI.petSecondDue(p, calendar: cal) == fed.addingTimeInterval((9 + 11.5) * 3600), "but one that ends before it is kept, also past midnight")
+    p["pet_again_hours"] = "12"; p["pet_fed_at"] = ms(fed)
+    check(LocalAPI.petSecondDue(p, calendar: cal) == nil, "a setting that is not a number, as another app might write it, gives none")
+}
 
 // ---------- telling the others ----------
 try! LocalStore.shared.run("DELETE FROM sync_zones")

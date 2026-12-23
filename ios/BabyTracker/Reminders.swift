@@ -10,7 +10,8 @@ import UserNotifications
 /// bath time each day (skipped when a bath is logged that day) and, if turned
 /// on, a next-feed reminder `feed_interval` minutes after the last bottle, and
 /// the morning pet-feeding reminder (at `pet_time` and an hour later, skipped
-/// once the pet is marked fed that day).
+/// once the pet is marked fed that day), and its second feeding a set number
+/// of hours after the first was marked.
 /// The schedule is rebuilt whenever the app opens or goes to the background,
 /// whenever something is logged in the app, and when iOS gives the app a
 /// background refresh.
@@ -165,6 +166,13 @@ enum Reminders {
                     add(id + "-again", "Still need to feed \(pet)?", "\(pet.prefix(1).uppercased() + pet.dropFirst()) hasn't been marked fed yet.",
                         at: at.addingTimeInterval(3600))
                 }
+            }
+            // the second feeding: a set number of hours after the first was marked fed,
+            // again an hour later, unless that one is marked too
+            if let due = LocalAPI.petSecondDue(prefs) {
+                add("pet-second", "Feed \(pet) again", "Time for \(pet)'s second feeding.", at: due)
+                add("pet-second-again", "Still need to feed \(pet)?",
+                    "\(pet.prefix(1).uppercased() + pet.dropFirst())'s second feeding hasn't been marked yet.", at: due.addingTimeInterval(3600))
             }
         }
         // bath: today (unless already bathed) and the next 6 days, in case the app isn't opened

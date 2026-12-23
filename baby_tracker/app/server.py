@@ -996,6 +996,29 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < v <= now_ms() + 60000:
                 raise BadRequest("pet_fed_at must not be in the future")
             prefs["pet_fed_at"] = v
+        # a second feeding, this many hours after the first was marked fed ("" or 0: none),
+        # and when that one was marked
+        if "pet_again_hours" in b:
+            raw = b["pet_again_hours"]
+            if isinstance(raw, str):
+                raw = raw.strip()
+            if raw in (None, "", 0, "0"):
+                prefs.pop("pet_again_hours", None)
+            else:
+                try:
+                    v = float(raw) if not isinstance(raw, bool) else None
+                except (TypeError, ValueError):
+                    v = None
+                if v is None or v != v:
+                    raise BadRequest("pet_again_hours must be a number of hours")
+                if not 1 <= v <= 23:
+                    raise BadRequest("The second feeding should be 1 to 23 hours after the first")
+                prefs["pet_again_hours"] = int(v) if v == int(v) else v
+        if "pet_fed2_at" in b:
+            v = as_int(b["pet_fed2_at"], "pet_fed2_at")
+            if not 0 < v <= now_ms() + 60000:
+                raise BadRequest("pet_fed2_at must not be in the future")
+            prefs["pet_fed2_at"] = v
         x("INSERT OR REPLACE INTO settings (key,value) VALUES ('prefs',?)", (json.dumps(prefs),))
         self.send_json(prefs)
 
