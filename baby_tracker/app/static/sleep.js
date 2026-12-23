@@ -95,10 +95,10 @@ async function resumeSleep(e) {
     } catch (err) { toast(err.message); }
   };
   if (gap < 5 * MIN) return go(wakesOf(e));
-  openSheet(`<h3><span>${TYPES.sleep.icon}</span>Resume sleep</h3>
+  openSheet(`<h3>${emo(TYPES.sleep.icon)}Resume sleep</h3>
     <p class="muted" style="margin:0 0 14px">It was stopped at ${fmtTime(e.end)}, ${fmtDur(gap)} ago. What happened since then?</p>
-    <button type="button" class="btn primary block" id="rsSlept" style="margin-bottom:10px">😴 He slept the whole time</button>
-    <button type="button" class="btn block" id="rsWoke" style="margin-bottom:10px">👀 He woke, and he's back asleep now<br><small>logs the ${fmtDur(gap)} as a night wake</small></button>
+    <button type="button" class="btn primary block" id="rsSlept" style="margin-bottom:10px">${emo('😴')} He slept the whole time</button>
+    <button type="button" class="btn block" id="rsWoke" style="margin-bottom:10px">${emo('👀')} He woke, and he's back asleep now<br><small>logs the ${fmtDur(gap)} as a night wake</small></button>
     <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button></div>`, (el) => {
     $('#rsSlept', el).onclick = () => go(wakesOf(e));
     $('#rsWoke', el).onclick = () => go([...wakesOf(e), { start: e.end, end: now }]);
@@ -111,7 +111,7 @@ function sleepBar(e) {
   const st = sleepStats(e), span = Math.max(1, st.span);
   return `<div class="sleepbar" role="img" aria-label="${fmtDur(st.asleep)} asleep, awake ${st.wakes} times">
       ${st.segs.map((s) => `<i class="${s.kind}" style="left:${((s.start - e.start) / span) * 100}%;width:${((s.end - s.start) / span) * 100}%"></i>`).join('')}</div>
-    <div class="sleepbar-axis"><span>${fmtTime(e.start)}</span><span class="legend"><i class="sleep"></i>Asleep <i class="awake"></i>Awake</span><span>${e.end ? fmtTime(e.end) : 'now'}</span></div>`;
+    <div class="sleepbar-axis"><span>${fmtTime(e.start)}</span><span class="legend" aria-hidden="true"><i class="sleep"></i>Asleep <i class="awake"></i>Awake</span><span>${e.end ? fmtTime(e.end) : 'now'}</span></div>`;
 }
 
 function sleepStatsHtml(e) {
@@ -136,12 +136,12 @@ function sleepTimeline(e) {
 function sleepTimerCard(e) {
   const w = openWake(e), n = wakesOf(e).length;
   return `<div class="card timer sleep-timer ${w ? 'is-awake' : ''}" data-t="sleep">
-    <div class="info" data-open="${e.id}"><div class="ttl"><span class="pulse"></span>${w ? 'Awake' : 'Asleep'}</div>
-    <div class="sub">${w ? `woke ${fmtTime(w.start)}` : `since ${fmtTime(e.start)}${n ? ` · woke ${n}×` : ''}`}</div>
-    <div class="clock" data-tick="${e.id}"></div></div>
+    <button type="button" class="info" data-open="${e.id}"><span class="sr">${w ? `Awake ${fmtDur(Date.now() - w.start)}, woke ${fmtTime(w.start)}` : `Asleep ${fmtDur(Date.now() - e.start)}, since ${fmtTime(e.start)}${n ? `, woke ${n} time${n === 1 ? '' : 's'}` : ''}`}. Open</span><div class="ttl" aria-hidden="true"><span class="pulse"></span>${w ? 'Awake' : 'Asleep'}</div>
+    <div class="sub" aria-hidden="true">${w ? `woke ${fmtTime(w.start)}` : `since ${fmtTime(e.start)}${n ? ` · woke ${n}×` : ''}`}</div>
+    <div class="clock" data-tick="${e.id}" aria-hidden="true"></div></button>
     <div class="timer-btns">
-      ${w ? `<button class="btn" data-resume="${e.id}">😴 Back asleep</button>` : `<button class="btn" data-wake="${e.id}">👀 Awake</button>`}
-      <button class="btn primary" data-stop="${e.id}">Stop</button></div></div>`;
+      ${w ? `<button class="btn" data-resume="${e.id}">${emo('😴')} Back asleep</button>` : `<button class="btn" data-wake="${e.id}">${emo('👀')} Awake</button>`}
+      <button class="btn primary" data-stop="${e.id}" aria-label="Stop sleep">Stop</button></div></div>`;
 }
 // what the running clock counts: time awake during a wake, else time since bed
 const tickFrom = (e) => openWake(e)?.start ?? e.start;
@@ -151,7 +151,7 @@ const tickFrom = (e) => openWake(e)?.start ?? e.start;
 let wakeSeq = 0;
 const wakeRow = (w) => {
   const i = wakeSeq++;
-  return `<div class="wake-row card" data-wake-row="${i}"><div class="two">${F.time(`wake_s_${i}`, 'Woke', w.start)}${F.time(`wake_e_${i}`, 'Back asleep', w.end)}</div>
+  return `<div class="wake-row card" data-wake-row="${i}" role="group" aria-label="Night wake"><div class="two">${F.time(`wake_s_${i}`, 'Woke', w.start)}${F.time(`wake_e_${i}`, 'Back asleep', w.end)}</div>
     <button type="button" class="x" aria-label="Remove wake">×</button></div>`;
 };
 function wakesField(entry) {
@@ -164,6 +164,7 @@ function wireWakes(el) {
     const s = fromInput($('input[name="start"]', el).value) ?? Date.now() - HOUR, e = fromInput($('input[name="end"]', el).value) ?? Date.now();
     const mid = s + (e - s) / 2;
     rows.insertAdjacentHTML('beforeend', wakeRow({ start: mid, end: Math.min(e, mid + 15 * MIN) }));
+    $('.when-btn', rows.lastElementChild).focus({ preventScroll: true }); // a screen reader goes on from the new row
   };
   rows.addEventListener('click', (ev) => { if (ev.target.classList.contains('x')) ev.target.closest('.wake-row').remove(); });
 }
@@ -171,7 +172,7 @@ function wireWakes(el) {
 // In the running sleep's sheet, so a wake can be logged, or its times corrected,
 // after it happened. Changing a time or removing a wake saves at once. A new wake
 // is saved when "Add wake" is pressed, so a half-entered one never marks him awake.
-const liveWakeRow = (w, i) => `<div class="wake-row card" ${i < 0 ? 'data-pending' : `data-live="${i}"`} data-s="${esc(w.start ?? '')}" data-e="${esc(w.end ?? '')}">
+const liveWakeRow = (w, i) => `<div class="wake-row card" role="group" aria-label="Night wake" ${i < 0 ? 'data-pending' : `data-live="${i}"`} data-s="${esc(w.start ?? '')}" data-e="${esc(w.end ?? '')}">
     <div class="two">${F.time('', 'Woke', w.start)}${F.time('', 'Back asleep', w.end)}</div>
     ${i < 0 ? '<button type="button" class="btn small primary" data-add-live style="margin:0 0 10px">Add wake</button>' : ''}
     <button type="button" class="x" aria-label="Remove wake">×</button></div>`;
@@ -236,6 +237,7 @@ function wireLiveWakes(el, e) {
     add.hidden = true;
     label();
     rows.lastElementChild.scrollIntoView({ block: 'nearest' });
+    $('.when-btn', rows.lastElementChild).focus({ preventScroll: true }); // a screen reader goes on from the new row
   };
 }
 

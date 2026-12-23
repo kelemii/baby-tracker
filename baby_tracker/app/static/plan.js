@@ -47,7 +47,7 @@ function kcalCard(eaten) {
   const pct = t.kcal ? Math.min(100, Math.round((eaten / t.kcal) * 100)) : 0;
   return `<div class="card kcal">
     <div class="kcal-h"><b>Calories today</b><span><b>${Math.round(eaten)}</b>${t.kcal ? ` / ~${t.kcal}` : ''} kcal</span></div>
-    ${t.kcal ? `<div class="bar"><i style="width:${pct}%"></i></div>` : ''}
+    ${t.kcal ? `<div class="bar" role="img" aria-label="${pct}% of the daily target"><i style="width:${pct}%"></i></div>` : ''}
     <div class="muted">${t.why} Estimates only. Check with your pediatrician.</div></div>`;
 }
 
@@ -59,9 +59,9 @@ function foodsSheet(onDone, editing) {
   const f = editing === 'new' ? { name: '', unit: 'tbsp', kcal: '' } : list.find((x) => x.id === editing);
   openSheet(`<h3>Solid foods</h3>
     ${f ? `<form id="foodForm" class="card" style="margin-bottom:12px">
-        ${F.text('name', 'Food', f.name, 'e.g. Mango puree')}
+        ${F.text('name', 'Food', f.name, 'e.g. Mango puree', true)}
         <div class="two"><label class="field"><span>Per</span><select name="unit">${FOOD_UNITS.map((u) => `<option ${u === f.unit ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
-        ${F.num('kcal', 'Calories', f.kcal, 'kcal')}</div>
+        ${F.num('kcal', 'Calories', f.kcal, 'kcal', 'any', true)}</div>
         <div class="sheet-foot" style="margin-top:4px">${f.id ? '<button type="button" class="btn danger" id="foodDel">Delete</button>' : '<button type="button" class="btn" id="foodCancel">Cancel</button>'}<button class="btn primary">Save food</button></div>
       </form>` : `<button class="btn primary block" id="foodNew">+ Add a food</button>`}
     <p class="muted">Calories are typical values for plain foods. Check labels and adjust them to match what you serve.</p>
@@ -74,10 +74,12 @@ function foodsSheet(onDone, editing) {
     if ($('#foodCancel', el)) $('#foodCancel', el).onclick = () => foodsSheet(onDone);
     if ($('#foodDel', el)) $('#foodDel', el).onclick = async () => { await saveList(list.filter((x) => x.id !== f.id)); foodsSheet(onDone); };
     const form = $('#foodForm', el);
+    // the title is the same as the list's: a screen reader starts at the form that opened above it
+    if (form) focusText($('.field > span', form));
     if (form) form.onsubmit = async (ev) => {
       ev.preventDefault();
       const fd = Object.fromEntries(new FormData(form));
-      if (!fd.name.trim() || fd.kcal === '') return toast('Enter a name and calories');
+      if (!fd.name.trim() || fd.kcal === '') return toast(flag(form.elements.namedItem(fd.name.trim() ? 'kcal' : 'name'), 'Enter a name and calories'));
       if (form.dataset.busy) return; // a second tap would add the food twice
       form.dataset.busy = '1';
       const item = { id: f.id || `f${Date.now()}`, name: fd.name.trim(), unit: fd.unit, kcal: +fd.kcal };
@@ -195,20 +197,20 @@ function upNext(c, W, list, day) {
   const cards = [];
   const bottles = list.filter((e) => e.type === 'feed' && e.data.method === 'bottle' && e.start >= W - 30 * MIN).sort((a, b) => b.start - a.start);
   const feedDue = bottles[0] ? bottles[0].start + c.feed_interval * MIN : W;
-  cards.push(['feed', '🍼 Next feed', fmtTime(feedDue), feedDue < now ? `due ${rel(feedDue)}` : rel(feedDue)]);
+  cards.push(['feed', '🍼', 'Next feed', fmtTime(feedDue), feedDue < now ? `due ${rel(feedDue)}` : rel(feedDue)]);
   const asleep = activeOf('sleep');
-  if (asleep && openWake(asleep)) cards.push(['sleep', '👀 Awake', fmtDur(now - openWake(asleep).start), `woke ${fmtTime(openWake(asleep).start)}`]);
-  else if (asleep) cards.push(['sleep', '😴 Asleep', fmtDur(now - asleep.start), `since ${fmtTime(asleep.start)}`]);
+  if (asleep && openWake(asleep)) cards.push(['sleep', '👀', 'Awake', fmtDur(now - openWake(asleep).start), `woke ${fmtTime(openWake(asleep).start)}`]);
+  else if (asleep) cards.push(['sleep', '😴', 'Asleep', fmtDur(now - asleep.start), `since ${fmtTime(asleep.start)}`]);
   else {
     const lastWake = Math.max(W, ...list.filter((e) => e.type === 'sleep' && e.end != null && e.end <= now).map((e) => e.end));
     const napDue = lastWake + c.wake_window * MIN;
-    if (napDue < B - 45 * MIN) cards.push(['sleep', '😴 Next nap', fmtTime(napDue), napDue < now ? `${fmtDur(now - napDue)} past window` : rel(napDue)]);
-    else cards.push(['sleep', '🌙 Bedtime', fmtTime(B), rel(B)]);
+    if (napDue < B - 45 * MIN) cards.push(['sleep', '😴', 'Next nap', fmtTime(napDue), napDue < now ? `${fmtDur(now - napDue)} past window` : rel(napDue)]);
+    else cards.push(['sleep', '🌙', 'Bedtime', fmtTime(B), rel(B)]);
   }
   const bathed = list.some((e) => e.type === 'bath' && e.start >= day);
   const bath = atTime(day, c.bath);
-  cards.push(bathed ? ['bath', '🛁 Bath', 'Done', 'logged today'] : ['bath', '🛁 Bath', fmtTime(bath), bath < now ? `due ${fmtDur(now - bath)} ago` : rel(bath)]);
-  return `<div class="since-grid">${cards.map(([t, l, v, s]) => `<button class="card since" data-t="${t}" data-add="${t}"><div class="lbl">${l}</div><div class="val" style="font-size:18px">${v}</div><div class="sub">${s}</div></button>`).join('')}</div>`;
+  cards.push(bathed ? ['bath', '🛁', 'Bath', 'Done', 'logged today'] : ['bath', '🛁', 'Bath', fmtTime(bath), bath < now ? `due ${fmtDur(now - bath)} ago` : rel(bath)]);
+  return `<div class="since-grid">${cards.map(([t, i, l, v, s]) => `<button class="card since" data-t="${t}" data-add="${t}"><div class="lbl"><span>${emo(i)} ${l}</span></div><div class="val" style="font-size:18px">${v}</div><div class="sub">${s}</div></button>`).join('')}</div>`;
 }
 
 function renderPlan() {
@@ -217,13 +219,13 @@ function renderPlan() {
   const m = ageMonths(b.birth);
   const basis = `Based on typical ranges${m != null ? ` for ${m} month${m === 1 ? '' : 's'}` : ''}: awake about ${hm(c.wake_window)} between naps, ${c.naps} nap${c.naps === 1 ? '' : 's'}, a feed about every ${hm(c.feed_interval)}${c.solid_meals ? `, ${c.solid_meals} solid meal${c.solid_meals === 1 ? '' : 's'}` : ''}. Every baby is different, so follow their cues.`;
   if (!start) {
-    $('#view').innerHTML = `<div class="card" style="margin-top:8px;text-align:center;padding:24px 18px">
-      <div style="font-size:40px">☀️</div><h3 style="margin:6px 0">Start today's plan</h3>
+    paint('plan', `<div class="card" style="margin-top:8px;text-align:center;padding:24px 18px">
+      <div style="font-size:40px" aria-hidden="true">☀️</div><h3 style="margin:6px 0">Start today's plan</h3>
       <p class="muted">The plan starts when the day does: the end of the overnight sleep, or the first feed or diaper change after 4 AM. Log one of those, or set the time.</p>
       <button class="btn primary block" id="startNow">Day started now</button>
       <button class="btn block" id="startAt" style="margin-top:8px">Pick a time</button></div>
       <p class="muted" style="margin:14px 4px">${basis}</p>
-      <button class="btn block" id="adjust">Adjust plan settings</button>`;
+      <button class="btn block" id="adjust">Adjust plan settings</button>`);
     $('#startNow').onclick = () => setDayStart(toInput(Date.now()).slice(11));
     $('#startAt').onclick = dayStartSheet;
     $('#adjust').onclick = planSettingsSheet;
@@ -237,26 +239,28 @@ function renderPlan() {
   const at = (it) => (it.done ? it.done.start : it.t);
   const items = [...planned, ...extras].sort((a, b) => at(a) - at(b));
   const add = { feed: 'feed', solids: 'solids', nap: 'sleep', bath: 'bath' };
-  $('#view').innerHTML = `
+  paint('plan', `
     <div class="card daystart" style="margin-top:8px"><div><div class="muted">Day started</div><b>${fmtTime(start.t)}</b> <span class="muted">· ${start.how}</span></div>
-      <button class="btn small" id="changeStart">Change</button></div>
+      <button class="btn small" id="changeStart" aria-label="Change when the day started">Change</button></div>
     <h2>Up next</h2>${upNext(c, start.t, list, day)}
     <h2>Today's plan</h2>
     <div class="card plan">${items.map((it) => {
       const cls = it.done || it.kind === 'wake' ? 'done' : it === next ? 'next' : it.t < now ? 'past' : '';
-      const status = it.kind === 'wake' ? '' : it.done ? (it.done.end == null ? '● now' : '✓ logged') : it === next ? 'Next' : it.t < now ? 'not logged' : '';
+      const status = it.kind === 'wake' ? '' : it.done ? (it.done.end == null ? `${emo('●')} now` : `${emo('✓')} logged`) : it === next ? 'Next' : it.t < now ? 'not logged' : '';
       const act = it.appt ? `data-appt-open="${it.appt}"` : add[it.kind] && !it.done ? `data-add="${add[it.kind]}"` : it.done ? `data-edit="${it.done.id}"` : '';
       const d = it.done;
       // logged: show the real time (and real nap end), plus what was planned and what was logged
       const t1 = d ? d.start : it.t;
       const t2 = d ? (it.kind === 'nap' ? (d.end == null ? 'now' : fmtTime(d.end)) : null) : it.end && fmtTime(it.end);
       const sub = d ? [!it.extra && Math.abs(d.start - it.t) >= MIN && `planned ${fmtTime(it.t)}`, esc(describe(d).det)].filter(Boolean).join(' · ') : it.sub;
-      return `<button class="prow ${cls} ${it.kind === 'appt' ? 'appt' : ''}" ${act}>
-        <span class="pt">${fmtTime(t1)}${t2 ? `<br><small>– ${t2}</small>` : ''}</span><span class="ic">${it.icon}</span>
-        <span class="main"><span class="ttl">${it.label}</span>${sub ? `<small>${sub}</small>` : ''}</span><span class="st">${status}</span></button>`;
+      // a row that opens nothing ("Day starts", "Bedtime") is not a button
+      const tag = act ? 'button' : 'div';
+      return `<${tag} class="prow ${cls} ${it.kind === 'appt' ? 'appt' : ''}" ${act}>
+        <span class="pt">${fmtTime(t1)}${t2 ? `<br><small>– ${t2}</small>` : ''}</span><span class="ic" aria-hidden="true">${it.icon}</span>
+        <span class="main"><span class="ttl">${it.label}</span>${sub ? `<small>${sub}</small>` : ''}</span><span class="st">${status}</span></${tag}>`;
     }).join('')}</div>
     <p class="muted" style="margin:12px 4px">${basis}</p>
-    <button class="btn block" id="adjust">Adjust plan settings</button>`;
+    <button class="btn block" id="adjust">Adjust plan settings</button>`);
   $('#changeStart').onclick = dayStartSheet;
   $('#adjust').onclick = planSettingsSheet;
 }
@@ -269,7 +273,7 @@ async function setDayStart(time) {
 
 function dayStartSheet() {
   const manual = baby()?.settings?.wake_today?.date === ymd(Date.now());
-  openSheet(`<h3>☀️ When did the day start?</h3>
+  openSheet(`<h3><span>${emo('☀️')} When did the day start?</span></h3>
     <label class="field"><span>Time</span><input type="time" id="dsTime" value="${toInput(Date.now()).slice(11)}"></label>
     <div class="sheet-foot">${manual ? '<button class="btn" id="dsAuto">Use logged data</button>' : '<button class="btn" data-close>Cancel</button>'}<button class="btn primary" id="dsSave">Save</button></div>`, (el) => {
     $$('[data-close]', el).forEach((x) => (x.onclick = closeSheet));
@@ -282,7 +286,7 @@ function planSettingsSheet() {
   const b = baby(), d = planDefaults(b), s = b.settings || {};
   const tf = (k, label) => `<label class="field"><span>${label}</span><input type="time" name="${k}" value="${esc(s[k] || d[k])}"></label>`;
   const nf = (k, label, unit) => `<label class="field"><span>${label} <small class="muted">(default ${d[k]})</small></span><div class="unit"><input type="number" inputmode="numeric" name="${k}" min="0" value="${esc(s[k] ?? '')}" placeholder="${d[k]}"><em>${unit}</em></div></label>`;
-  openSheet(`<form><h3>🗓️ Plan settings</h3>
+  openSheet(`<form><h3><span>${emo('🗓️')} Plan settings</span></h3>
     <div class="two">${tf('bedtime', 'Bedtime')}${tf('bath', 'Bath time')}</div>
     <div class="two">${nf('wake_window', 'Awake between naps', 'min')}${nf('nap_min', 'Nap length', 'min')}</div>
     <div class="two">${nf('naps', 'Naps per day', 'naps')}${nf('feed_interval', 'Feed every', 'min')}</div>
@@ -319,10 +323,10 @@ function rinseDue() {
 function rinseCard() {
   const due = rinseDue();
   if (!due) return '';
-  return `<div class="card rinse-card"><span class="ic">🧽</span>
+  return `<div class="card rinse-card"><span class="ic" aria-hidden="true">🧽</span>
     <span class="main"><span class="ttl">Rinse the bottle</span>
       <span class="det">Due since ${fmtTime(due)} · ${fmtDur(Date.now() - due)} ago</span></span>
-    <button type="button" class="btn small primary" id="rinsedBtn">Done</button></div>`;
+    <button type="button" class="btn small primary" id="rinsedBtn" aria-label="Done: the bottle is rinsed">Done</button></div>`;
 }
 async function markRinsed() {
   const b = baby();
@@ -345,10 +349,10 @@ function petCard() {
   const at = petDue();
   if (!at) return '';
   const late = Date.now() >= at;
-  return `<div class="card rinse-card pet-card"><span class="ic">🐾</span>
+  return `<div class="card rinse-card pet-card"><span class="ic" aria-hidden="true">🐾</span>
     <span class="main"><span class="ttl">Feed ${esc(petName())}</span>
       <span class="det">${late ? `Due since ${fmtTime(at)} · ${fmtDur(Date.now() - at)} ago` : `Reminder at ${fmtTime(at)}`}</span></span>
-    <button type="button" class="btn small primary" id="petFedBtn">Fed</button></div>`;
+    <button type="button" class="btn small primary" id="petFedBtn" aria-label="Fed: ${esc(petName())} has eaten">Fed</button></div>`;
 }
 async function markPetFed() {
   try { S.prefs = cleanPrefs(await api('PUT', 'prefs', { pet_fed_at: Date.now() })); render(); toast(`${cap1(petName())} fed`); }

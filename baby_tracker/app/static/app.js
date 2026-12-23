@@ -7,6 +7,8 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const ownKey = (o, k) => typeof k === 'string' && Object.prototype.hasOwnProperty.call(o, k);
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// an emoji that only decorates the words next to it: shown, not read out
+const emo = (e) => `<span aria-hidden="true">${e}</span>`;
 const MIN = 60e3, HOUR = 3600e3, DAY = 86400e3;
 const OZ = 29.5735, LB = 453.592, IN = 2.54;
 
@@ -309,17 +311,25 @@ function renderHeader() {
   const b = baby();
   $('#babyName').textContent = b ? b.name : 'Baby Tracker';
   $('#babyAge').textContent = b ? babyAge(b.birth) : '';
+  // the name is a button only when there is another baby to switch to
+  const sw = $('#babySwitch'), many = S.babies.length > 1;
+  sw.disabled = !many;
+  if (many) { sw.setAttribute('aria-label', `${b ? `${b.name}, ${babyAge(b.birth)}` : 'Baby Tracker'}. Switch baby`); sw.setAttribute('aria-haspopup', 'dialog'); }
+  else { sw.removeAttribute('aria-label'); sw.removeAttribute('aria-haspopup'); }
 }
 
 function render() {
-  $$('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === S.tab));
+  $$('.tabbar button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.tab === S.tab);
+    if (b.dataset.tab === S.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  });
   if (!S.babies.length) return renderWelcome();
   ({ home: renderHome, plan: renderPlan, history: renderHistory, summary: renderSummary, settings: renderSettings })[S.tab]();
 }
 
 function renderWelcome() {
   $('#view').innerHTML = `<div class="card" style="margin-top:30px;text-align:center;padding:30px 20px">
-    <div style="font-size:54px">👶</div>
+    <div style="font-size:54px" aria-hidden="true">👶</div>
     <h3 style="margin:8px 0">Welcome!</h3>
     <p class="muted">Add your baby to start tracking feeds, diapers, sleep and more.</p>
     <button class="btn primary block" id="addBaby">Add baby</button></div>${deletedBabiesHtml()}`;
@@ -335,7 +345,7 @@ function deletedBabiesHtml() {
   return `<h2>Recently deleted</h2>
     <div class="card">${S.deletedBabies.map((d) => `<div class="settings-row"><div><b>${esc(d.name)}</b>
       <div class="muted">${+d.entries} entr${+d.entries === 1 ? 'y' : 'ies'} · kept until ${esc(until(d.restore_until))}</div></div>
-      <span class="row-btns"><button class="btn small" data-restore="${+d.id}">Restore</button>${S.direct ? '' : `<button class="btn small danger" data-forever="${+d.id}">Remove now</button>`}</span></div>`).join('')}</div>`;
+      <span class="row-btns"><button class="btn small" data-restore="${+d.id}" aria-label="Restore ${esc(d.name)}">Restore</button>${S.direct ? '' : `<button class="btn small danger" data-forever="${+d.id}" aria-label="Remove ${esc(d.name)} now">Remove now</button>`}</span></div>`).join('')}</div>`;
 }
 function wireDeletedBabies() {
   const find = (id) => S.deletedBabies.find((d) => d.id === +id);
@@ -360,10 +370,10 @@ function timerCard(e) {
   if (e.type === 'sleep') return sleepTimerCard(e);
   const t = typeOf(e.type);
   return `<div class="card timer" data-t="${esc(e.type)}">
-    <div class="info" data-open="${e.id}"><div class="ttl"><span class="pulse"></span>${esc(t.label)}</div>
-    <div class="sub">since ${fmtTime(e.start)}</div>
-    <div class="clock" data-tick="${e.id}"></div></div>
-    <button class="btn primary" data-stop="${e.id}">Stop</button></div>`;
+    <button type="button" class="info" data-open="${e.id}"><span class="sr">${esc(t.label)}, ${fmtDur(Date.now() - e.start)}, since ${fmtTime(e.start)}. Open</span><div class="ttl" aria-hidden="true"><span class="pulse"></span>${esc(t.label)}</div>
+    <div class="sub" aria-hidden="true">since ${fmtTime(e.start)}</div>
+    <div class="clock" data-tick="${e.id}" aria-hidden="true"></div></button>
+    <button class="btn primary" data-stop="${e.id}" aria-label="Stop ${esc(t.label.toLowerCase())}">Stop</button></div>`;
 }
 
 // [what it opens, colour, icon, label]
@@ -378,7 +388,7 @@ function renderHome() {
   const activeSleep = activeOf('sleep');
   const nightWake = openWake(activeSleep);
   const since = (type, e, extra) => `<button class="card since" data-t="${type}" data-add="${type}">
-    <div class="lbl">${TYPES[type].icon} ${type === 'sleep' && activeSleep ? (nightWake ? 'Awake' : 'Asleep') : 'Last ' + TYPES[type].label.toLowerCase()}</div>
+    <div class="lbl"><span>${emo(TYPES[type].icon)} ${type === 'sleep' && activeSleep ? (nightWake ? 'Awake' : 'Asleep') : 'Last ' + TYPES[type].label.toLowerCase()}</span></div>
     <div class="val">${e ? fmtDur(Date.now() - (type === 'sleep' && nightWake ? nightWake.start : type === 'sleep' && !activeSleep ? e.end : e.start)) : '—'}</div>
     <div class="sub">${e ? extra : 'nothing yet'}</div></button>`;
 
@@ -386,7 +396,7 @@ function renderHome() {
   const diapers = T.filter((e) => e.type === 'diaper');
   const sleepMs = sleepIn(T, startOfDay(Date.now()), Date.now());
 
-  $('#view').innerHTML = `
+  paint('home', `
     ${S.active.length ? `<h2>In progress</h2><div class="stack">${S.active.map((e) => { try { return timerCard(e); } catch (err) { console.error(err); return ''; } }).join('')}</div>` : ''}
     ${rinseCard()}
     ${petCard()}
@@ -394,7 +404,7 @@ function renderHome() {
     <h2>Log</h2>
     <div class="actions">
       ${LOG_ACTIONS.map(([key, t, icon, label]) => `<button class="action" data-t="${t}" data-add="${key}">
-        <span class="ic">${icon}</span>${label}</button>`).join('')}
+        <span class="ic" aria-hidden="true">${icon}</span>${label}</button>`).join('')}
     </div>
     <h2>Since last</h2>
     <div class="since-grid">
@@ -410,7 +420,7 @@ function renderHome() {
       <div><b>${vol(feeds.reduce((a, e) => a + (e.data.method === 'bottle' ? +e.data.amount || 0 : 0), 0)) || '0'}</b><span>bottle</span></div>
     </div>
     ${kcalCard(kcalIn(T, startOfDay(Date.now()), Infinity))}
-`;
+`);
   if ($('#rinsedBtn')) $('#rinsedBtn').onclick = markRinsed;
   if ($('#petFedBtn')) $('#petFedBtn').onclick = markPetFed;
   tick();
@@ -460,7 +470,7 @@ async function renderHistory(older = false) {
   else if (S.histFilter !== 'all') list = list.filter((e) => e.type === S.histFilter);
   const days = new Map();
   for (const e of list) { const k = startOfDay(e.start); if (!days.has(k)) days.set(k, []); days.get(k).push(e); }
-  const html = [...days].map(([k, es]) => `<div class="day"><div class="day-h"><b>${dayLabel(k)}</b><span>${es.length} entr${es.length === 1 ? 'y' : 'ies'}</span></div>
+  const html = [...days].map(([k, es]) => `<div class="day"><div class="day-h" role="heading" aria-level="2"><b>${dayLabel(k)}</b><span>${es.length} entr${es.length === 1 ? 'y' : 'ies'}</span></div>
     <div class="card">${es.map(row).join('')}</div></div>`).join('');
   $('#hist').innerHTML = (html || `<div class="empty">No entries in the last ${S.histDays} days.</div>`) +
     `<div style="text-align:center;margin-top:14px"><button class="btn small" id="more">Show older</button></div>` +
@@ -475,7 +485,7 @@ function row(e) {
   const dur = e.end != null && e.end > e.start && ['sleep', 'tummy'].includes(e.type);
   const kind = e.type === 'feed' && e.data?.method === 'solids' ? 'solids' : e.type; // colour as on Home
   return `<button class="row" data-t="${esc(kind)}" data-edit="${e.id}">
-    <span class="ic">${d.icon}</span>
+    <span class="ic" aria-hidden="true">${d.icon}</span>
     <span class="main"><div class="ttl">${esc(d.title)}</div><div class="det">${esc(d.det)}</div></span>
     <span class="when">${fmtTime(e.start)}${dur ? `<br>– ${fmtTime(e.end)}` : ''}${e.created_by ? `<br><small>${esc(e.created_by)}</small>` : ''}</span></button>`;
 }
@@ -524,21 +534,22 @@ async function renderSummary() {
     <h2>Averages</h2>
     ${averagesCard(S.avg7, S.avg30)}
     <h2>Trends</h2>
-    <div class="seg" id="trendRange">${[[7, 'Last 7 days'], [30, 'Last 30 days']].map(([v, l]) => `<label><input type="radio" name="trendRange" value="${v}" ${S.trendRange === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
+    <div class="seg" id="trendRange" role="radiogroup" aria-label="Days shown">${[[7, 'Last 7 days'], [30, 'Last 30 days']].map(([v, l]) => `<label><input type="radio" name="trendRange" value="${v}" ${S.trendRange === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
     <div id="trends"></div>`;
   renderTrends(list, today);
   $$('#trendRange input').forEach((r) => (r.onchange = () => { S.trendRange = +r.value; localStorage.setItem('trendRange', r.value); renderTrends(list, today); }));
-  $('#prevDay').onclick = () => { S.sumDay = addDays(day, -1); renderSummary(); };
-  $('#nextDay').onclick = () => { S.sumDay = addDays(day, 1); renderSummary(); };
+  // the whole view is drawn again: say which day it now shows
+  $('#prevDay').onclick = () => { S.sumDay = addDays(day, -1); say(dayLabel(S.sumDay)); renderSummary(); };
+  $('#nextDay').onclick = () => { S.sumDay = addDays(day, 1); say(dayLabel(S.sumDay)); renderSummary(); };
 }
 
 // ---------------------------------------------------------------- settings
 function renderSettings() {
-  const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<label><input type="radio" name="${key}" value="${v}" ${S.prefs[key] === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
+  const seg = (key, opts) => `<div class="seg" role="radiogroup" aria-label="${key === 'temp' ? 'Temperature' : key}">${opts.map(([v, l]) => `<label><input type="radio" name="${key}" value="${v}" ${S.prefs[key] === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
   $('#view').innerHTML = `
     <h2>Babies</h2>
     <div class="card">${S.babies.map((b) => `<div class="settings-row"><div><b>${esc(b.name)}</b><div class="muted">${b.birth ? `Born ${esc(new Date(b.birth + 'T00:00').toLocaleDateString())}` : 'No birth date'}</div></div>
-      <button class="btn small" data-baby="${b.id}">Edit</button></div>`).join('')}
+      <button class="btn small" data-baby="${b.id}" aria-label="Edit ${esc(b.name)}">Edit</button></div>`).join('')}
       <div class="settings-row"><button class="link" id="addBaby">+ Add another baby</button></div></div>
     ${deletedBabiesHtml()}
     <h2>Units</h2>
@@ -550,14 +561,14 @@ function renderSettings() {
     </div>
     <h2>Nutrition</h2>
     <div class="card" id="nutrition">
-      <div class="settings-row"><span>Formula<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="formula_kcal_oz" value="${esc(S.prefs.formula_kcal_oz ?? 20)}"></div>
-      <div class="settings-row"><span>Milk<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="breastmilk_kcal_oz" value="${esc(S.prefs.breastmilk_kcal_oz ?? 20)}"></div>
-      <div class="settings-row"><span>Solid foods<div class="muted">${S.foods.length} foods with calories</div></span><button class="btn small" id="foodsBtn">Edit</button></div>
+      <div class="settings-row"><span>Formula<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="formula_kcal_oz" aria-label="Formula, kcal per fl oz" value="${esc(S.prefs.formula_kcal_oz ?? 20)}"></div>
+      <div class="settings-row"><span>Milk<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="breastmilk_kcal_oz" aria-label="Milk, kcal per fl oz" value="${esc(S.prefs.breastmilk_kcal_oz ?? 20)}"></div>
+      <div class="settings-row"><span>Solid foods<div class="muted">${S.foods.length} foods with calories</div></span><button class="btn small" id="foodsBtn" aria-label="Edit solid foods">Edit</button></div>
     </div>
     <h2>Pet</h2>
     <div class="card" id="pet">
-      <div class="settings-row"><span>Morning feeding<div class="muted">Shows on Home until marked fed. Clear the time to turn it off.</div></span><input class="mini pet-in" type="time" name="pet_time" value="${esc(S.prefs.pet_time || '')}"></div>
-      <div class="settings-row"><span>Pet's name</span><input class="mini pet-in" type="text" name="pet_name" placeholder="the pet" maxlength="30" autocomplete="off" value="${esc(S.prefs.pet_name || '')}"></div>
+      <div class="settings-row"><span>Morning feeding<div class="muted">Shows on Home until marked fed. Clear the time to turn it off.</div></span><input class="mini pet-in" type="time" name="pet_time" aria-label="Morning feeding time" value="${esc(S.prefs.pet_time || '')}"></div>
+      <div class="settings-row"><span>Pet's name</span><input class="mini pet-in" type="text" name="pet_name" aria-label="Pet's name" placeholder="the pet" maxlength="30" autocomplete="off" value="${esc(S.prefs.pet_name || '')}"></div>
     </div>
     ${phoneSection()}
     ${notifySection()}
@@ -565,8 +576,8 @@ function renderSettings() {
     <div class="card">
       <div class="settings-row"><span>Import from a CSV file</span><button class="btn small" id="importBtn">Import</button></div>
       ${S.local ? '' : '<div class="settings-row"><span>Scan handwritten notes<div class="muted">Photo of a paper log → entries</div></span><button class="btn small" id="scanBtn">Scan</button></div>'}
-      <div class="settings-row"><span>Export ${esc(baby()?.name || '')}'s log</span><a class="btn small" href="api/export.csv?baby_id=${S.babyId}" download>CSV</a></div>
-      ${S.local ? '<div class="settings-row"><span>Backups on this iPhone<div class="muted">A copy of the log is saved every day</div></span><button class="btn small" id="backupBtn">Open</button></div>' : ''}
+      <div class="settings-row"><span>Export ${esc(baby()?.name || '')}'s log</span><a class="btn small" href="api/export.csv?baby_id=${S.babyId}" download aria-label="Export as CSV">CSV</a></div>
+      ${S.local ? '<div class="settings-row"><span>Backups on this iPhone<div class="muted">A copy of the log is saved every day</div></span><button class="btn small" id="backupBtn" aria-label="Open backups">Open</button></div>' : ''}
       <div class="settings-row"><span class="muted">${S.local ? 'The log is stored on this iPhone. With iCloud on, it is also kept in your iCloud and shared with the people you invite.'
         : `Data is stored on your Home Assistant server and included in its backups.${S.user ? ` Signed in as ${esc(S.user)}.` : ''}`}</span></div>
     </div>`;
@@ -731,16 +742,20 @@ function confirmTyped(message, expected, ok = 'Delete') {
   });
 }
 
+// `need` marks a field the form can't be saved without. `group` names a set of
+// choices for a screen reader. A time field's button is read as its label and
+// its time together ("Time, Today · 3:15 PM").
+let whenSeq = 0;
 const F = {
-  time: (name, label, ms, id = '') => `<div class="field" data-when><span>${label}</span><input type="hidden" name="${name}"${id ? ` id="${id}"` : ''}${ms ? ` data-exact="${+ms}"` : ''} value="${ms ? toInput(ms) : ''}"><button type="button" class="when-btn">${whenLabel(ms)}</button></div>`,
-  num: (name, label, val, unit = '', step = 'any') => `<label class="field"><span>${label}</span><div class="unit"><input type="number" inputmode="decimal" step="${step}" min="0" name="${name}" value="${esc(val ?? '')}">${unit ? `<em>${unit}</em>` : ''}</div></label>`,
-  text: (name, label, val, ph = '') => `<label class="field"><span>${label}</span><input type="text" name="${name}" value="${esc(val ?? '')}" placeholder="${esc(ph)}"></label>`,
+  time: (name, label, ms, id = '') => { const n = ++whenSeq; return `<div class="field" data-when><span id="whenL${n}">${label}</span><input type="hidden" name="${name}"${id ? ` id="${id}"` : ''}${ms ? ` data-exact="${+ms}"` : ''} value="${ms ? toInput(ms) : ''}"><button type="button" class="when-btn" id="whenB${n}" aria-labelledby="whenL${n} whenB${n}" aria-haspopup="dialog">${whenLabel(ms)}</button></div>`; },
+  num: (name, label, val, unit = '', step = 'any', need = false) => `<label class="field"><span>${label}</span><div class="unit"><input type="number" inputmode="decimal" step="${step}" min="0" name="${name}" value="${esc(val ?? '')}"${need ? ' aria-required="true"' : ''}>${unit ? `<em>${unit}</em>` : ''}</div></label>`,
+  text: (name, label, val, ph = '', need = false) => `<label class="field"><span>${label}</span><input type="text" name="${name}" value="${esc(val ?? '')}" placeholder="${esc(ph)}"${need ? ' aria-required="true"' : ''}></label>`,
   note: (val) => `<label class="field"><span>Note</span><textarea name="note" placeholder="Optional">${esc(val ?? '')}</textarea></label>`,
-  seg: (name, opts, sel) => `<div class="seg">${Object.entries(opts).map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}" ${sel === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`,
-  pick: (name, opts, sel, cls = '') => `<div class="pick ${cls}">${Object.entries(opts).map(([v, [i, l]]) => `<label><input type="radio" name="${name}" value="${v}" ${sel === v ? 'checked' : ''}><span><i>${i}</i>${l}</span></label>`).join('')}</div>`,
+  seg: (name, opts, sel, group = '') => `<div class="seg" role="radiogroup"${group ? ` aria-label="${group}"` : ''}>${Object.entries(opts).map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}" ${sel === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`,
+  pick: (name, opts, sel, cls = '', group = '') => `<div class="pick ${cls}" role="radiogroup"${group ? ` aria-label="${group}"` : ''}>${Object.entries(opts).map(([v, [i, l]]) => `<label><input type="radio" name="${name}" value="${v}" ${sel === v ? 'checked' : ''}><span><i aria-hidden="true">${i}</i>${l}</span></label>`).join('')}</div>`,
   foot: (entry, label = 'Save') => `<div class="sheet-foot">${entry?.id ? '<button type="button" class="btn danger" data-del>Delete</button>' : '<button type="button" class="btn" data-close>Cancel</button>'}<button class="btn primary" type="submit">${label}</button></div>`,
 };
-const title = (type, text) => `<h3><span>${typeOf(type).icon}</span>${esc(text)}</h3>`;
+const title = (type, text) => `<h3>${emo(typeOf(type).icon)}${esc(text)}</h3>`;
 
 // While set, the next entry form edits an entry that is not saved yet (a row of
 // the import list, see import.js): { done(entry) } gets what the form built
@@ -782,6 +797,8 @@ function formSheet(html, entry, build) {
   });
 }
 function needTime(v, label = 'time') { const t = fromInput(v); if (!t) throw new Error(`Please set the ${label}`); return t; }
+// An Error for a field of the open form that is empty or wrong; the field is marked too (flag, in a11y.js).
+const bad = (field, msg) => new Error(flag(typeof field === 'string' ? $(`#sheet [name="${field}"]`) : field, msg));
 
 // ----- feed
 function feedSheet(entry, method) {
@@ -789,11 +806,11 @@ function feedSheet(entry, method) {
   if (!['bottle', 'solids'].includes(method)) method = 'bottle';
   const d = entry?.data || {};
   if (method === 'solids') {
-    formSheet(`<h3><span>🥣</span>${entry ? 'Edit solids' : 'Solids'}</h3>` + F.time('start', 'Time', entry?.start ?? Date.now()) +
+    formSheet(`<h3>${emo('🥣')}${entry ? 'Edit solids' : 'Solids'}</h3>` + F.time('start', 'Time', entry?.start ?? Date.now()) +
       solidsBody(entry) + F.note(entry?.note) + F.foot(entry), entry, (fd) => {
       const start = needTime(fd.start);
       const items = readSolidItems($('#sheet'));
-      if (!items.length) throw new Error('Enter at least one food');
+      if (!items.length) throw bad($('#sheet .i-name'), 'Enter at least one food');
       const kcal = eatenTotal(items); // what he ate; each item keeps what was served
       return { type: 'feed', start, end: start, data: { method, items, kcal, food: items.map((i) => i.name).join(', ') }, note: fd.note };
     });
@@ -802,12 +819,12 @@ function feedSheet(entry, method) {
   }
   const presets = P().volume === 'oz' ? [2, 3, 4, 5, 6, 8] : [60, 90, 120, 150, 180, 240];
   formSheet(title('feed', entry ? 'Edit bottle' : 'Bottle') + F.time('start', 'Time', entry?.start ?? Date.now()) +
-    F.seg('contents', CONTENTS, d.contents || localStorage.getItem('lastContents') || 'formula') +
-    F.num('amount', 'Amount', volOut(d.amount), P().volume) +
-    `<div class="quick">${presets.map((p) => `<button type="button" class="chip" data-amt="${p}">${p} ${P().volume}</button>`).join('')}</div>` +
-    `<div class="hint" id="bKcal" style="text-align:left;margin:-4px 2px 12px"></div>` + F.note(entry?.note) + F.foot(entry), entry, (fd) => {
+    F.seg('contents', CONTENTS, d.contents || localStorage.getItem('lastContents') || 'formula', 'Contents') +
+    F.num('amount', 'Amount', volOut(d.amount), P().volume, 'any', true) +
+    `<div class="quick" role="group" aria-label="Usual amounts">${presets.map((p) => `<button type="button" class="chip" data-amt="${p}" aria-pressed="false">${p} ${P().volume}</button>`).join('')}</div>` +
+    `<div class="hint" id="bKcal" role="status" style="text-align:left;margin:-4px 2px 12px"></div>` + F.note(entry?.note) + F.foot(entry), entry, (fd) => {
     const start = needTime(fd.start);
-    if (!fd.amount) throw new Error('Enter an amount');
+    if (!fd.amount) throw bad('amount', 'Enter an amount');
     localStorage.setItem('lastContents', fd.contents);
     // an amount that wasn't retyped keeps its exact value (the field shows it rounded)
     const amount = d.amount != null && d.method === method && fd.amount === volOut(d.amount) ? d.amount : volIn(fd.amount);
@@ -820,7 +837,7 @@ function feedSheet(entry, method) {
     const amt = volIn(input.value), contents = $('input[name="contents"]:checked', form)?.value;
     $('#bKcal', form).textContent = amt ? `≈ ${kcalFmt(bottleKcal({ method: 'bottle', amount: amt, contents }))}` : '';
     // outline the amount shortcut that matches what's entered
-    $$('[data-amt]', form).forEach((b) => b.classList.toggle('sel', input.value !== '' && +b.dataset.amt === +input.value));
+    $$('[data-amt]', form).forEach((b) => b.setAttribute('aria-pressed', b.classList.toggle('sel', input.value !== '' && +b.dataset.amt === +input.value)));
   };
   form.addEventListener('input', upd); form.addEventListener('change', upd); form.addEventListener('click', () => setTimeout(upd));
   upd();
@@ -839,7 +856,7 @@ function timerSheet(type, entry) {
       ${F.time('', 'Went to sleep', act.start, 'tStart')}
       ${liveWakesField(act)}
       <div class="sheet-foot"><button class="btn danger" id="tDiscard">Discard</button>
-        <button class="btn" id="tWake">${w ? '😴 Back asleep' : '👀 Awake'}</button><button class="btn primary" id="tStop">Stop</button></div>`, (el) => {
+        <button class="btn" id="tWake">${w ? `${emo('😴')} Back asleep` : `${emo('👀')} Awake`}</button><button class="btn primary" id="tStop">Stop</button></div>`, (el) => {
       $('#tStart').onchange = async (ev) => {
         const s = fromInput(ev.target.value);
         if (!s || s > Date.now() || ev.target.value === toInput(act.start)) return; // not changed: keep its seconds
@@ -871,12 +888,12 @@ function timerSheet(type, entry) {
   }
   const isEdit = !!entry;
   formSheet(`${title(type, isEdit ? `Edit ${TYPES[type].label.toLowerCase()}` : TYPES[type].label)}
-    ${isEdit ? '' : `<button type="button" class="btn primary block" id="tGo" style="padding:18px;font-size:18px">▶ Start timer</button>
+    ${isEdit ? '' : `<button type="button" class="btn primary block" id="tGo" style="padding:18px;font-size:18px">${emo('▶')} Start timer</button>
       <div class="hint" style="margin:16px 0 10px">— or log a past ${TYPES[type].label.toLowerCase()} —</div>`}
     ${isEdit && wakesOf(entry).length ? `${sleepStatsHtml(entry)}<div class="card" style="margin-bottom:14px">${sleepBar(entry)}</div>` : ''}
     <div class="two">${F.time('start', 'Start', entry?.start ?? Date.now() - HOUR)}${F.time('end', 'End', entry?.end ?? Date.now())}</div>
     ${type === 'sleep' ? wakesField(entry) : ''}
-    ${canResumeSleep(entry) ? '<button type="button" class="btn block" id="tResume" style="margin-bottom:14px">↺ Resume this sleep</button>' : ''}
+    ${canResumeSleep(entry) ? '<button type="button" class="btn block" id="tResume" style="margin-bottom:14px"><span aria-hidden="true">↺</span> Resume this sleep</button>' : ''}
     ${F.note(entry?.note)}${F.foot(entry)}`, entry, (fd) => {
     const start = needTime(fd.start, 'start time'), end = needTime(fd.end, 'end time');
     if (end < start) throw new Error('End must be after start');
@@ -905,8 +922,8 @@ async function stopTimer(e) {
 function diaperSheet(entry) {
   const d = entry?.data || {};
   const colors = Object.fromEntries(Object.entries(POOP_COLORS).map(([k, c]) => [k, [`<span class="swatch" style="background:${c}"></span>`, k]]));
-  formSheet(title('diaper', entry ? 'Edit diaper' : 'Diaper') + F.pick('kind', DIAPER, d.kind || 'wet') +
-    `<div class="field"><span>Color (optional)</span>${F.pick('color', colors, d.color, 'colors')}</div>` +
+  formSheet(title('diaper', entry ? 'Edit diaper' : 'Diaper') + F.pick('kind', DIAPER, d.kind || 'wet', '', 'Kind') +
+    `<div class="field"><span>Color (optional)</span>${F.pick('color', colors, d.color, 'colors', 'Color (optional). Choose the same one again to clear it')}</div>` +
     F.time('start', 'Time', entry?.start ?? Date.now()) + F.note(entry?.note) + F.foot(entry), entry, (fd) => {
     const start = needTime(fd.start);
     const data = { ...d, kind: fd.kind };
@@ -935,7 +952,7 @@ function growthSheet(entry) {
     let w = null;
     if (P().weight === 'kg') w = fd.kg ? (fd.kg === shown.kg ? d.weight : +fd.kg * 1000) : null;
     else if (fd.lb || fd.oz) w = fd.lb === shown.lb && fd.oz === shown.oz ? d.weight : ((+fd.lb || 0) * 16 + (+fd.oz || 0)) / 16 * LB;
-    if (w == null && !fd.length && !fd.head) throw new Error('Enter at least one measurement');
+    if (w == null && !fd.length && !fd.head) throw bad(P().weight === 'kg' ? 'kg' : 'lb', 'Enter at least one measurement');
     const same = (typed, stored) => (stored != null && typed === lenOut(stored) ? stored : lenIn(typed));
     return { type: 'growth', start, end: start, data: { ...d, weight: w, length: same(fd.length, d.length), head: same(fd.head, d.head) }, note: fd.note };
   });
@@ -944,22 +961,22 @@ function growthSheet(entry) {
 function otherSheet(type, entry) {
   const d = entry?.data || {};
   let body = '';
-  if (type === 'medicine') body = F.text('name', 'Medicine', d.name, 'e.g. Vitamin D') + F.text('dose', 'Dose', d.dose, 'e.g. 1 drop');
-  if (type === 'temp') body = F.num('value', 'Temperature', tempOut(d.value), '°' + P().temp);
+  if (type === 'medicine') body = F.text('name', 'Medicine', d.name, 'e.g. Vitamin D', true) + F.text('dose', 'Dose', d.dose, 'e.g. 1 drop');
+  if (type === 'temp') body = F.num('value', 'Temperature', tempOut(d.value), '°' + P().temp, 'any', true);
   formSheet(title(type, (entry ? 'Edit ' : '') + typeOf(type).label) + F.time('start', 'Time', entry?.start ?? Date.now()) + body +
     F.note(entry?.note) + F.foot(entry), entry, (fd) => {
     const start = needTime(fd.start);
     let data = { ...d };
-    if (type === 'medicine') { if (!fd.name) throw new Error('Enter the medicine name'); data = { ...d, name: fd.name, dose: fd.dose }; }
-    if (type === 'temp') { if (!fd.value) throw new Error('Enter a temperature'); data = { ...d, value: d.value != null && fd.value === tempOut(d.value) ? d.value : tempIn(fd.value) }; }
-    if (type === 'note' && !fd.note) throw new Error('Write a note');
+    if (type === 'medicine') { if (!fd.name) throw bad('name', 'Enter the medicine name'); data = { ...d, name: fd.name, dose: fd.dose }; }
+    if (type === 'temp') { if (!fd.value) throw bad('value', 'Enter a temperature'); data = { ...d, value: d.value != null && fd.value === tempOut(d.value) ? d.value : tempIn(fd.value) }; }
+    if (type === 'note' && !fd.note) throw bad('note', 'Write a note');
     return { type, start, end: start, data, note: fd.note };
   });
 }
 
 function moreSheet() {
-  openSheet(`<h3>More</h3><div class="actions">${['tummy', 'temp', 'bath', 'note'].map((t) => `<button class="action" data-t="${t}" data-more="${t}"><span class="ic">${TYPES[t].icon}</span>${TYPES[t].label}</button>`).join('')}
-    <button class="action" data-appts><span class="ic">🩺</span>Appointments</button></div>
+  openSheet(`<h3>More</h3><div class="actions">${['tummy', 'temp', 'bath', 'note'].map((t) => `<button class="action" data-t="${t}" data-more="${t}"><span class="ic" aria-hidden="true">${TYPES[t].icon}</span>${TYPES[t].label}</button>`).join('')}
+    <button class="action" data-appts><span class="ic" aria-hidden="true">🩺</span>Appointments</button></div>
     <div class="sheet-foot"><button class="btn block" data-close>Close</button></div>`, (el) => {
     $$('[data-more]', el).forEach((b) => (b.onclick = () => openAdd(b.dataset.more)));
     $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
@@ -968,14 +985,14 @@ function moreSheet() {
 
 function babySheet(b) {
   openSheet(`<form><h3>${b ? 'Edit baby' : 'Add baby'}</h3>
-    ${F.text('name', 'Name', b?.name, "Baby's name")}
+    ${F.text('name', 'Name', b?.name, "Baby's name", true)}
     <label class="field"><span>Birth date (or due date)</span><input type="date" name="birth" value="${esc(b?.birth || '')}"></label>
     <div class="sheet-foot">${b ? '<button type="button" class="btn danger" id="delBaby">Delete</button>' : '<button type="button" class="btn" data-close>Cancel</button>'}<button class="btn primary">Save</button></div></form>`, (el) => {
     $$('[data-close]', el).forEach((x) => (x.onclick = closeSheet));
     $('form', el).onsubmit = async (ev) => {
       ev.preventDefault();
       const form = ev.target, fd = Object.fromEntries(new FormData(form));
-      if (!fd.name.trim()) return toast('Enter a name');
+      if (!fd.name.trim()) return toast(flag(form.elements.namedItem('name'), 'Enter a name'));
       if (form.dataset.busy) return; // a second tap would add the baby twice
       form.dataset.busy = '1';
       try {
@@ -1001,7 +1018,7 @@ function babySheet(b) {
 
 function babyPicker() {
   if (S.babies.length < 2) return;
-  openSheet(`<h3>Switch baby</h3><div class="stack">${S.babies.map((b) => `<button class="btn block" data-pick="${b.id}" style="text-align:left">${b.id === S.babyId ? '✓ ' : ''}${esc(b.name)} <span class="muted">${babyAge(b.birth)}</span></button>`).join('')}</div>`, (el) => {
+  openSheet(`<h3>Switch baby</h3><div class="stack">${S.babies.map((b) => `<button class="btn block" data-pick="${b.id}" style="text-align:left"${b.id === S.babyId ? ' aria-current="true"' : ''}>${b.id === S.babyId ? `${emo('✓')} ` : ''}${esc(b.name)} <span class="muted">${babyAge(b.birth)}</span></button>`).join('')}</div>`, (el) => {
     $$('[data-pick]', el).forEach((x) => (x.onclick = async () => { S.babyId = +x.dataset.pick; localStorage.setItem('babyId', S.babyId); closeSheet(); await refresh(); }));
   });
 }
@@ -1030,9 +1047,14 @@ function toast(msg, action, fn) {
   const t = $('#toast');
   t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button>${esc(action)}</button>` : ''}`;
   t.hidden = false;
+  say(action ? `${msg}. ${action} is available.` : msg);
   if (action) $('button', t).onclick = () => { t.hidden = true; fn(); };
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), action ? 5000 : 2200);
+  const later = () => { toastTimer = setTimeout(() => (t.hidden = true), action ? 5000 : 2200); };
+  later();
+  // it stays while its button has focus (reached with a keyboard or a screen reader)
+  t.onfocusin = () => clearTimeout(toastTimer);
+  t.onfocusout = () => { clearTimeout(toastTimer); later(); };
 }
 
 // ---------------------------------------------------------------- events
