@@ -19,6 +19,8 @@ What worries me most, in order:
 
 If you do the two-phone check and it passes, I would trust this branch with your family's log. I would not have said that about build 8.
 
+**Since this review, worries 2 and 4 have been worked on.** A second branch adds undo and "Recently deleted" for entries, a daily backup on the phone, VoiceOver support, and a tidier flow on Home and in the forms. It also adds one permanent iCloud field. Section 8 describes that work and what is and is not checked; the rest of this report describes the branch `review-2.0` as it was reviewed.
+
 ## 2. What I fixed, most serious first
 
 Each item says what was wrong, what happens now, and in brackets how it was checked. The letters are explained in section 5: **S** phone logic tests, **U** upgrade test, **P** server tests, **B** browser tests, **Q** query comparison, **M** seen working in the app on your Mac's Simulator, **R** checked by reading the code only.
@@ -162,3 +164,59 @@ If the other session is adding undo and "Recently deleted" for entries, it will 
 ## 7. What I looked at and found sound
 
 So that the list above is not the whole picture: every stored value is put into iCloud's encrypted fields, and only the time of the last change is stored in the clear. A share is never public; people are invited by name. The bridge between the screens and the phone's database answers only the app's own bundled page. The pairing token is kept in the Keychain and the pairing pins the server's certificate. The database file is protected until the phone is first unlocked. The server's earlier fixes (version 1.13.1) are still in place. The design of the sync, with database triggers that queue every change so that nothing depends on the app remembering to do it, is a good one and I kept it.
+
+## 8. Added after the review: undo, Recently deleted, backups, VoiceOver and the flow of the screens
+
+This work is on the branch `claude/relaxed-noether-mcwlpw`, which starts from the end of `review-2.0`. It is add-on 1.16.0 and app build 10. Like the review, nothing of it was merged to `main`, installed on a phone, uploaded to TestFlight, or changed in CloudKit Console. `baby_tracker/CHANGELOG.md` lists every change in behaviour.
+
+**This branch adds one iCloud field, and that is permanent.** An entry's "deleted at" time is stored in iCloud as the encrypted field `v_deleted_at` of the Entry record. The schema-seed value in `CloudSync.swift` is therefore now `ok-2`. Before a build from this branch goes to TestFlight, a build installed from Xcode has to run once (that teaches the development iCloud the field), and the schema then has to be deployed to production in CloudKit Console. Once deployed, a field cannot be removed. The branch `review-2.0` does not have this field and can still be released by itself first.
+
+**Undo and Recently deleted.**
+- Deleting an entry marks it instead of removing it. It is hidden everywhere at once (Home, History, Summary, the widget, reminders, exports, the Home Assistant sensors) and kept for 30 days. History has a "Recently deleted" button that lists the deleted entries with a Restore button each.
+- Undo after a delete restores the same entry instead of logging a copy. Saving an edit offers Undo, which puts the entry back as it was, unless someone changed it in between.
+- The server and the phone answer the same three requests, so the screens work in both.
+- Roles: what a person may delete they may restore. This is enforced on the phone in the same place as the other sharing rules.
+- This settles item 9 of section 3. A delete now travels between phones as a change. If one phone deletes an entry while another edits it, the entry stays deleted and the edit is kept inside it. It also makes item 6 less pressing, and item 11 unlikely, because a deleted entry keeps its number for 30 days.
+- After 30 days the entry is removed for good by the server, or on phones by the phone of the person who owns the log, and only when that phone has just synced (the same rule as for deleted children).
+- **Every phone needs the new build.** A phone on an older build keeps showing entries that were deleted on an updated phone, and deletes at once with no way back.
+
+**A daily backup on the phone.** This is item 2 of section 3.
+- Once a day, when the app is opened, it saves a complete copy of its database next to the original and reads the copy back before keeping it. It keeps the newest 7 daily copies and the first copy of each of the last 5 weeks. A copy is also saved before joining a shared log, before a restore, and on request.
+- Settings > Data > Backups on this iPhone lists the copies. Tapping one shows what restoring it would bring back, child by child, before anything is changed.
+- Restoring never replaces the database. It puts back entries and appointments that are in the copy and no longer exist, and a child that is gone with them, as ordinary changes that then sync to the other phones. Everything logged since stays. On request it also puts changed entries back as they were.
+- The copies stay on the phone. They protect against a mistake or a fault that sync spreads to every phone. They do not protect against losing the phone: for that there is iCloud and the iPhone's own backup. Sending a copy to your own server is still open.
+- A child that someone else shared and has since stopped sharing is not restored from a copy and is removed from the copies. Restoring a shared log needs full access.
+
+**One of the security limits is closed.** A deleted child's entries, appointments and export are no longer given out to direct requests, on the server and on the phone. Three remain. Their details stay in the private report.
+
+**VoiceOver and keyboard.**
+- Every button, field and switch has a name and says its state. The time wheels, which could only be dragged, are adjustable controls: a swipe up or down in VoiceOver, or the arrow keys, changes the hour, minute or day.
+- A sheet or a question takes the focus, keeps it, and gives it back to what opened it. The page behind cannot be reached while it is open. Every sheet has a Close button.
+- Messages such as "Bottle saved", "Undo is available" and "Enter an amount" are read out. A message with Undo stays while its button has the focus.
+- Home and Plan used to rebuild themselves every 20 seconds, which sends a screen reader back to the top. They now change only what differs.
+- Each trend chart has a sentence with its range, lowest, highest, average and today's value.
+- Colours were adjusted so that text and outlines reach the contrast they need in both themes. Small controls take a tap on a 44-point area, the page can be pinched larger, and animations stop when the phone asks for reduced motion.
+- **This has not been tried with VoiceOver on a real iPhone.** It was checked with an automated checker (axe-core) on every screen and sheet in both themes, and by reading the names and roles that the browser hands to a screen reader. Those checks find missing names, wrong roles, lost focus and low contrast. They cannot tell whether the order and the wording feel right when listened to. Someone should spend ten minutes with VoiceOver on before this is called done.
+
+**The flow of the screens.** These change where things are, not what is stored. `baby_tracker/CHANGELOG.md` has the full list.
+- Home is now: what is in progress, the Log buttons, then reminders and the next appointment, then Today. The buttons no longer move when a reminder card appears. Bottle, Diaper and Sleep are larger buttons that also say how long it has been, so the separate "Since last" section is gone. The Bottle button counts from the last bottle; the tile it replaces counted from the last feed of either kind.
+- A new bottle starts with the last bottle's amount and contents, and the first chip is "Same as last". This saves typing, and it means a different amount has to be corrected before saving.
+- A diaper shows the colours only for Dirty or Both.
+- A form that was changed asks before it is closed by a tap outside, a swipe, the x or Escape.
+- Undo stays for 8 seconds instead of 5.
+- The dot in the corner can be tapped and says the state in words. In the iPhone app it is amber while changes wait for iCloud.
+- "Start today's plan" offers a wake-up logged today, or the time set by hand last time, as a one-tap start.
+- Summary leaves out the Tummy time tile when none was logged in the last month.
+- Settings is in four groups: Family and sharing, Preferences, Reminders, Data and backups.
+- One fault found on the way and fixed: an entry tapped in History right after someone else changed it could open an older copy, and saving was then refused.
+
+**How this was checked.**
+
+| What | Result |
+|---|---|
+| Server tests | 69 pass (61 before), 1 skipped as before. |
+| Phone logic tests, on Linux with a stand-in for Apple's iCloud types | 168 checks pass (115 before). They cover deleting and restoring, the roles, the 30-day removal, a delete and an edit meeting from two phones, and the backups: making, keeping, looking, restoring, and what is refused. The Swift code of this branch has not been compiled on the Mac yet. |
+| Upgrade test: a database made by build 8 opened by this code | 13 checks pass. |
+| Browser tests of the screens | `ui.test.js` 28, `bin.test.js` 13 (undo and Recently deleted), `backup.test.js` 11 (the backup screens, with the phone's answers stood in for), `flow.test.js` 47 (the flow changes), `a11y.test.js` 65 in the light theme and 65 in the dark (screen reader and keyboard use, with axe-core). |
+
+**What is not checked.** Everything section 5 lists as unchecked still is: real iCloud, the widget on a Home Screen, notifications, and taps by a person. In addition: VoiceOver itself, as said above. The daily backup's trigger (the app coming to the front) and the copy made when joining a shared log are a few lines in files that only compile on a Mac. The backup itself has not run on an iPhone, only on Linux and in the phone tests. Restoring from a copy on one phone and watching the entries arrive on another needs two real phones.
