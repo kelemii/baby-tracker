@@ -199,5 +199,218 @@ check((try! LocalStore.shared.one("SELECT 1 FROM babies WHERE id = 42")) == nil,
 check(count(.shared, "entries") == ownBefore && a.waiting > 0, "own log is kept and queued to upload")
 check(try! a.pending().deletes.isEmpty, "and nothing is queued for deletion")
 
+// ---------- two people saving the same entry on one log ----------
+func row(_ db: LocalStore, _ table: String, _ id: Int64) -> [String: Any]? { try! db.one("SELECT * FROM \(table) WHERE id = ?", [id]) }
+AppMode.userID = "me"
+r = call("POST", "entries", ["baby_id": copied, "type": "sleep", "start": now - 600_000, "end": NSNull(), "data": ["wakes": []]])
+let night = (r.body as! [String: Any])["id"] as! Int64, seenAt = (r.body as! [String: Any])["updated_at"] as! Int64
+r = call("PUT", "entries/\(night)", ["data": ["wakes": [["start": now - 300_000, "end": now - 240_000]]], "seen": seenAt])
+check(r.status == 200 && (r.body as! [String: Any])["updated_at"] as! Int64 > seenAt, "a save from an up-to-date screen goes through")
+r = call("PUT", "entries/\(night)", ["end": now, "data": ["wakes": []], "seen": seenAt])
+check(r.status == 409, "a save from a screen that missed a change is refused")
+check((LocalAPI.storedDict(row(.shared, "entries", night)!["data"])["wakes"] as? [Any])?.count == 1, "so the wake someone else logged is still there")
+check(call("PUT", "entries/\(night)", ["end": now]).status == 200, "a screen that sends no version still saves")
+r = call("POST", "babies", ["name": "Second"])
+let second = (r.body as! [String: Any])["id"] as! Int64
+check(call("PUT", "entries/\(night)", ["baby_id": second, "note": "x"]).status == 400
+      && row(.shared, "entries", night)!["baby_id"] as? Int64 == copied, "an entry can't be moved to another child")
+check(call("PUT", "entries/\(night)", ["baby_id": copied, "note": "x"]).status == 200, "sending its own child changes nothing")
+
+// what a time window returns
+_ = call("POST", "entries", ["baby_id": second, "type": "sleep", "start": now - 9_000_000, "end": now - 8_000_000])   // over before
+_ = call("POST", "entries", ["baby_id": second, "type": "sleep", "start": now - 7_000_000, "end": now - 1000])        // ends inside
+_ = call("POST", "entries", ["baby_id": second, "type": "tummy", "start": now - 6_000_000, "end": NSNull()])          // still running
+_ = call("POST", "entries", ["baby_id": second, "type": "diaper", "start": now - 500, "data": ["kind": "wet"]])       // inside
+let window = call("GET", "entries?baby_id=\(second)&from=\(now - 5000)").body as! [[String: Any]]
+check(window.map { $0["type"] as! String } == ["diaper", "tummy", "sleep"], "a day's list has what started, ended or is still running in it, newest first")
+check((call("GET", "entries?baby_id=\(second)&from=\(now - 5000)&type=sleep&to=\(now)").body as! [Any]).count == 1, "and can be narrowed by kind and end")
+
+// importing again only has to look at the days the file covers
+_ = call("POST", "import", ["baby_id": second, "entries": [["type": "diaper", "start": now - 500, "data": ["kind": "wet"]],
+                                                           ["type": "diaper", "start": "\(now - 400)", "data": ["kind": "dry"]]]])
+let reimport = call("POST", "import", ["baby_id": second, "entries": [["type": "diaper", "start": "\(now - 400)", "data": ["kind": "dry"]],
+                                                                      ["type": "bath", "start": now - 300]]]).body as! [String: Any]
+check(reimport["added"] as? Int == 1 && reimport["duplicates"] as? Int == 1, "an import still skips what is already there")
+
+// export: exact times, and text that can't break the file
+try! LocalStore.shared.run("INSERT INTO entries (id, baby_id, type, start, end, data, note, created_by, created_at, updated_at) VALUES (777, ?, 'note', 1780000000001, 1780000000001, '{}', ?, ?, 1, 1)",
+                           [second, "line one\r\nline two", "=cmd"])
+let exported = try! String(contentsOf: LocalAPI.exportCSV(babyID: second), encoding: .utf8)
+check(exported.contains("777,note,2026-05-28T20:26:40.001Z,2026-05-28T20:26:40.001Z,{},\"line one\r\nline two\",'=cmd\r\n"), "an export keeps every millisecond and quotes a note with a line break")
+_ = call("DELETE", "entries/777")
+
+// details that aren't JSON (they could arrive from another phone) don't stop the app
+try! LocalStore.shared.run("INSERT INTO entries (id, baby_id, type, start, end, data, created_at, updated_at) VALUES (778, ?, 'feed', ?, ?, 'not json', 1, 1)", [second, now + 1000, now + 1000])
+try! LocalStore.shared.run("INSERT INTO entries (id, baby_id, type, start, end, data, created_at, updated_at) VALUES (779, ?, 'growth', ?, ?, '{\"weight\":', 1, 1)", [second, now + 1000, now + 1000])
+check(call("GET", "state?baby_id=\(second)").status == 200 && call("GET", "entries?baby_id=\(second)").status == 200, "an entry with broken details doesn't blank the app")
+_ = call("DELETE", "entries/778"); _ = call("DELETE", "entries/779")
+check(call("PUT", "schedule/\(second)", ["pet": NSNull()]).status == 400 && call("PUT", "schedule/\(second)", ["bedtime": "19:30\n"]).status == 400
+      && call("PUT", "schedule/\(second)", ["bedtime": NSNull()]).status == 200, "plan settings take only the plan's own settings, exactly written")
+
+// add only, with the id written oddly
+AppMode.userID = "grandma"
+try! a.setShared("baby-\(copied)", owner: "someone", writable: true, addOnly: true)
+try! LocalStore.shared.run("UPDATE entries SET author = 'mum' WHERE id = ?", [night])
+check(call("DELETE", "entries/%20\(night)").status == 403 && row(.shared, "entries", night) != nil, "add only can't get round the check with an oddly written id")
+check(call("PUT", "entries/%20\(night)", ["note": "x"]).status == 403, "nor for a change")
+try! LocalStore.shared.run("DELETE FROM sync_zones")
+
+// removing a deleted child for good
+try! LocalStore.shared.run("UPDATE babies SET deleted_at = 1 WHERE id = ?", [second])
+_ = call("GET", "state")
+check(row(.shared, "babies", second) != nil, "showing the log never removes a deleted child for good")
+check(try! LocalAPI.purgeDeleted() && row(.shared, "babies", second) == nil && count(.shared, "entries") > 0, "sync does, 30 days after it was deleted")
+
+// ---------- two phones change the same things ----------
+func phone(_ tag: String) -> (LocalStore, SyncStore) {
+    let db = LocalStore(url: URL(fileURLWithPath: LocalStore.fileURL.path + "." + tag), readOnly: false)
+    return (db, SyncStore(db: db))
+}
+/// Uploads what is waiting on a phone, as iCloud would take it.
+func push(_ s: SyncStore) -> [CKRecord] {
+    let recs = try! s.pending().saves.compactMap { s.record(for: $0) }
+    try! s.saved(recs)
+    return recs
+}
+func entryData(_ db: LocalStore, _ id: Int64) -> [String: Any] { LocalAPI.storedDict(row(db, "entries", id)!["data"]) }
+let (xdb, x) = phone("x"), (ydb, y) = phone("y")
+let began = now - 3_600_000
+try! xdb.run("INSERT INTO babies (id, name, created_at, settings) VALUES (5, 'Mia', 1, '{\"naps\":3}')")
+try! xdb.run("INSERT INTO entries (id, baby_id, type, start, end, data, created_at, updated_at) VALUES (50, 5, 'sleep', ?, NULL, '{\"wakes\":[]}', ?, ?)", [began, began, began])
+try! y.apply(push(x), deletions: [])
+check(count(ydb, "entries") == 1 && x.waiting == 0 && y.waiting == 0, "two phones start with the same sleep")
+check(x.record(for: CKRecord.ID(recordName: "e50", zoneID: SyncStore.zoneID("baby-5"))) == nil, "an entry with no change waiting is never uploaded again")
+
+// one adds a note; the other, not having seen that, ends the sleep
+try! xdb.run("UPDATE entries SET note = 'restless', updated_at = ? WHERE id = 50", [now - 1000])
+try! ydb.run("UPDATE entries SET end = ?, updated_at = ? WHERE id = 50", [now, now])
+try! y.apply(push(x), deletions: [])
+var e = row(ydb, "entries", 50)!
+check(e["note"] as? String == "restless" && e["end"] as? Int64 == now && e["updated_at"] as? Int64 == now, "a note from one phone and an end time from the other are both kept")
+check(y.waiting == 1, "and the merged entry still goes up")
+try! x.apply(push(y), deletions: [])
+e = row(xdb, "entries", 50)!
+check(e["note"] as? String == "restless" && e["end"] as? Int64 == now && x.waiting == 0 && y.waiting == 0, "the first phone ends up with the same")
+
+// one marks the bottles rinsed, the other changes the plan
+try! xdb.run("UPDATE babies SET settings = '{\"naps\":3,\"rinsed_at\":123}' WHERE id = 5")
+try! ydb.run("UPDATE babies SET settings = '{\"naps\":2,\"bedtime\":\"19:00\"}' WHERE id = 5")
+try! y.apply(push(x), deletions: [])
+try! x.apply(push(y), deletions: [])
+let plan = LocalAPI.storedDict(row(xdb, "babies", 5)!["settings"])
+check((plan["rinsed_at"] as? NSNumber)?.intValue == 123 && (plan["naps"] as? NSNumber)?.intValue == 2 && plan["bedtime"] as? String == "19:00"
+      && (LocalAPI.storedDict(row(ydb, "babies", 5)!["settings"]) as NSDictionary).isEqual(plan), "plan settings changed on two phones are merged setting by setting")
+
+// each logs a wake in the same night
+let wake1 = began + 600_000, wake2 = began + 1_200_000
+try! xdb.run("UPDATE entries SET data = ? WHERE id = 50", ["{\"wakes\":[{\"start\":\(wake1),\"end\":\(wake1 + 60_000)}]}"])
+try! ydb.run("UPDATE entries SET data = ? WHERE id = 50", ["{\"wakes\":[{\"start\":\(wake2)}]}"])
+try! y.apply(push(x), deletions: [])
+try! x.apply(push(y), deletions: [])
+var wakes = entryData(xdb, 50)["wakes"] as? [[String: Any]] ?? []
+check(wakes.count == 2 && (wakes.first?["start"] as? NSNumber)?.int64Value == wake1 && (entryData(ydb, 50)["wakes"] as? [Any])?.count == 2, "two wakes logged on two phones are both kept")
+// one ends the second wake while the other removes the first
+try! xdb.run("UPDATE entries SET data = ? WHERE id = 50", ["{\"wakes\":[{\"start\":\(wake1),\"end\":\(wake1 + 60_000)},{\"start\":\(wake2),\"end\":\(wake2 + 5000)}]}"])
+try! ydb.run("UPDATE entries SET data = ? WHERE id = 50", ["{\"wakes\":[{\"start\":\(wake2)}]}"])
+try! y.apply(push(x), deletions: [])
+try! x.apply(push(y), deletions: [])
+wakes = entryData(xdb, 50)["wakes"] as? [[String: Any]] ?? []
+check(wakes.count == 1 && (wakes.first?["end"] as? NSNumber)?.int64Value == wake2 + 5000 && (entryData(ydb, 50)["wakes"] as? [Any])?.count == 1, "ending one wake and removing another both hold")
+
+// the same field on both: the later change
+try! xdb.run("UPDATE entries SET note = 'first' WHERE id = 50")
+Thread.sleep(forTimeInterval: 0.05)
+try! ydb.run("UPDATE entries SET note = 'second' WHERE id = 50")
+try! y.apply(push(x), deletions: [])
+try! x.apply(push(y), deletions: [])
+check(row(xdb, "entries", 50)!["note"] as? String == "second" && row(ydb, "entries", 50)!["note"] as? String == "second" && x.waiting + y.waiting == 0, "when both change the same field the later change wins on both phones")
+try! ydb.run("UPDATE entries SET note = 'earlier' WHERE id = 50")
+Thread.sleep(forTimeInterval: 0.05)
+try! xdb.run("UPDATE entries SET note = 'later' WHERE id = 50")
+try! y.apply(push(x), deletions: [])
+check(row(ydb, "entries", 50)!["note"] as? String == "later" && y.waiting == 0, "whichever phone uploads first")
+
+// deleted on one phone, edited on the other
+try! xdb.run("INSERT INTO entries (id, baby_id, type, start, end, data, created_at, updated_at) VALUES (52, 5, 'note', ?, ?, '{}', 1, 1)", [now, now])
+try! y.apply(push(x), deletions: [])
+try! ydb.run("DELETE FROM entries WHERE id = 52")
+Thread.sleep(forTimeInterval: 0.05)
+try! xdb.run("UPDATE entries SET note = 'still needed' WHERE id = 52")
+try! y.apply(push(x), deletions: [])
+check(row(ydb, "entries", 52)?["note"] as? String == "still needed" && (try! y.pending().deletes.isEmpty), "an entry edited after someone else deleted it comes back")
+
+// ---------- what arrives from other phones is checked ----------
+try! xdb.run("INSERT INTO babies (id, name, created_at) VALUES (6, 'Leo', 1)")
+try! xdb.run("INSERT INTO entries (id, baby_id, type, start, end, data, created_at, updated_at) VALUES (60, 6, 'note', ?, ?, '{}', 1, 1)", [now, now])
+_ = push(x)
+let theirZone = SyncStore.zoneID("baby-5", owner: "someone")
+func arriving(_ name: String, _ type: String, _ values: [String: Any], zone: CKRecordZone.ID = theirZone, modified: Int64 = now + 60_000) -> CKRecord {
+    let rec = CKRecord(recordType: type, recordID: CKRecord.ID(recordName: name, zoneID: zone))
+    for (k, v) in values {
+        if let text = v as? String { rec.encryptedValues["v_" + k] = text } else if let n = v as? Int64 { rec.encryptedValues["v_" + k] = n }
+    }
+    rec["modified"] = modified
+    return rec
+}
+let five: Int64 = 5, six: Int64 = 6
+try! x.apply([
+    arriving("e60", "Entry", ["baby_id": five, "type": "note", "start": now, "end": now, "note": "taken"]),       // another child's entry
+    arriving("e61", "Entry", ["baby_id": six, "type": "note", "start": now, "end": now]),                        // into another child
+    arriving("b6", "Baby", ["name": "Gone", "deleted_at": Int64(1)]),                                             // another child
+    arriving("s-prefs", "Setting", ["value": "{\"volume\":\"x\"}"]),                                              // the household's settings
+    arriving("e62", "Entry", ["baby_id": five, "type": "<img src=x>", "start": now, "end": now]),                 // not a kind of entry
+    arriving("e63", "Entry", ["baby_id": five, "type": "note"]),                                                  // no time
+    arriving("e64", "Entry", ["baby_id": five, "type": "note", "start": Int64(12), "end": Int64(12)]),            // a time in 1970
+    arriving("e65", "Entry", ["baby_id": five, "type": "note", "start": now, "end": now, "data": "[1]"]),         // details that aren't an object
+    arriving("e66", "Entry", ["baby_id": five, "type": "pumping", "start": now, "end": now, "data": "{\"ml\":90}"]), // from a newer version
+    arriving("b5", "Baby", ["name": "Mia", "settings": "not json", "created_at": Int64.min]),
+    arriving("e67", "Entry", ["baby_id": five, "type": "note", "start": now, "end": now, "created_at": Int64.max, "updated_at": Int64.min]),
+], deletions: [CKRecord.ID(recordName: "e60", zoneID: theirZone), CKRecord.ID(recordName: "b6", zoneID: theirZone)])
+check(row(xdb, "entries", 60)?["baby_id"] as? Int64 == 6 && row(xdb, "entries", 60)?["note"] is NSNull && row(xdb, "entries", 61) == nil
+      && row(xdb, "babies", 6)?["name"] as? String == "Leo" && row(xdb, "babies", 6)?["deleted_at"] is NSNull,
+      "a record in one child's log can't change or delete another child's")
+check(count(xdb, "settings") == 0, "nor the household's settings")
+check(row(xdb, "entries", 62) == nil && row(xdb, "entries", 63) == nil && row(xdb, "entries", 64) == nil, "records the screens couldn't show are left out")
+check(row(xdb, "entries", 65)?["data"] as? String == "{}" && row(xdb, "babies", 5)?["settings"] as? String == "{}", "broken details arrive empty")
+check(row(xdb, "entries", 66)?["type"] as? String == "pumping", "and the rest of the batch still arrives, also a kind a newer version added")
+check(row(xdb, "babies", 5)?["created_at"] as? Int64 == 0 && row(xdb, "entries", 67)?["updated_at"] as? Int64 == 0
+      && (row(xdb, "entries", 67)?["created_at"] as? Int64 ?? 0) < LocalAPI.maxMS, "times that would overflow a sum are brought into range")
+
+// ---------- view only: what was changed anyway is undone ----------
+try! y.setShared("baby-5", owner: "someone", writable: false)
+try! ydb.run("UPDATE entries SET note = 'not allowed' WHERE id = 50")
+try! ydb.run("INSERT INTO entries (id, baby_id, type, start, end, data, created_at, updated_at) VALUES (51, 5, 'note', ?, ?, '{}', 1, 1)", [now, now])
+let held = try! y.pending(shared: true)
+check(held.saves.isEmpty && held.refused == [theirZone] && y.waiting == 2, "view-only changes are not uploaded, and not forgotten either")
+check(Set(y.changes(in: theirZone).map(\.recordName)) == ["e50", "e51"], "they are listed")
+try! y.revert(CKRecord.ID(recordName: "e50", zoneID: theirZone),
+              to: arriving("e50", "Entry", ["baby_id": five, "type": "sleep", "start": began, "end": now, "note": "the owner's", "data": "{}"], modified: 5))
+try! y.revert(CKRecord.ID(recordName: "e51", zoneID: theirZone), to: nil)
+try! y.revert(CKRecord.ID(recordName: "b5", zoneID: theirZone), to: nil)
+check(row(ydb, "entries", 50)?["note"] as? String == "the owner's" && row(ydb, "entries", 51) == nil && y.waiting == 0, "the owner's version comes back and what was added goes")
+check(row(ydb, "babies", 5) != nil, "never the child itself")
+check(!(try! y.setShared("baby-5", owner: "somebody else")), "the same child can't be taken from a second person")
+
+// ---------- iCloud lost its copy, or belongs to someone else now ----------
+try! x.reupload(zone: "baby-5")
+let again = try! x.pending().saves.map(\.recordName)
+check(again.contains("b5") && again.contains("e50") && !again.contains("e60") && row(xdb, "entries", 50) != nil, "after an iCloud data reset the child's log is kept and sent again")
+check((try! xdb.one("SELECT modified FROM sync_outbox WHERE name = 'e52'"))?["modified"] as? Int64 == row(xdb, "entries", 52)?["updated_at"] as? Int64,
+      "stamped with when each entry was really changed")
+try! x.apply([arriving("e52", "Entry", ["baby_id": five, "type": "note", "start": now, "end": now, "note": "newer in iCloud"], zone: SyncStore.zoneID("baby-5"))], deletions: [])
+check(row(xdb, "entries", 52)?["note"] as? String == "newer in iCloud", "so a newer copy in iCloud is not overwritten by it")
+let kept = count(xdb, "entries")
+try! x.otherAccount()
+try! y.otherAccount()
+check(count(xdb, "entries") == kept && x.waiting == 0 && x.neverSynced, "another iCloud account: the log stays on the phone and nothing is uploaded by itself")
+check(count(ydb, "babies") == 0 && y.sharedZones().isEmpty, "and children other people shared are removed until they invite again")
+
+// ---------- the widget's view of the database ----------
+let widget = LocalStore(url: URL(fileURLWithPath: LocalStore.fileURL.path + ".x"), readOnly: true)
+check(((try? widget.one("SELECT COUNT(*) AS n FROM entries"))??["n"] as? Int64) == kept && (try? widget.run("DELETE FROM entries")) == nil
+      && count(xdb, "entries") == kept, "the widget can read the log but not change it")
+let missing = LocalStore(url: URL(fileURLWithPath: LocalStore.fileURL.path + ".none"), readOnly: true)
+check((try? missing.query("SELECT 1")) == nil && !FileManager.default.fileExists(atPath: LocalStore.fileURL.path + ".none"), "and makes no database of its own when there is none")
+
 print(fails == 0 ? "ALL PASSED" : "\(fails) FAILED")
 exit(fails == 0 ? 0 : 1)

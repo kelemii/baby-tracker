@@ -16,7 +16,11 @@ struct LocalScreen: View {
         }
         .onAppear { CloudSync.shared.start() }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { CloudSync.shared.start() }
+            if phase == .active {
+                CloudSync.shared.start()
+                // shows anything sync has to say (see Coordinator.watchCloud)
+                NotificationCenter.default.post(name: CloudSync.changed, object: nil)
+            }
         }
     }
 }
@@ -64,11 +68,23 @@ struct LocalWebView: UIViewRepresentable {
         func watchCloud() {
             cloudObserver = NotificationCenter.default.addObserver(forName: CloudSync.changed, object: nil, queue: .main) { [weak self] _ in
                 self?.web?.evaluateJavaScript("if (typeof refresh === 'function' && document.getElementById('sheetWrap').hidden && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) refresh();", completionHandler: nil)
+                self?.showNotice()
             }
         }
 
         deinit {
             if let cloudObserver { NotificationCenter.default.removeObserver(cloudObserver) }
+        }
+
+        /// Something sync did that the person has to know about (changes of
+        /// theirs that were undone), shown once, when the app is in front.
+        private func showNotice() {
+            let text = AppMode.notice
+            guard !text.isEmpty, let web, web.window != nil, UIApplication.shared.applicationState == .active else { return }
+            AppMode.notice = ""
+            let alert = UIAlertController(title: nil, message: text, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            if !present(alert, from: web) { AppMode.notice = text }
         }
 
         @objc func pulledToRefresh(_ sender: UIRefreshControl) {
@@ -86,7 +102,22 @@ struct LocalWebView: UIViewRepresentable {
                     decisionHandler(.cancel)
                     let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                         .queryItems?.first(where: { $0.name == "baby_id" })?.value.flatMap { Int64($0) }
-                    if let id, let file = try? LocalAPI.exportCSV(babyID: id) { share(file) }
+                    guard let id else { return }
+                    // a long log takes a moment to write out: not on the main thread
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let file = try? LocalAPI.exportCSV(babyID: id)
+                        DispatchQueue.main.async { [weak self] in
+                            if let file { self?.share(file) }
+                        }
+                    }
+                    return
+                }
+                // The import template: offered as a file. Opened like a page it
+                // would take the place of the app's screen, with no way back.
+                if url.pathExtension.lowercased() == "csv" {
+                    decisionHandler(.cancel)
+                    if let file = LocalWeb.root?.appendingPathComponent(url.lastPathComponent),
+                       FileManager.default.fileExists(atPath: file.path) { share(file) }
                     return
                 }
                 return decisionHandler(.allow)

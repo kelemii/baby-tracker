@@ -37,12 +37,14 @@ struct BabyTrackerApp: App {
                 // Anything logged in the app shows on the widget once you leave it.
                 WidgetCenter.shared.reloadAllTimelines()
                 Self.scheduleRefresh()
-                // a little time after leaving to reschedule reminders for what was just logged
+                // a little time after leaving to reschedule reminders for what was just logged,
+                // and to upload it: the others should see it now, not when iOS next gets round to it
                 let app = UIApplication.shared
                 let task = BackgroundTime()
                 task.id = app.beginBackgroundTask { MainActor.assumeIsolated { task.end() } }
                 Task {
                     await Reminders.refresh()
+                    await CloudSync.shared.flush()
                     task.end()
                 }
             default:

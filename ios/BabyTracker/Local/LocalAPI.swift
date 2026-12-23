@@ -3,6 +3,10 @@ import Foundation
 /// The add-on's /api routes, answered on the phone from LocalStore. A port of
 /// baby_tracker/app/server.py: same paths, same checks, same answers, so the
 /// bundled web screens work unchanged. Keep the two in step.
+///
+/// Where the phone differs on purpose: ids are random, an entry can't be moved
+/// to another child (each child's log is a separate iCloud zone), and children
+/// deleted 30 days ago are removed by CloudSync, not while answering a request.
 enum LocalAPI {
     struct Reply {
         var status: Int
@@ -40,8 +44,9 @@ enum LocalAPI {
         ["id": "f14", "name": "Blueberries, mashed", "unit": "tbsp", "kcal": 5],
         ["id": "f15", "name": "Puffs", "unit": "piece", "kcal": 0.5],
     ]
-    static let timeRE = try! NSRegularExpression(pattern: "^([01]\\d|2[0-3]):[0-5]\\d$")
-    static let dateRE = try! NSRegularExpression(pattern: "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$")
+    // \A and \z: the whole text ("$" would also match before a final line break)
+    static let timeRE = try! NSRegularExpression(pattern: "\\A([01][0-9]|2[0-3]):[0-5][0-9]\\z")
+    static let dateRE = try! NSRegularExpression(pattern: "\\A[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])\\z")
 
     /// Who is logging, as others see it.
     static var user: String { AppMode.userName }
@@ -127,14 +132,16 @@ enum LocalAPI {
         var baby: Int64?, row: [String: Any]?
         switch name {
         case "entries", "appointments":
-            if let first = args.first, let id = Int64(first) {
+            if let first = args.first {
+                // read the id exactly as the route will, or the two could disagree about which row is meant
+                let id = try asInt(first, "id")
                 row = try db.one("SELECT * FROM \(name) WHERE id = ?", [id])
                 baby = row?["baby_id"] as? Int64
             } else {
                 baby = try? asInt(b["baby_id"], "baby_id")
             }
         case "import": baby = try? asInt(b["baby_id"], "baby_id")
-        case "babies", "restore", "schedule": baby = args.first.flatMap { Int64($0) }
+        case "babies", "restore", "schedule": baby = try args.first.map { try asInt($0, "id") }
         default: break
         }
         func no(_ why: String) -> Reply { Reply(status: 403, body: ["error": why]) }
@@ -155,13 +162,15 @@ enum LocalAPI {
             if !me.isEmpty, row["author"] as? String == me { return nil }
             // whoever is looking after the baby can end a running sleep (or log a wake in it)
             if name == "entries", method == "PUT", row["end"] is NSNull, timerTypes.contains(row["type"] as? String ?? ""),
-               Set(b.keys).isSubset(of: ["id", "baby_id", "end", "data"]) { return nil }
+               Set(b.keys).isSubset(of: ["id", "baby_id", "end", "data", "seen"]) { return nil }
             return refused
         case "import": return nil
         case "schedule": return Set(b.keys).isSubset(of: ["rinsed_at", "wake_today"]) ? nil : refused
         default: return refused
         }
     }
+
+    static let changedMessage = "Someone else just changed this. It has been updated here: check it and try again."
 
     static func nowMS() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
@@ -379,7 +388,11 @@ enum LocalAPI {
         var p = try householdPrefs()
         if let shared = try sharedPets().first {
             for k in petKeys { p.removeValue(forKey: k) }
-            p.merge(shared.pet) { _, new in new }
+            // the pet's own fields and nothing else, each as this app would have saved it:
+            // they come from a log other people can write to
+            if let v = shared.pet["pet_time"] as? String, matches(timeRE, v) { p["pet_time"] = v }
+            if let v = shared.pet["pet_name"] as? String, case let name = clean(v, max: 30), !name.isEmpty { p["pet_name"] = name }
+            if let v = number(shared.pet["pet_fed_at"]), v > 0, v < Double(maxMS) { p["pet_fed_at"] = Int64(v) }
         }
         return p
     }
@@ -400,20 +413,29 @@ enum LocalAPI {
 
     // MARK: routes
 
-    static func purgeDeleted() throws {
+    /// Removes for good the children deleted more than 30 days ago; true if
+    /// any were. With iCloud this removes them everywhere, so only CloudSync
+    /// calls it, when this phone is up to date (see CloudSync.purge). Never
+    /// from the widget.
+    @discardableResult
+    static func purgeDeleted() throws -> Bool {
+        var any = false
         for r in try db.query("SELECT id FROM babies WHERE deleted_at IS NOT NULL AND deleted_at<?", [nowMS() - keepDeletedMS]) {
             let id = r["id"] as! Int64
             if try sharedAccess(id) != nil { continue } // the owner removes it
             try db.transaction { run in
+                // still deleted: it may have been restored a moment ago
+                guard try run.one("SELECT 1 FROM babies WHERE id=? AND deleted_at IS NOT NULL", [id]) != nil else { return }
                 try run("DELETE FROM entries WHERE baby_id=?", [id])
                 try run("DELETE FROM appointments WHERE baby_id=?", [id])
                 try run("DELETE FROM babies WHERE id=?", [id])
+                any = true
             }
         }
+        return any
     }
 
     static func state(_ p: [String: String]) throws -> [String: Any] {
-        try purgeDeleted()
         let babies: [[String: Any]] = try db.query("SELECT * FROM babies WHERE deleted_at IS NULL ORDER BY created_at, id").map {
             var d = babyDict($0)
             if let access = try sharedAccess($0["id"] as! Int64) {
@@ -425,7 +447,7 @@ enum LocalAPI {
             "SELECT b.id, b.name, b.deleted_at, (SELECT COUNT(*) FROM entries e WHERE e.baby_id=b.id) AS n " +
             "FROM babies b WHERE b.deleted_at IS NOT NULL ORDER BY b.deleted_at DESC").map {
             ["id": $0["id"]!, "name": $0["name"]!, "deleted_at": $0["deleted_at"]!,
-             "restore_until": ($0["deleted_at"] as! Int64) + keepDeletedMS, "entries": $0["n"]!]
+             "restore_until": ($0["deleted_at"] as! Int64) &+ keepDeletedMS, "entries": $0["n"]!]
         }
         var babyID: Int64? = nil
         if let s = p["baby_id"], !s.isEmpty { babyID = try asInt(s, "baby_id") }
@@ -437,8 +459,8 @@ enum LocalAPI {
             for t in ["feed", "diaper", "sleep", "bath"] {
                 last[t] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type=? AND end IS NOT NULL ORDER BY start DESC LIMIT 1", [id, t]))
             }
-            last["bottle"] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL AND json_extract(data,'$.method')='bottle' ORDER BY start DESC LIMIT 1", [id]))
-            last["weight"] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type='growth' AND json_extract(data,'$.weight') IS NOT NULL ORDER BY start DESC LIMIT 1", [id]))
+            last["bottle"] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL AND CASE WHEN json_valid(data) THEN json_extract(data,'$.method') END='bottle' ORDER BY start DESC LIMIT 1", [id]))
+            last["weight"] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type='growth' AND CASE WHEN json_valid(data) THEN json_extract(data,'$.weight') END IS NOT NULL ORDER BY start DESC LIMIT 1", [id]))
             appts = try db.query("SELECT * FROM appointments WHERE baby_id=? AND start>=? ORDER BY start LIMIT 50", [id, nowMS() - 3_600_000])
         }
         return ["babies": babies, "deleted_babies": deleted, "baby_id": babyID.map { $0 as Any } ?? NSNull(),
@@ -448,16 +470,32 @@ enum LocalAPI {
     }
 
     static func entries(_ p: [String: String]) throws -> [Any] {
+        let baby = try asInt(p["baby_id"], "baby_id")
         var sql = "SELECT * FROM entries WHERE baby_id=?"
-        var args: [Any?] = [try asInt(p["baby_id"], "baby_id")]
+        var args: [Any?] = [baby]
         if let f = p["from"], !f.isEmpty {
+            // also entries that started earlier but were still running at `from`.
+            // Written as three lookups: "start>=? OR end IS NULL OR end>=?" in one
+            // makes SQLite read the child's whole log on every refresh.
+            // (The + keeps SQLite on the index that finds each kind quickly.)
             let v = try asInt(f, "from")
-            sql += " AND (start>=? OR end IS NULL OR end>=?)"; args += [v, v]
+            var more = "", extra: [Any?] = []
+            if let t = p["to"], !t.isEmpty { more += " AND +start<?"; extra.append(try asInt(t, "to")) }
+            if let t = p["type"], !t.isEmpty { more += " AND +type=?"; extra.append(t) }
+            sql = "SELECT * FROM entries WHERE id IN ("
+                + "SELECT id FROM entries WHERE baby_id=? AND start>=?\(more.replacingOccurrences(of: "+", with: "")) "
+                + "UNION SELECT id FROM entries WHERE baby_id=? AND end IS NULL\(more) "
+                + "UNION SELECT id FROM entries WHERE baby_id=? AND end>=?\(more))"
+            let first: [Any?] = [baby, v], running: [Any?] = [baby]
+            args = first + extra
+            args += running + extra
+            args += first + extra
+        } else {
+            if let t = p["to"], !t.isEmpty { sql += " AND start<?"; args.append(try asInt(t, "to")) }
+            if let t = p["type"], !t.isEmpty { sql += " AND type=?"; args.append(t) }
         }
-        if let t = p["to"], !t.isEmpty { sql += " AND start<?"; args.append(try asInt(t, "to")) }
-        if let t = p["type"], !t.isEmpty { sql += " AND type=?"; args.append(t) }
         let limit = try asInt(p["limit"] ?? "2000", "limit")
-        sql += " ORDER BY start DESC LIMIT ?"; args.append(max(1, min(limit, 10000)))
+        sql += " ORDER BY start DESC, id DESC LIMIT ?"; args.append(max(1, min(limit, 10000)))
         return try db.query(sql, args).map(entryDict)
     }
 
@@ -479,16 +517,25 @@ enum LocalAPI {
             return Reply(status: 404, body: ["error": "not found"])
         }
         var b = body
+        // `seen`: the entry's updated_at as the screen had it. If someone changed
+        // the entry since, saving would silently undo their change.
+        if let seen = b.removeValue(forKey: "seen"), !(seen is NSNull),
+           let at = cur["updated_at"] as? Int64, at != (try asInt(seen, "seen")) {
+            return Reply(status: 409, body: ["error": changedMessage])
+        }
         if b["data"] != nil, b["type"] == nil { b["type"] = cur["type"] }
         var e = try cleanEntry(b, partial: true)
+        if let bid = e.removeValue(forKey: "baby_id") as? Int64, bid != cur["baby_id"] as? Int64 {
+            throw BadRequest(try babyExists(bid) ? "an entry can't be moved to another child" : "unknown baby")
+        }
         guard !e.isEmpty else { throw BadRequest("nothing to update") }
-        if let bid = e["baby_id"] as? Int64, try !babyExists(bid) { throw BadRequest("unknown baby") }
         let start = e["start"] as? Int64 ?? cur["start"] as! Int64
         var end: Int64? = e.keys.contains("end") ? (e["end"] ?? nil) as? Int64 : cur["end"] as? Int64
         let type = e["type"] as? String ?? cur["type"] as! String
         if end == nil, !timerTypes.contains(type) { end = start; e["end"] = start }
         if let end, end < start { throw BadRequest("end is before start") }
-        e["updated_at"] = nowMS()
+        // always later than before, so `seen` can tell any two versions apart
+        e["updated_at"] = max(nowMS(), (cur["updated_at"] as? Int64 ?? 0) + 1)
         let keys = Array(e.keys)
         try db.run("UPDATE entries SET \(keys.map { "\($0)=?" }.joined(separator: ", ")) WHERE id=?",
                    keys.map { e[$0] ?? nil } + [id])
@@ -509,7 +556,11 @@ enum LocalAPI {
         func key(_ type: String, _ start: Int64, _ data: String, _ note: String?) -> String {
             "\(type)|\(start)|\(canonical(data))|\(type == "note" ? note ?? "" : "")"
         }
-        var seen = Set(try db.query("SELECT type,start,data,note FROM entries WHERE baby_id=?", [babyID]).map {
+        // an entry can only repeat one that starts at the same time, so only the
+        // stored entries within the file's own span of time are read
+        let starts = items.compactMap { try? asInt(($0 as? [String: Any])?["start"], "start") }   // read as cleanEntry will
+        var seen = Set(try db.query("SELECT type,start,data,note FROM entries WHERE baby_id=? AND start BETWEEN ? AND ?",
+                                    [babyID, starts.min() ?? 0, starts.max() ?? 0]).map {
             key($0["type"] as! String, $0["start"] as! Int64, $0["data"] as? String ?? "{}", $0["note"] as? String)
         })
         var rows: [[Any?]] = [], errors: [[String: Any]] = [], dupes = 0
@@ -579,13 +630,14 @@ enum LocalAPI {
             deletedAt = nowMS()
             try db.run("UPDATE babies SET deleted_at=? WHERE id=?", [deletedAt, id])
         }
-        return ok(["ok": true, "restore_until": deletedAt! + keepDeletedMS])
+        return ok(["ok": true, "restore_until": deletedAt! &+ keepDeletedMS])
     }
 
     static func restoreBaby(_ idText: String) throws -> Reply {
         let id = try asInt(idText, "id")
         guard try db.one("SELECT 1 FROM babies WHERE id=?", [id]) != nil else { return Reply(status: 404, body: ["error": "not found"]) }
-        try db.run("UPDATE babies SET deleted_at=NULL WHERE id=?", [id])
+        // only if it is deleted: a change to the child that changes nothing would still be uploaded
+        try db.run("UPDATE babies SET deleted_at=NULL WHERE id=? AND deleted_at IS NOT NULL", [id])
         return ok(["ok": true])
     }
 
@@ -661,6 +713,8 @@ enum LocalAPI {
                                                 "naps": (0, 6), "solid_meals": (0, 4), "rinse_after": (5, 720)]
         for (k, v) in b {
             if v is NSNull || (v as? String) == "" {
+                // only the plan's own settings: the shared pet reminder is also kept in here
+                guard ranges[k] != nil || ["bedtime", "bath", "rinsed_at", "wake_today"].contains(k) else { throw BadRequest("unknown setting \(k)") }
                 cur.removeValue(forKey: k)
             } else if k == "bedtime" || k == "bath" {
                 guard let s = v as? String, matches(timeRE, s) else { throw BadRequest("\(k) must look like 19:30") }
@@ -722,18 +776,29 @@ enum LocalAPI {
     /// The CSV file the add-on's Export gives, written to a temporary file.
     static func exportCSV(babyID: Int64) throws -> URL {
         let baby = try db.one("SELECT name FROM babies WHERE id=?", [babyID])
+        // Looked at scalar by scalar: to Swift a Windows line break ("\r\n") is one
+        // character, equal to neither "\r" nor "\n", and a comma followed by an
+        // accent is not ",".
         func cell(_ s: String) -> String {
-            s.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
+            s.unicodeScalars.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) ? "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : s
         }
         func text(_ v: Any?) -> String {
             let s = v as? String ?? ""
-            return ["=", "+", "-", "@", "\t", "\r"].contains(String(s.prefix(1))) ? "'" + s : s
+            guard let first = s.unicodeScalars.first else { return s }
+            return ["=", "+", "-", "@", "\t", "\r"].contains(first) ? "'" + s : s
         }
+        // One formatter for the whole file (one per cell took seconds on a long
+        // log), and the milliseconds written from the whole number: as a fraction
+        // of a second about half of them come out one millisecond early.
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.timeZone = TimeZone(identifier: "UTC")
+        f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
         func iso(_ v: Any?) -> String {
-            guard let ms = v as? Int64 else { return "" }
-            let f = ISO8601DateFormatter()
-            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            return f.string(from: Date(timeIntervalSince1970: Double(ms) / 1000))
+            guard let ms = v as? Int64, ms >= 0, ms < 253_402_300_800_000 else { return "" }
+            let part = ms % 1000
+            return f.string(from: Date(timeIntervalSince1970: Double(ms / 1000))) + "." + String(repeating: "0", count: 3 - String(part).count) + "\(part)Z"
         }
         var lines = ["id,type,start_utc,end_utc,details,note,logged_by"]
         for r in try db.query("SELECT * FROM entries WHERE baby_id=? ORDER BY start", [babyID]) {
@@ -743,7 +808,10 @@ enum LocalAPI {
         let name = (baby?["name"] as? String ?? "export").lowercased()
             .replacingOccurrences(of: "[^a-z0-9]+", with: "-", options: .regularExpression)
             .trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        // earlier exports are not left lying around
+        let exports = FileManager.default.temporaryDirectory.appendingPathComponent("exports", isDirectory: true)
+        try? FileManager.default.removeItem(at: exports)
+        let dir = exports.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent("naplet-\(name.isEmpty ? "export" : name).csv")
         try (lines.joined(separator: "\r\n") + "\r\n").write(to: url, atomically: true, encoding: .utf8)
