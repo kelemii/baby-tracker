@@ -1,6 +1,6 @@
 # Naplet 2.0: review of security, stability and performance
 
-Reviewed in December 2026: the iPhone app (version 2.0), its iCloud sync, the widget, the web screens and the Home Assistant add-on. The fixes are on the branch `review-2.0`, starting from commit `84d7bbe` (add-on 1.15.1, app build 8). Nothing was merged to `main`, installed on a phone, uploaded to TestFlight, or changed in CloudKit Console or App Store Connect.
+Reviewed in December 2026: the iPhone app (version 2.0), its iCloud sync, the widget, the web screens and the Home Assistant add-on. The fixes are on the branch `review-2.0`, starting from commit `84d7bbe` (add-on 1.15.1, app build 8). Nothing was merged to `main`, installed on a phone, uploaded to TestFlight, or changed in CloudKit Console or App Store Connect. (Section 8 describes what happened after the review: more work on a second branch, and the merge of both into `main`.)
 
 ## 1. Verdict
 
@@ -167,7 +167,7 @@ So that the list above is not the whole picture: every stored value is put into 
 
 ## 8. Added after the review: undo, Recently deleted, backups, VoiceOver and the flow of the screens
 
-This work is on the branch `claude/relaxed-noether-mcwlpw`, which starts from the end of `review-2.0`. It is add-on 1.16.0 and app build 10. Like the review, nothing of it was merged to `main`, uploaded to TestFlight, or changed in CloudKit Console. Commit `f03049f` of it was installed on Jeremy's own phone on 22 December as a development build, at his request; the Settings menu and the scroll fix described below came after that and are not in that build. `baby_tracker/CHANGELOG.md` lists every change in behaviour.
+This work is on the branch `claude/relaxed-noether-mcwlpw`, which starts from the end of `review-2.0`. It is add-on 1.16.0 and app build 10. On 23 December, at Jeremy's request, the branch (with the review's fixes under it) was merged into `main` as a fast-forward to commit `0bea4d2`, after that commit had been installed on his own phone as a development build and he had looked at it there. It has not been uploaded to TestFlight, and nothing was changed in CloudKit Console. The upload should wait until the new field is deployed to the production schema: without it, the real iCloud refuses an entry that was deleted. `baby_tracker/CHANGELOG.md` lists every change in behaviour.
 
 **This branch adds one iCloud field, and that is permanent.** An entry's "deleted at" time is stored in iCloud as the encrypted field `v_deleted_at` of the Entry record. The schema-seed value in `CloudSync.swift` is therefore now `ok-2`. Before a build from this branch goes to TestFlight, a build installed from Xcode has to run once (that teaches the development iCloud the field), and the schema then has to be deployed to production in CloudKit Console. Once deployed, a field cannot be removed. The branch `review-2.0` does not have this field and can still be released by itself first.
 
