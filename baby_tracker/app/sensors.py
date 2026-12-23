@@ -242,9 +242,14 @@ class Sensors:
                 state_class="measurement", icon="mdi:eye-outline"))
 
             # today totals
+            # started today, or started earlier and still running at midnight: three
+            # lookups instead of one "a OR b OR c" that reads every entry of the baby
             today = [dict(r) for r in self.query(
-                "SELECT * FROM entries WHERE baby_id=? AND (start>=? OR end IS NULL OR end>=?)",
-                (b["id"], midnight, midnight))]
+                "SELECT * FROM entries WHERE id IN ("
+                "SELECT id FROM entries WHERE baby_id=? AND start>=? "
+                "UNION SELECT id FROM entries WHERE baby_id=? AND end IS NULL "
+                "UNION SELECT id FROM entries WHERE baby_id=? AND end>=?) ORDER BY start, id",
+                (b["id"], midnight, b["id"], b["id"], midnight))]
             for r in today:
                 r["data"] = loads(r["data"])
             started = [r for r in today if r["start"] >= midnight]

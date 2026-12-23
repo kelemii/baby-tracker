@@ -265,6 +265,135 @@ class InputChecks(unittest.TestCase):
         self.assertEqual(call("POST", "/api/appointments", {"baby_id": self.baby, "title": "x", "start": 5})[0], 400)
 
 
+class TwoPeopleOneEntry(unittest.TestCase):
+    """A save says which version of the entry the screen had ("seen"). One made
+    from a screen that is behind is refused, not allowed to undo the other."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.baby = new_baby("Shared")
+
+    def sleep(self):
+        return call("POST", "/api/entries", {"baby_id": self.baby, "type": "sleep", "start": T0, "end": None,
+                                             "data": {"wakes": []}})[2]
+
+    def test_a_save_from_a_screen_that_is_behind_is_refused(self):
+        e = self.sleep()
+        wake = {"wakes": [{"start": T0 + HOUR, "end": T0 + HOUR + 60000}]}
+        status, _, mum = call("PUT", f"/api/entries/{e['id']}", {"data": wake, "seen": e["updated_at"]})
+        self.assertEqual(status, 200)
+        self.assertGreater(mum["updated_at"], e["updated_at"])
+        # the other phone still shows the sleep without the wake, and stops it
+        status, _, out = call("PUT", f"/api/entries/{e['id']}", {"end": T0 + 2 * HOUR, "data": {"wakes": []},
+                                                                  "seen": e["updated_at"]})
+        self.assertEqual(status, 409)
+        self.assertIn("Someone else", out["error"])
+        stored = call("GET", f"/api/entries?baby_id={self.baby}&type=sleep")[2]
+        stored = [x for x in stored if x["id"] == e["id"]][0]
+        self.assertEqual(len(stored["data"]["wakes"]), 1)
+        self.assertIsNone(stored["end"])
+        # after looking again it goes through
+        status, _, out = call("PUT", f"/api/entries/{e['id']}", {"end": T0 + 2 * HOUR, "seen": stored["updated_at"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(len(out["data"]["wakes"]), 1)
+
+    def test_two_saves_in_the_same_millisecond_are_still_told_apart(self):
+        e = self.sleep()
+        first = call("PUT", f"/api/entries/{e['id']}", {"note": "a", "seen": e["updated_at"]})[2]
+        second = call("PUT", f"/api/entries/{e['id']}", {"note": "b", "seen": first["updated_at"]})[2]
+        self.assertGreater(first["updated_at"], e["updated_at"])
+        self.assertGreater(second["updated_at"], first["updated_at"])
+
+    def test_a_save_without_a_version_works_as_before(self):
+        e = self.sleep()
+        call("PUT", f"/api/entries/{e['id']}", {"note": "one"})
+        status, _, out = call("PUT", f"/api/entries/{e['id']}", {"note": "two"})
+        self.assertEqual((status, out["note"]), (200, "two"))
+        self.assertEqual(call("PUT", f"/api/entries/{e['id']}", {"note": "x", "seen": "soon"})[0], 400)
+
+    def test_many_saves_at_once_from_the_same_version_let_exactly_one_through(self):
+        e = self.sleep()
+        results = []
+
+        def save(i):
+            results.append(call("PUT", f"/api/entries/{e['id']}", {"note": f"n{i}", "seen": e["updated_at"]})[0])
+        threads = [threading.Thread(target=save, args=(i,)) for i in range(12)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual(sorted(results), [200] + [409] * 11)
+
+
+class ADaysEntries(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.baby = new_baby("Window")
+        add = lambda **e: call("POST", "/api/entries", {"baby_id": cls.baby, **e})[2]["id"]  # noqa: E731
+        cls.before = add(type="sleep", start=T0 - 9 * HOUR, end=T0 - 8 * HOUR)
+        cls.into = add(type="sleep", start=T0 - 7 * HOUR, end=T0 + 1000)
+        cls.running = add(type="tummy", start=T0 - 6 * HOUR, end=None)
+        cls.a = add(type="diaper", start=T0 + 5000, data={"kind": "wet"})
+        cls.b = add(type="diaper", start=T0 + 5000, data={"kind": "dirty"})
+
+    def test_what_started_ended_or_is_still_running_in_the_window(self):
+        got = [e["id"] for e in call("GET", f"/api/entries?baby_id={self.baby}&from={T0}")[2]]
+        self.assertEqual(got, [self.b, self.a, self.running, self.into])  # newest first; same moment: newest id first
+        got = [e["id"] for e in call("GET", f"/api/entries?baby_id={self.baby}&from={T0}&to={T0 + 5000}")[2]]
+        self.assertEqual(got, [self.running, self.into])
+        got = [e["id"] for e in call("GET", f"/api/entries?baby_id={self.baby}&from={T0}&type=sleep")[2]]
+        self.assertEqual(got, [self.into])
+        self.assertEqual(len(call("GET", f"/api/entries?baby_id={self.baby}")[2]), 5)
+        self.assertEqual(len(call("GET", f"/api/entries?baby_id={self.baby}&from={T0}&limit=2")[2]), 2)
+
+    def test_a_day_is_looked_up_not_searched_for(self):
+        """With years of entries, the lists the screens ask for every few seconds
+        must not read the whole log."""
+        def plan(sql, args):
+            return " | ".join(r["detail"] for r in server.q("EXPLAIN QUERY PLAN " + sql, args))
+        day = plan("SELECT * FROM entries WHERE id IN ("
+                   "SELECT id FROM entries WHERE baby_id=? AND start>=? AND start<? "
+                   "UNION SELECT id FROM entries WHERE baby_id=? AND end IS NULL AND +start<? "
+                   "UNION SELECT id FROM entries WHERE baby_id=? AND end>=? AND +start<?) "
+                   "ORDER BY start DESC, id DESC LIMIT ?", (1, T0, T0 + 1, 1, T0 + 1, 1, T0, T0 + 1, 2000))
+        self.assertNotIn("SCAN entries", day)
+        self.assertIn("ix_entries_baby_start (baby_id=? AND start>? AND start<?)", day)
+        self.assertIn("ix_entries_baby_end (baby_id=? AND end=?)", day)
+        self.assertIn("ix_entries_baby_end (baby_id=? AND end>?)", day)
+        active = plan("SELECT * FROM entries WHERE baby_id=? AND end IS NULL ORDER BY start", (1,))
+        self.assertIn("ix_entries_baby_end", active)
+        last = plan("SELECT * FROM entries WHERE baby_id=? AND type=? AND end IS NOT NULL ORDER BY start DESC LIMIT 1",
+                    (1, "bath"))
+        self.assertIn("ix_entries_baby_type_start", last)
+
+
+class SmallServerFixes(unittest.TestCase):
+    def test_a_unit_that_is_not_text_is_ignored_not_a_crash(self):
+        status, _, prefs = call("PUT", "/api/prefs", {"volume": [], "weight": {"a": 1}})
+        self.assertEqual(status, 200)
+        self.assertIn(prefs["volume"], ("oz", "ml"))
+
+    def test_a_restore_that_gets_in_first_beats_removal_for_good(self):
+        baby = new_baby("Back")
+        call("POST", "/api/entries", {"baby_id": baby, "type": "note", "start": T0, "note": "keep"})
+        drop_baby(baby)
+        cutoff = server.now_ms() + 1
+        # the purge has picked this baby; before it removes it, someone restores it
+        self.assertEqual(call("POST", f"/api/restore/{baby}")[0], 200)
+        self.assertFalse(server.remove_baby(baby, "test", before=cutoff))
+        self.assertEqual(len(call("GET", f"/api/entries?baby_id={baby}")[2]), 1)
+        drop_baby(baby)
+        self.assertTrue(server.remove_baby(baby, "test", before=server.now_ms() + 1))
+
+    def test_import_still_skips_what_is_already_there(self):
+        baby = new_baby("Imp")
+        items = [{"type": "diaper", "start": T0 + i * HOUR, "data": {"kind": "wet"}} for i in range(5)]
+        self.assertEqual(call("POST", "/api/import", {"baby_id": baby, "entries": items})[2]["added"], 5)
+        more = items[1:3] + [{"type": "diaper", "start": T0 + 9 * HOUR, "data": {"kind": "wet"}}]
+        out = call("POST", "/api/import", {"baby_id": baby, "entries": more})[2]
+        self.assertEqual((out["added"], out["duplicates"]), (1, 2))
+
+
 class DeletingABaby(unittest.TestCase):
     """Deleting hides a baby and keeps it for 30 days; only Home Assistant can
     remove it for good, and only after that."""

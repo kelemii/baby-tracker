@@ -119,6 +119,10 @@ _db.executescript(
         updated_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS ix_entries_baby_start ON entries(baby_id, start);
+    -- "the last feed/diaper/bath/weight" without reading back through every other entry
+    CREATE INDEX IF NOT EXISTS ix_entries_baby_type_start ON entries(baby_id, type, start);
+    -- running timers (end IS NULL), and entries that ended after a given time
+    CREATE INDEX IF NOT EXISTS ix_entries_baby_end ON entries(baby_id, end, start);
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT);
     CREATE TABLE IF NOT EXISTS appointments (
         id INTEGER PRIMARY KEY,
@@ -419,6 +423,8 @@ def clean_entry(body, partial=False):
     return out
 
 
+CHANGED = "Someone else just changed this. It has been updated here: check it and try again."
+
 # Everything the app can change belongs to a baby that has not been deleted.
 LIVE = "baby_id IN (SELECT id FROM babies WHERE deleted_at IS NULL)"
 
@@ -438,16 +444,30 @@ def purge_deleted(force=False):
     if not force and time.time() - _last_purge < 3600:
         return
     _last_purge = time.time()
-    for r in q("SELECT id FROM babies WHERE deleted_at IS NOT NULL AND deleted_at<?", (now_ms() - KEEP_DELETED_MS,)):
-        remove_baby(r["id"], "30 days after it was deleted")
+    cutoff = now_ms() - KEEP_DELETED_MS
+    for r in q("SELECT id FROM babies WHERE deleted_at IS NOT NULL AND deleted_at<?", (cutoff,)):
+        remove_baby(r["id"], "30 days after it was deleted", before=cutoff)
 
 
-def remove_baby(baby_id, why):
-    n = q("SELECT COUNT(*) AS n FROM entries WHERE baby_id=?", (baby_id,), one=True)["n"]
-    tx([("DELETE FROM entries WHERE baby_id=?", (baby_id,)),
-        ("DELETE FROM appointments WHERE baby_id=?", (baby_id,)),
-        ("DELETE FROM babies WHERE id=?", (baby_id,))])
+def remove_baby(baby_id, why, before=None):
+    """Removes a deleted baby for good. Whether it is (still) deleted is checked in
+    the same transaction as the removal, so a restore that got in first wins.
+    Returns False if nothing was removed."""
+    still = "id=? AND deleted_at IS NOT NULL" + ("" if before is None else " AND deleted_at<?")
+    args = (baby_id,) if before is None else (baby_id, before)
+    with _lock:
+        try:
+            if _db.execute(f"SELECT 1 FROM babies WHERE {still}", args).fetchone() is None:
+                return False
+            n = _db.execute("DELETE FROM entries WHERE baby_id=?", (baby_id,)).rowcount
+            _db.execute("DELETE FROM appointments WHERE baby_id=?", (baby_id,))
+            _db.execute("DELETE FROM babies WHERE id=?", (baby_id,))
+            _db.commit()
+        except Exception:
+            _db.rollback()
+            raise
     print(f"removed baby {baby_id} and {n} entries for good ({why})", flush=True)
+    return True
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -702,17 +722,31 @@ class Handler(BaseHTTPRequestHandler):
         sql = "SELECT * FROM entries WHERE baby_id=?"
         args = [baby_id]
         if p.get("from"):
-            # include entries that started earlier but were still running at `from`
-            sql += " AND (start>=? OR end IS NULL OR end>=?)"
+            # Also entries that started earlier but were still running at `from`.
+            # Written as three lookups: "start>=? OR end IS NULL OR end>=?" in one
+            # makes SQLite read the baby's whole log on every refresh of every phone.
             f = as_int(p["from"], "from")
-            args += [f, f]
-        if p.get("to"):
-            sql += " AND start<?"
-            args.append(as_int(p["to"], "to"))
-        if p.get("type"):
-            sql += " AND type=?"
-            args.append(p["type"])
-        sql += " ORDER BY start DESC LIMIT ?"
+            more, margs = "", []
+            if p.get("to"):
+                more += " AND +start<?"
+                margs.append(as_int(p["to"], "to"))
+            if p.get("type"):
+                more += " AND +type=?"
+                margs.append(p["type"])
+            # (the + keeps SQLite on the index that finds each kind quickly)
+            sql = ("SELECT * FROM entries WHERE id IN ("
+                   f"SELECT id FROM entries WHERE baby_id=? AND start>=?{more.replace('+', '')} "
+                   f"UNION SELECT id FROM entries WHERE baby_id=? AND end IS NULL{more} "
+                   f"UNION SELECT id FROM entries WHERE baby_id=? AND end>=?{more})")
+            args = [baby_id, f, *margs, baby_id, *margs, baby_id, f, *margs]
+        else:
+            if p.get("to"):
+                sql += " AND start<?"
+                args.append(as_int(p["to"], "to"))
+            if p.get("type"):
+                sql += " AND type=?"
+                args.append(p["type"])
+        sql += " ORDER BY start DESC, id DESC LIMIT ?"
         args.append(max(1, min(as_int(p.get("limit", 2000), "limit"), 10000)))
         self.send_json([entry_dict(r) for r in q(sql, args)])
 
@@ -751,8 +785,7 @@ class Handler(BaseHTTPRequestHandler):
         with _import_lock:  # one import at a time, so two can't both add the same entries
             if not baby_exists(baby_id):
                 raise BadRequest("unknown baby")
-            seen = {key(r["type"], r["start"], r["data"], r["note"]) for r in
-                    q("SELECT type,start,data,note FROM entries WHERE baby_id=?", (baby_id,))}
+            cleaned = []
             for i, item in enumerate(items):
                 try:
                     if not isinstance(item, dict):
@@ -764,6 +797,15 @@ class Handler(BaseHTTPRequestHandler):
                     if len(errors) < 200:  # enough to show; the count below is complete
                         errors.append({"index": i, "error": str(err)})
                     continue
+                cleaned.append(e)
+            # an entry can only repeat one that starts at the same time, so only the
+            # stored entries within the file's own span of time need to be read
+            seen = set()
+            if cleaned:
+                seen = {key(r["type"], r["start"], r["data"], r["note"]) for r in
+                        q("SELECT type,start,data,note FROM entries WHERE baby_id=? AND start BETWEEN ? AND ?",
+                          (baby_id, min(e["start"] for e in cleaned), max(e["start"] for e in cleaned)))}
+            for e in cleaned:
                 k = key(e["type"], e["start"], e.get("data", "{}"), e.get("note"))
                 if k in seen:
                     dupes += 1
@@ -782,6 +824,11 @@ class Handler(BaseHTTPRequestHandler):
         cur = q(f"SELECT * FROM entries WHERE id=? AND {LIVE}", (entry_id,), one=True)
         if cur is None:
             return self.send_json({"error": "not found"}, 404)
+        # "seen": the entry's updated_at as the screen had it. If someone has
+        # changed the entry since, saving would silently undo their change.
+        seen = body.pop("seen", None) if isinstance(body, dict) else None
+        if seen is not None and cur["updated_at"] is not None and cur["updated_at"] != as_int(seen, "seen"):
+            return self.send_json({"error": CHANGED}, 409)
         if "data" in body:  # details are checked against the entry's type
             body.setdefault("type", cur["type"])
         e = clean_entry(body, partial=True)
@@ -795,9 +842,24 @@ class Handler(BaseHTTPRequestHandler):
             end = e["end"] = start  # only sleep and tummy time can be running
         if end is not None and end < start:
             raise BadRequest("end is before start")
-        e["updated_at"] = now_ms()
+        # always later than before, so "seen" can tell any two versions apart
+        e["updated_at"] = max(now_ms(), (cur["updated_at"] or 0) + 1)
         cols = ", ".join(f"{k}=?" for k in e)
-        x(f"UPDATE entries SET {cols} WHERE id=?", (*e.values(), entry_id))
+        if seen is None:
+            x(f"UPDATE entries SET {cols} WHERE id=?", (*e.values(), entry_id))
+        else:
+            # only if it is still the version that was checked above (another
+            # request can come in between)
+            with _lock:
+                try:
+                    changed = _db.execute(f"UPDATE entries SET {cols} WHERE id=? AND updated_at IS ?",
+                                          (*e.values(), entry_id, cur["updated_at"])).rowcount
+                    _db.commit()
+                except Exception:
+                    _db.rollback()
+                    raise
+            if not changed:
+                return self.send_json({"error": CHANGED}, 409)
         self.send_json(entry_dict(q("SELECT * FROM entries WHERE id=?", (entry_id,), one=True)))
 
     def api_delete_entries(self, p, entry_id):
@@ -846,7 +908,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": "a baby can only be removed for good from Home Assistant"}, 403)
             if row["deleted_at"] is None:
                 raise BadRequest("delete the baby first; after that it can be removed for good")
-            remove_baby(baby_id, f"by {who}")
+            if not remove_baby(baby_id, f"by {who}"):  # restored a moment ago by someone else
+                raise BadRequest("delete the baby first; after that it can be removed for good")
             return self.send_json({"ok": True})
         deleted_at = row["deleted_at"]
         if deleted_at is None:
@@ -871,7 +934,7 @@ class Handler(BaseHTTPRequestHandler):
         prefs = get_prefs()
         allowed = {"volume": {"oz", "ml"}, "weight": {"lb", "kg"}, "length": {"in", "cm"}, "temp": {"F", "C"}}
         for k, opts in allowed.items():
-            if b.get(k) in opts:
+            if isinstance(b.get(k), str) and b[k] in opts:
                 prefs[k] = b[k]
         for k in ("formula_kcal_oz", "breastmilk_kcal_oz"):
             if k in b:
@@ -929,11 +992,11 @@ class Handler(BaseHTTPRequestHandler):
     def api_put_schedule(self, p, baby_id):
         """Per-baby plan settings. Keys set to null go back to the age-based default."""
         baby_id = as_int(baby_id, "id")
+        b = self.body()  # read first: a slow upload must not sit between reading the settings and saving them
         r = q("SELECT settings FROM babies WHERE id=? AND deleted_at IS NULL", (baby_id,), one=True)
         if r is None:
             return self.send_json({"error": "not found"}, 404)
         cur = stored_json(r["settings"], {})
-        b = self.body()
         ranges = {"wake_window": (10, 600), "nap_min": (10, 300), "feed_interval": (60, 480),
                   "naps": (0, 6), "solid_meals": (0, 4), "rinse_after": (5, 720)}
         for k, v in b.items():
