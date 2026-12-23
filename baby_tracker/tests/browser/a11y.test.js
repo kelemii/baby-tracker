@@ -309,23 +309,23 @@ for (const from of [process.env.AXE_CORE && path.join(process.env.AXE_CORE, 'axe
   const setPage = async (id, ready) => { await page.click('[data-tab="settings"]'); await page.click(`[data-set="${id}"]`); await page.waitForSelector(ready); };
   await tab('settings', '[data-set]');
   await audit('Settings');
-  await page.focus('[data-set="prefs"]'); await key('Enter');
-  await page.waitForSelector('#units');
-  check(await page.evaluate(() => document.activeElement?.id === 'setTitle' && document.activeElement.textContent === 'Units and calories'), 'opening a page of Settings puts focus on its title, which is read out');
-  await audit('Settings: Units and calories');
+  check(await page.evaluate(() => [...document.querySelectorAll('#units [role="radiogroup"]')].map((g) => g.getAttribute('aria-label')).join() === 'volume,weight,length,Temperature'), 'each pair of units on the Settings tab is a named group');
+  await page.focus('[data-set="calories"]'); await key('Enter');
+  await page.waitForSelector('#nutrition');
+  check(await page.evaluate(() => document.activeElement?.id === 'setTitle' && document.activeElement.textContent === 'Calories'), 'opening a page of Settings puts focus on its title, which is read out');
+  await audit('Settings: Calories');
   await page.focus('#setBack'); await key('Enter');
   await page.waitForSelector('[data-set]');
-  check(await isActive('[data-set="prefs"]'), 'and going back puts it on the line that led there');
+  check(await isActive('[data-set="calories"]'), 'and going back puts it on the line that led there');
   await setPage('reminders', '#pet');
   await audit('Settings: Reminders');
   await setPage('data', '#importBtn');
   await audit('Settings: Data and backups');
-  await setPage('family', '[data-baby]');
-  await audit('Settings: Family and sharing');
+  await tab('settings', '[data-baby]');
   await sheet('Edit baby', click('[data-baby]'), '#sheet input[name="birth"]');
   await sheet('Delete baby (typed question)', async () => { await page.click('[data-baby]'); await page.click('#delBaby'); }, '#typedName');
-  await sheet('Phone app', click('#phoneBtn'), '#sheet .sheet-foot');
-  await setPage('prefs', '#foodsBtn');
+  await sheet('Phone app', click('[data-set="phone"]'), '#sheet .sheet-foot');
+  await setPage('calories', '#foodsBtn');
   await sheet('Solid foods', click('#foodsBtn'));
   await sheet('Edit a food', async () => { await page.click('#foodsBtn'); await page.click('#sheet [data-food]'); }, '#foodForm');
   await setPage('data', '#importBtn');
@@ -384,8 +384,9 @@ for (const from of [process.env.AXE_CORE && path.join(process.env.AXE_CORE, 'axe
   // ---------------------------------------------------------------- zoom, motion
   const smallFields = () => page.evaluate(() => [...document.querySelectorAll('input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]), select, textarea')].filter((i) => parseFloat(getComputedStyle(i).fontSize) < 16).map((i) => i.outerHTML.slice(0, 90)));
   check(!/maximum-scale|user-scalable/.test(await page.evaluate(() => document.querySelector('meta[name="viewport"]').content)), 'the page can be pinched larger');
-  const small = [];
-  for (const id of ['family', 'prefs', 'reminders', 'data']) {
+  await page.click('[data-tab="settings"]'); await page.waitForSelector('[data-set]');
+  const small = await smallFields();
+  for (const id of ['calories', 'reminders', 'data']) {
     await page.click('[data-tab="settings"]'); await page.click(`[data-set="${id}"]`); await page.waitForSelector('#setTitle');
     small.push(...await smallFields());
   }

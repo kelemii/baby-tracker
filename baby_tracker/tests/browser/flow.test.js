@@ -194,27 +194,33 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
   tiles = await page.evaluate(() => [...document.querySelectorAll('.stat')].map((k) => k.innerText.replace(/\s+/g, ' ')));
   check(tiles.some((t) => /^Tummy time 0m today/i.test(t)), 'once it has been logged (here nine days ago), the tile is there, also on a day without any');
 
-  // ---------------------------------------------------------------- Settings: a menu and four pages
+  // ---------------------------------------------------------------- Settings: babies and units on the tab, a menu for the rest
   await page.click('[data-tab="settings"]'); await page.waitForSelector('[data-set]');
   const menu = await page.evaluate(() => [...document.querySelectorAll('[data-set]')].map((b) => `${b.querySelector('b').textContent}: ${b.querySelector('.muted').textContent}`));
-  check(JSON.stringify(menu.map((m) => m.split(':')[0])) === JSON.stringify(['Family and sharing', 'Units and calories', 'Reminders', 'Data and backups']) && menu[0] === 'Family and sharing: Mia' && /^Units and calories: ml, lb, in, °F$/.test(menu[1]) && /Feed Biscuit at /.test(menu[2]),
-    'Settings opens as a menu of four lines, each saying what is set: ' + menu.join(' | '));
-  check(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight), 'the menu fits on one screen');
+  check(JSON.stringify(menu.map((m) => m.split(':')[0])) === JSON.stringify(['Phone app', 'Calories', 'Reminders', 'Data and backups']) && /^Calories: Formula 20, milk 20 kcal per fl oz$/.test(menu[1]) && /Feed Biscuit at /.test(menu[2]),
+    'Settings has a menu of four lines, each saying what is set: ' + menu.join(' | '));
+  check(await page.evaluate(() => ['#addBaby', '[data-baby]', '#units'].every((x) => document.querySelector(x)) && document.querySelectorAll('#units [role="radiogroup"]').length === 4 && !document.querySelector('#setTitle')),
+    'the babies and the four units are on the Settings tab itself, not behind a line of the menu');
+  check(await page.evaluate(() => { const u = [...document.querySelectorAll('#units > div')].map((d) => d.getBoundingClientRect()); return u[0].top === u[1].top && u[2].top === u[3].top && u[0].left === u[2].left && u[1].left > u[0].right; }),
+    'the units stand two to a row');
   await shot(page, 'flow-8-settings');
   const has = {};
-  for (const [id, title, sels] of [['family', 'Family and sharing', ['#addBaby', '[data-baby]', '#phoneBtn']], ['prefs', 'Units and calories', ['#units', '#nutrition', '#foodsBtn']], ['reminders', 'Reminders', ['#pet']], ['data', 'Data and backups', ['#importBtn', '#scanBtn', 'a[download]']]]) {
+  for (const [id, title, sels] of [['calories', 'Calories', ['#nutrition', '#foodsBtn']], ['reminders', 'Reminders', ['#pet']], ['data', 'Data and backups', ['#importBtn', '#scanBtn', 'a[download]']]]) {
     await page.click(`[data-set="${id}"]`); await page.waitForSelector('#setTitle');
     has[id] = await page.evaluate(([t, list]) => document.querySelector('#setTitle').textContent === t && list.every((x) => document.querySelector(x)) && document.querySelectorAll('[data-set]').length === 0, [title, sels]);
     await shot(page, `flow-8-settings-${id}`);
     await page.click('#setBack'); await page.waitForSelector('[data-set]');
   }
-  check(Object.values(has).every(Boolean), 'each line opens its own page, with everything that was in Settings before, and "Settings" leads back: ' + JSON.stringify(has));
-  await page.click('[data-set="prefs"]'); await page.waitForSelector('#units');
+  check(Object.values(has).every(Boolean), 'each of those lines opens its own page, and "Settings" leads back: ' + JSON.stringify(has));
+  await page.click('[data-set="phone"]'); await page.waitForSelector('#sheetWrap:not([hidden]) .sheet-foot');
+  check(/Phone app/.test(await page.innerText('#sheet h3')) && await page.locator('[data-set]').count() === 4, 'the "Phone app" line opens the list of phones straight away, over the tab');
+  await page.keyboard.press('Escape'); await closed(page);
   await page.click('#units label:has(input[name="volume"][value="oz"])'); await sleep(400);
-  check(await page.evaluate(() => !!document.querySelector('#units') && document.querySelector('#units input[name="volume"]:checked').value === 'oz'), 'changing a setting keeps its page open');
+  check(await page.evaluate(() => document.querySelector('#units input[name="volume"]:checked').value === 'oz' && !!document.querySelector('[data-set]')) && (await api('GET', 'state')).body.prefs.volume === 'oz', 'a unit is changed right there on the tab, and saved');
   await page.click('#units label:has(input[name="volume"][value="ml"])'); await sleep(400);
+  await page.click('[data-set="calories"]'); await page.waitForSelector('#nutrition');
   await page.click('[data-tab="home"]'); await page.click('[data-tab="settings"]'); await page.waitForSelector('[data-set]');
-  check(await page.locator('#setTitle').count() === 0, 'coming back to the Settings tab starts at the menu again');
+  check(await page.locator('#setTitle').count() === 0, 'coming back to the Settings tab from one of its pages starts at the top again');
 
   // ---------------------------------------------------------------- the page behind a sheet stays put
   {
@@ -256,7 +262,7 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
     check(await page.evaluate(() => !document.documentElement.classList.contains('modal')), 'the lock is taken off when everything is closed');
     await page.mouse.move(195, 400); await page.mouse.wheel(0, 100); await sleep(250);
     check(await at() !== y0, 'and the page scrolls again');
-    await page.click('[data-tab="settings"]'); await page.click('[data-set="prefs"]'); await page.click('#foodsBtn'); await page.waitForSelector('#sheetWrap:not([hidden]) h3');
+    await page.click('[data-tab="settings"]'); await page.click('[data-set="calories"]'); await page.click('#foodsBtn'); await page.waitForSelector('#sheetWrap:not([hidden]) h3');
     const inner = await page.evaluate(() => { const s = document.querySelector('#sheet'); return s.scrollHeight > s.clientHeight + 40; });
     if (inner) {
       await sleep(500); // it slides up first

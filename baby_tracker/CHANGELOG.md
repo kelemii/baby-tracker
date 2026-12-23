@@ -1,3 +1,11 @@
+## 1.16.1
+iPhone app: build 11.
+
+- **Time dials: a second swipe no longer goes wrong.** A dial could jump or stop following the finger when it was swiped again while still turning, or just after it had stopped. The dials are now moved by the app itself instead of by the screen's own scrolling, so a finger always takes a dial over from wherever it is. A second flick the same way adds to the first; a finger put on a turning dial stops it; a tap on a turning dial only stops it, and a tap on a still one brings that number to the middle, as before. Hours and minutes still go round.
+- Time dials: "Now" followed straight away by "Done" saves the time now. It could save a time the dials were only passing on their way there.
+- **Settings shows the babies and the units on the tab itself.** Under them is the menu, now with Sharing (in the iPhone app) or Phone app (inside Home Assistant), Calories, Reminders, and Data and backups. Nothing was removed: "Units and calories" became the units on the tab and a Calories page, and "Family and sharing" became the babies on the tab and a Sharing page.
+- **Summary: no tile stands beside an empty space.** With five tiles the last one, Sleep, takes the whole row, with its details to the right of the figure. With six (a baby with tummy time) they stand two to a row as before.
+
 ## 1.16.0
 iPhone app: build 10.
 

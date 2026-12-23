@@ -188,8 +188,8 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
   await A.click('[data-tab="settings"]');
   await sleep(300);
   let settingsImg = await A.locator('img[src="x"]').count();
-  for (const id of ['family', 'prefs', 'reminders', 'data']) { await A.click('[data-tab="settings"]'); await A.click(`[data-set="${id}"]`); await sleep(200); settingsImg += await A.locator('img[src="x"]').count(); }
-  check(settingsImg === 0 && !(await A.evaluate(() => window.pwned)), 'nothing from those records became part of the page (the Settings menu and each of its pages)');
+  for (const id of ['calories', 'reminders', 'data']) { await A.click('[data-tab="settings"]'); await A.click(`[data-set="${id}"]`); await sleep(200); settingsImg += await A.locator('img[src="x"]').count(); }
+  check(settingsImg === 0 && !(await A.evaluate(() => window.pwned)), 'nothing from those records became part of the page (the Settings tab and each of its pages)');
   const strayImg = [];
   for (const tab of ['home', 'plan', 'history', 'summary']) { await A.click(`[data-tab="${tab}"]`); await sleep(400); strayImg.push(await A.locator('img[src="x"], #view i:text-is("x")').count()); }
   check(strayImg.every((c) => c === 0), 'on any tab');

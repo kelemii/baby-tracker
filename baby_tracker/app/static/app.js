@@ -532,18 +532,20 @@ async function renderSummary() {
   const dayList = day < addDays(today, -29) ? await entries(addDays(day, -1), addDays(day, 1)) : list;
   if (S.tab !== 'summary' || S.sumDay !== day) return; // another tab or day was opened meanwhile
   const s = daySummary(dayList, day, addDays(day, 1));
-  const stat = (t, k, v, sub) => `<div class="card stat" data-t="${t}"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
+  // one tile: what it counts, the figure, and a line of details (given in parts, so a
+  // tile that has a whole row to itself can set them out beside the figure)
+  const stat = (t, k, v, ...sub) => `<div class="card stat" data-t="${t}"><div class="kv"><div class="k">${k}</div><div class="v">${v}</div></div><div class="s">${sub.filter(Boolean).map((x) => `<span>${x}</span>`).join('<i> · </i>') || '—'}</div></div>`;
   S.avg7 = averages(list, today, 7); S.avg30 = averages(list, today, 30);
   $('#view').innerHTML = `
     <div class="card daynav" style="margin-top:8px">
       <button class="btn small" id="prevDay" aria-label="Previous day">‹</button><b>${dayLabel(day)}</b>
       <button class="btn small" id="nextDay" aria-label="Next day" ${day >= today ? 'disabled' : ''}>›</button></div>
     <div class="stat-grid" style="margin-top:10px">
-      ${stat('feed', 'Feeds', s.feeds, [s.bottleN && `${s.bottleN} bottle`, s.solids && `${s.solids} solids`].filter(Boolean).join(' · ') || '—')}
+      ${stat('feed', 'Feeds', s.feeds, s.bottleN && `${s.bottleN} bottle`, s.solids && `${s.solids} solids`)}
       ${stat('feed', 'Calories', Math.round(s.kcal), (() => { const t = kcalTarget(); return t.kcal ? `target ~${t.kcal} kcal` : 'kcal (estimate)'; })())}
       ${stat('feed', 'Bottle total', vol(s.bottleMl) || '0', `${s.bottleN} bottle${s.bottleN === 1 ? '' : 's'}`)}
-      ${stat('diaper', 'Diapers', s.diapers, `${s.wet} wet · ${s.dirty} dirty`)}
-      ${stat('sleep', 'Sleep', fmtDur(s.sleepMs), `${s.sleepN} sleep${s.sleepN === 1 ? '' : 's'} · longest ${fmtDur(s.longest)}${s.wakes ? ` · woke ${s.wakes}×` : ''}`)}
+      ${stat('diaper', 'Diapers', s.diapers, `${s.wet} wet`, `${s.dirty} dirty`)}
+      ${stat('sleep', 'Sleep', fmtDur(s.sleepMs), `${s.sleepN} sleep${s.sleepN === 1 ? '' : 's'}`, `longest ${fmtDur(s.longest)}`, s.wakes && `woke ${s.wakes}×`)}
       ${s.tummyMs || list.some((e) => e.type === 'tummy') ? stat('tummy', 'Tummy time', fmtDur(s.tummyMs), day === today ? 'today' : 'that day') : ''}
     </div>
     <h2>Averages</h2>
@@ -559,15 +561,18 @@ async function renderSummary() {
 }
 
 // ---------------------------------------------------------------- settings
-// A short menu, and one page for each line of it: who is in the log and who sees it,
-// how things are shown, what the phone reminds of, and where the data is kept.
+// The Settings tab itself holds what is looked at most: the babies and the units. Under
+// them is a short menu, each line with a page of its own: who sees the log, calories,
+// what the phone reminds of, and where the data is kept.
 const SETTINGS = [
-  { id: 'family', icon: '👶', title: 'Family and sharing', sub: () => S.babies.map((b) => b.name).join(', ') || 'Babies, and who sees the log' },
-  { id: 'prefs', icon: '📏', title: 'Units and calories', sub: () => `${S.prefs.volume}, ${S.prefs.weight}, ${S.prefs.length}, °${S.prefs.temp}` },
+  { id: 'family', icon: '👪', title: 'Sharing', show: () => S.local, sub: () => (baby()?.shared ? 'Shared with you' : 'Who sees the log, and your name') },
+  // (inside Home Assistant there is nobody to share with: the line opens the list of paired phones)
+  { id: 'phone', icon: '📱', title: 'Phone app', show: () => !S.local && !S.direct, sub: () => 'Connect the Naplet iPhone app', open: () => phoneSheet() },
+  { id: 'calories', icon: '🔥', title: 'Calories', sub: () => `Formula ${S.prefs.formula_kcal_oz ?? 20}, milk ${S.prefs.breastmilk_kcal_oz ?? 20} kcal per fl oz` },
   { id: 'reminders', icon: '🔔', title: 'Reminders', sub: () => `${S.prefs.pet_time ? `Feed ${petName()} at ${fmtTime(atTime(startOfDay(Date.now()), S.prefs.pet_time))}` : 'Pet feeding is off'}${native() ? ', notifications on this phone' : ''}` },
   { id: 'data', icon: '💾', title: 'Data and backups', sub: () => (S.local ? S.sync || 'Import, export and backups' : 'Import, scan and export') },
 ];
-// Opens a page of Settings (or the menu, with no id). Focus goes to the page's title,
+// Opens a page of Settings (or the tab itself, with no id). Focus goes to the page's title,
 // and on the way back to the line that led there, so a screen reader carries on from it.
 function settingsGo(id) {
   const from = S.setPage;
@@ -579,29 +584,26 @@ function settingsGo(id) {
 }
 function renderSettings() {
   const seg = (key, opts) => `<div class="seg" role="radiogroup" aria-label="${key === 'temp' ? 'Temperature' : key}">${opts.map(([v, l]) => `<label><input type="radio" name="${key}" value="${v}" ${S.prefs[key] === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
-  const pg = SETTINGS.find((p) => p.id === S.setPage);
-  if (!pg) {
-    $('#view').innerHTML = `<h2>Settings</h2>
-      <div class="card">${SETTINGS.map((p) => `<button type="button" class="settings-row nav-row" data-set="${p.id}">
-        <span class="nav-ico">${emo(p.icon)}</span><span><b>${p.title}</b><div class="muted">${esc(p.sub())}</div></span><span class="chev" aria-hidden="true">›</span></button>`).join('')}</div>`;
-    $$('[data-set]').forEach((b) => (b.onclick = () => settingsGo(b.dataset.set)));
-    return;
-  }
-  const pages = {
-    family: () => `<div class="card">${S.babies.map((b) => `<div class="settings-row"><div><b>${esc(b.name)}</b><div class="muted">${b.birth ? `Born ${esc(new Date(b.birth + 'T00:00').toLocaleDateString())}` : 'No birth date'}</div></div>
+  const menu = SETTINGS.filter((p) => !p.show || p.show());
+  const pg = menu.find((p) => p.id === S.setPage && !p.open);
+  const top = () => `<h2>Settings</h2>
+    <div class="card">${S.babies.map((b) => `<div class="settings-row"><div><b>${esc(b.name)}</b><div class="muted">${b.birth ? `Born ${esc(new Date(b.birth + 'T00:00').toLocaleDateString())}` : 'No birth date'}</div></div>
       <button class="btn small" data-baby="${b.id}" aria-label="Edit ${esc(b.name)}">Edit</button></div>`).join('')}
       <div class="settings-row"><button class="link" id="addBaby">+ Add another baby</button></div></div>
     ${deletedBabiesHtml('h3')}
-    ${sharingCard()}`,
-    prefs: () => `<h3 class="card-h">Units</h3>
-    <div class="card" id="units">
-      <div class="settings-row"><span>Volume</span>${seg('volume', [['oz', 'oz'], ['ml', 'ml']])}</div>
-      <div class="settings-row"><span>Weight</span>${seg('weight', [['lb', 'lb'], ['kg', 'kg']])}</div>
-      <div class="settings-row"><span>Length</span>${seg('length', [['in', 'in'], ['cm', 'cm']])}</div>
-      <div class="settings-row"><span>Temperature</span>${seg('temp', [['F', '°F'], ['C', '°C']])}</div>
+    <h3 class="card-h">Units</h3>
+    <div class="card unit-grid" id="units">
+      <div><span>Volume</span>${seg('volume', [['oz', 'oz'], ['ml', 'ml']])}</div>
+      <div><span>Weight</span>${seg('weight', [['lb', 'lb'], ['kg', 'kg']])}</div>
+      <div><span>Length</span>${seg('length', [['in', 'in'], ['cm', 'cm']])}</div>
+      <div><span>Temperature</span>${seg('temp', [['F', '°F'], ['C', '°C']])}</div>
     </div>
-    <h3 class="card-h">Calories</h3>
-    <div class="card" id="nutrition">
+    <h3 class="card-h">More</h3>
+    <div class="card">${menu.map((p) => `<button type="button" class="settings-row nav-row" data-set="${p.id}">
+      <span class="nav-ico">${emo(p.icon)}</span><span><b>${p.title}</b><div class="muted">${esc(p.sub())}</div></span><span class="chev" aria-hidden="true">›</span></button>`).join('')}</div>`;
+  const pages = {
+    family: () => sharingCard(),
+    calories: () => `<div class="card" id="nutrition">
       <div class="settings-row"><span>Formula<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="formula_kcal_oz" aria-label="Formula, kcal per fl oz" value="${esc(S.prefs.formula_kcal_oz ?? 20)}"></div>
       <div class="settings-row"><span>Milk<div class="muted">kcal per fl oz</div></span><input class="mini" type="number" inputmode="decimal" step="any" name="breastmilk_kcal_oz" aria-label="Milk, kcal per fl oz" value="${esc(S.prefs.breastmilk_kcal_oz ?? 20)}"></div>
       <div class="settings-row"><span>Solid foods<div class="muted">${S.foods.length} foods with calories</div></span><button class="btn small" id="foodsBtn" aria-label="Edit solid foods">Edit</button></div>
@@ -623,11 +625,12 @@ function renderSettings() {
         : `Data is stored on your Home Assistant server and included in its backups.${S.user ? ` Signed in as ${esc(S.user)}.` : ''}`}</span></div>
     </div>`,
   };
-  $('#view').innerHTML = `<button type="button" class="link set-back" id="setBack"><span aria-hidden="true">‹ </span>Settings</button>
+  $('#view').innerHTML = pg ? `<button type="button" class="link set-back" id="setBack"><span aria-hidden="true">‹ </span>Settings</button>
     <h2 id="setTitle">${pg.title}</h2>
-    ${pages[pg.id]()}`;
-  $('#setBack').onclick = () => settingsGo();
-  // (each page has only some of these)
+    ${pages[pg.id]()}` : top();
+  $('#setBack')?.addEventListener('click', () => settingsGo());
+  $$('[data-set]').forEach((b) => (b.onclick = () => { const p = menu.find((x) => x.id === b.dataset.set); if (p.open) p.open(); else settingsGo(p.id); }));
+  // (the tab and each page have only some of these)
   $('#addBaby')?.addEventListener('click', () => babySheet());
   wireDeletedBabies();
   $('#importBtn')?.addEventListener('click', () => importSheet());

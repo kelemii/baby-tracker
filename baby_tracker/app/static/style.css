@@ -190,6 +190,14 @@ h2 { font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacin
 .stat .k { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .stat .v { font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stat .s { font-size: 13px; color: var(--muted); }
+.stat .s i { font-style: normal; }
+/* Tiles go two to a row. With an odd number of them the last one takes a whole row,
+   so none stands beside an empty space: its figure on the left, its details in a
+   column on the right. */
+.stat-grid > .stat:last-child:nth-child(odd) { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.stat-grid > .stat:last-child:nth-child(odd) .s { text-align: right; line-height: 1.5; }
+.stat-grid > .stat:last-child:nth-child(odd) .s span { display: block; }
+.stat-grid > .stat:last-child:nth-child(odd) .s i { display: none; }
 table.week { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
 table.week th { font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; text-align: right; padding: 6px 4px; }
 table.week td { text-align: right; padding: 9px 4px; border-top: 1px solid var(--line); }
@@ -294,6 +302,10 @@ html.keys .toast button:focus-visible { outline-color: var(--toast-accent); }
 .mini.name-in { width: 46%; max-width: 200px; text-align: left; }
 /* a card's own title inside a group of Settings */
 .card-h { font-size: 13px; font-weight: 600; color: var(--muted); margin: 14px 4px 6px; }
+/* Settings: the units, two to a row, each with its name above it */
+.unit-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px 14px; }
+.unit-grid > div > span { display: block; font-size: 13px; color: var(--muted); margin: 0 0 5px 2px; }
+.unit-grid .seg { margin: 0; }
 /* Settings: the menu, and the way back from one of its pages */
 button.settings-row { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--line); font: inherit; color: inherit; text-align: left; padding: 14px 0; cursor: pointer; }
 button.settings-row:last-child { border-bottom: 0; }
@@ -454,13 +466,14 @@ html.keys .tp-other:focus-within, html.keys .scan-other:focus-within > span, htm
   background: var(--card); border-radius: 16px; padding: 0 8px; margin-bottom: 8px;
 }
 .wheel {
-  height: calc(44px * 5); overflow-y: scroll; scrollbar-width: none;
+  height: calc(44px * 5); overflow: hidden;
   padding: calc(44px * 2) 0; box-sizing: border-box; min-width: 72px; position: relative; z-index: 1;
-  overscroll-behavior: contain;
+  /* moved by timepick.js, not scrolled: the finger belongs to the wheel alone */
+  touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
   mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
 }
-.wheel::-webkit-scrollbar { display: none; }
+.wheel-strip { will-change: transform; }
 .wheel-i {
   height: 44px; line-height: 44px; text-align: center;
   font-size: 24px; font-variant-numeric: tabular-nums; color: var(--muted);

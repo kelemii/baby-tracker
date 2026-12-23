@@ -184,13 +184,13 @@ the gap or woke, in which case the gap is logged as a night wake.
 
 ## Calories
 
-- **Bottles** use the calories per fl oz under **Settings → Nutrition**. The default is 20 kcal
+- **Bottles** use the calories per fl oz under **Settings → Calories**. The default is 20 kcal
   per fl oz for both formula and milk; check your formula's label.
 - **Solids**: type each food and tap the closest portion (1 tsp up to ½ cup / 4 oz; these are
   estimates). Tick **Choose from recent foods** to pick from what was eaten in the last 30 days,
   most eaten this week first, with how many times each was eaten this week. Calories fill in from
   the last time the food was logged (scaled to the portion), or else from the food list under
-  **Settings → Nutrition → Solid foods**. If neither has calories, you're asked to add them, but
+  **Settings → Calories → Solid foods**. If neither has calories, you're asked to add them, but
   you don't have to. Calories for a solids entry are saved with it and count toward the day's
   total, so later edits to the food list don't change past days.
 - **The daily target** uses the US Institute of Medicine (2005) estimated energy requirement
@@ -372,5 +372,6 @@ node baby_tracker/tests/browser/ui.test.js       # two phones on one entry, doub
 node baby_tracker/tests/browser/bin.test.js      # Undo and Recently deleted
 node baby_tracker/tests/browser/backup.test.js   # the iPhone app's backup screens
 node baby_tracker/tests/browser/flow.test.js     # Home's Log buttons, the bottle and diaper forms, closing a half-filled form, Settings
+node baby_tracker/tests/browser/dial.test.js     # the time dials: drags, flicks, a second swipe on a turning dial, taps, a mouse wheel
 node baby_tracker/tests/browser/a11y.test.js     # screen reader and keyboard use; AXE_CORE=<folder of axe-core> adds an axe run, THEME=dark the dark colours
 ```

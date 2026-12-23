@@ -3,9 +3,9 @@
    direct connection. Only available inside Home Assistant (ingress); the
    direct port refuses these endpoints. Uses helpers from app.js. */
 
-// Settings, "Family and sharing": who else sees this log, and the name they see on what you add.
+// Settings, "Sharing" (the iPhone app on its own): who else sees this log, and the name they see on what you add.
 function sharingCard() {
-  if (S.local) return `<div class="card" style="margin-top:10px">
+  return `<div class="card">
       ${baby()?.shared ? `<div class="settings-row"><span>${esc(baby().name)}<div class="muted">Shared with you${baby().readonly ? ', view only' : baby().addonly ? ', you can add and change what you added' : ''}</div></span></div>`
         : baby() ? `<div class="settings-row"><span>Share ${esc(baby().name)}<div class="muted">Invite family to view or add to this log</div></span>
         <button class="btn small" id="shareBaby">Share</button></div>
@@ -13,9 +13,6 @@ function sharingCard() {
         <button class="btn small" id="peopleBaby">Set</button></div>` : ''}
       <label class="settings-row"><span>Your name<div class="muted">Shown to others on what you log</div></span>
         <input type="text" class="mini name-in" id="myName" value="${esc(S.myName)}" placeholder="Your name" maxlength="40"></label></div>`;
-  if (S.direct) return '';
-  return `<div class="card" style="margin-top:10px"><div class="settings-row"><span>iPhone app<div class="muted">Connect the Naplet iPhone app without Home Assistant</div></span>
-      <button class="btn small" id="phoneBtn">Manage</button></div></div>`;
 }
 // Settings, "Data and backups": where the iPhone app keeps the log.
 function phoneDataRows() {
