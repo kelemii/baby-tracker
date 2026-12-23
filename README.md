@@ -337,6 +337,10 @@ Data lives in a SQLite file at `/data/baby_tracker.db` inside the add-on. Home A
 backups include it. The add-on is set to `backup: cold`, so it stops for a moment during a
 backup to keep the database consistent. You can also export a CSV from **Settings** in the app.
 
+A deleted entry is kept for 30 days and can be brought back from **History > Recently
+deleted**. The iPhone app used on its own (without this add-on) also saves a copy of its
+log on the phone every day: **Settings > Backups on this iPhone**.
+
 ## Running it on a computer (for development)
 
 ```
@@ -351,4 +355,13 @@ results, sensors) use only the standard library:
 
 ```
 python3 -m unittest discover -s baby_tracker/tests
+```
+
+Tests that drive the screens in a browser against the real server (they need Node and
+Playwright with Chromium):
+
+```
+node baby_tracker/tests/browser/ui.test.js       # two phones on one entry, double taps, long histories
+node baby_tracker/tests/browser/bin.test.js      # Undo and Recently deleted
+node baby_tracker/tests/browser/backup.test.js   # the iPhone app's backup screens
 ```

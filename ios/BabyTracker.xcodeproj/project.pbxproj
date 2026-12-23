@@ -36,6 +36,7 @@
 		C279BDB50BDFDAFAE2C74101 /* TrackerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 903FFE0B7DE51C06E749EE7E /* TrackerScreen.swift */; };
 		D28D828AB01798963624D1DF /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5059D7DE7F581BF136621576 /* Foundation.framework */; };
 		E5701ECBA047BD347463AF14 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6219E365F9D11F923C9B05EC /* Assets.xcassets */; };
+		B4C0FFEE0BAC4B0A7E5A11D2 /* Backup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4C0FFEE0BAC4B0A7E5A11D1 /* Backup.swift */; };
 		F2B3067BCDC757B048DD683A /* ImportStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3585271812C33D06C486C98 /* ImportStore.swift */; };
 		F4F6A195F40BDC7E24E55037 /* LocalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3F2B2E66FF3D7110A7B376 /* LocalStore.swift */; };
 		FE1808FBBE579BA580CB134C /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 432021D75A3F48F88549A994 /* AppModel.swift */; };
@@ -97,6 +98,7 @@
 		D7577EED8747593A0E3E8E36 /* BabyTracker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BabyTracker.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DFF2F1B4CD55940AFE74BA76 /* BabyTrackerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BabyTrackerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		E2D34C4794BF8702869677CF /* Snapshot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Snapshot.swift; sourceTree = "<group>"; };
+		B4C0FFEE0BAC4B0A7E5A11D1 /* Backup.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Backup.swift; sourceTree = "<group>"; };
 		F3585271812C33D06C486C98 /* ImportStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ImportStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -208,6 +210,7 @@
 				9788A02D59355C5EBAEBA94B /* SyncSchema.swift */,
 				1EF414565842FE6E19C4C7AC /* SyncStore.swift */,
 				D6CE9F2D44FE199E39124F31 /* CloudSync.swift */,
+				B4C0FFEE0BAC4B0A7E5A11D1 /* Backup.swift */,
 				F3585271812C33D06C486C98 /* ImportStore.swift */,
 				32619E06AA7413AE8F7DC140 /* ServerImport.swift */,
 				154B579C2280E9CD5E6B3085 /* Sharing.swift */,
@@ -336,6 +339,7 @@
 				14FF19255D52B59D372BEE12 /* SyncSchema.swift in Sources */,
 				4D357A248E52C11B0359EF95 /* SyncStore.swift in Sources */,
 				08C5FC4822B8A36B5E0A0C8C /* CloudSync.swift in Sources */,
+				B4C0FFEE0BAC4B0A7E5A11D2 /* Backup.swift in Sources */,
 				F2B3067BCDC757B048DD683A /* ImportStore.swift in Sources */,
 				B925D223D0618A17E14C1509 /* ServerImport.swift in Sources */,
 				902CAF760996D559405B964D /* Sharing.swift in Sources */,

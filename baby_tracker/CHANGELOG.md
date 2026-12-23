@@ -12,6 +12,15 @@ iPhone app: build 10.
 - **Every phone needs this version.** A phone still on an older build keeps showing entries that were deleted on an updated phone, and an entry deleted on the older phone is removed at once, with no Recently deleted. iCloud gains one new field for this ("deleted at" on an entry), which has to be deployed in CloudKit Console before the build goes to TestFlight.
 - A baby that was deleted no longer gives out its entries, appointments or export file to a request that asks for them by number; they are back when the baby is restored.
 
+**Backups on the iPhone** (the app used on its own; inside Home Assistant the server's backups already cover this)
+- **The app saves a copy of the whole log on the iPhone once a day**, when you open it. The last 7 days are kept, and one copy a week for 5 weeks. The copies stay on the phone and are never sent anywhere. They are part of the iPhone's own backup and go when the app is deleted.
+- **Settings > Data > Backups on this iPhone** lists the copies, with "Back up now". Tapping a copy shows, child by child, what restoring it would bring back.
+- **Restoring never replaces the log.** It brings back entries and appointments that are in the copy and no longer exist, and a child that is gone with them. Everything logged since stays. Entries in Recently deleted are left there. If you tick the box, entries that were changed since are also put back as they were. A copy of the log as it is now is saved first.
+- What a restore brings back is uploaded to iCloud like any other change, so the other phones get it too.
+- A copy is also saved before you join a log someone shares with you.
+- A child that someone else shared with you and has since stopped sharing is not restored from a copy, and is removed from the copies. Restoring a log that is shared with you needs full access.
+- This does not protect against losing the phone: for that the log is in iCloud (when iCloud is on) and in the iPhone's own backup.
+
 ## 1.15.2
 Fixes from a review of the add-on and the iPhone app (`docs/REVIEW-2.0.md`), aimed at never losing or overwriting what someone logged. How you log is unchanged; the changes you may notice are listed here. iPhone app: build 9.
 

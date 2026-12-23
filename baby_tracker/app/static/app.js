@@ -566,6 +566,7 @@ function renderSettings() {
       <div class="settings-row"><span>Import from a CSV file</span><button class="btn small" id="importBtn">Import</button></div>
       ${S.local ? '' : '<div class="settings-row"><span>Scan handwritten notes<div class="muted">Photo of a paper log → entries</div></span><button class="btn small" id="scanBtn">Scan</button></div>'}
       <div class="settings-row"><span>Export ${esc(baby()?.name || '')}'s log</span><a class="btn small" href="api/export.csv?baby_id=${S.babyId}" download>CSV</a></div>
+      ${S.local ? '<div class="settings-row"><span>Backups on this iPhone<div class="muted">A copy of the log is saved every day</div></span><button class="btn small" id="backupBtn">Open</button></div>' : ''}
       <div class="settings-row"><span class="muted">${S.local ? 'The log is stored on this iPhone. With iCloud on, it is also kept in your iCloud and shared with the people you invite.'
         : `Data is stored on your Home Assistant server and included in its backups.${S.user ? ` Signed in as ${esc(S.user)}.` : ''}`}</span></div>
     </div>`;
@@ -574,6 +575,7 @@ function renderSettings() {
   $('#importBtn').onclick = () => importSheet();
   if ($('#scanBtn')) $('#scanBtn').onclick = () => scanSheet();
   $('#foodsBtn').onclick = () => foodsSheet();
+  $('#backupBtn')?.addEventListener('click', backupSheet);
   $('#phoneBtn')?.addEventListener('click', phoneSheet);
   $('#leaveLocal')?.addEventListener('click', () => nativeSend({ type: 'leaveLocal' }));
   $('#shareBaby')?.addEventListener('click', async () => {

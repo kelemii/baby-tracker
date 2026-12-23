@@ -17,6 +17,7 @@ struct BabyTrackerApp: App {
     init() {
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
         AppMode.chooseDefault(paired: ConfigStore.load() != nil)
+        LocalAPI.backups = Backup.route
         // also when iOS wakes the app for a change made on another phone
         CloudSync.shared.start()
     }
@@ -29,6 +30,8 @@ struct BabyTrackerApp: App {
         .onChange(of: scenePhase) { _, phase in
             switch phase {
             case .active:
+                // the daily copy of the log kept on this iPhone (see Backup)
+                if model.local { DispatchQueue.global(qos: .utility).async { Backup.runIfDue() } }
                 Task {
                     if model.config != nil || model.local { await Reminders.requestPermissionIfNeeded() }
                     await Reminders.refresh()

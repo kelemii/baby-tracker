@@ -53,6 +53,10 @@ enum LocalAPI {
 
     static var db: LocalStore { .shared }
 
+    /// Answers the "backups" requests (see Backup.route). The app sets it at
+    /// launch; the widget, which shares this file, has no backups.
+    static var backups: ((_ method: String, _ args: [String], _ body: [String: Any]) throws -> Reply)?
+
     // MARK: dispatch
 
     /// method: GET/POST/PUT/DELETE; path: what follows "api/", query string included.
@@ -93,6 +97,9 @@ enum LocalAPI {
             case ("GET", "scan", 0):
                 // reading notes on the phone comes later; the page hides Scan meanwhile
                 return ok(["available": false, "configured": false, "model": "on-device"])
+            case (_, "backups", _):
+                guard let backups else { return Reply(status: 404, body: ["error": "not found"]) }
+                return try backups(method.uppercased(), args, b)
             case ("GET", "devices", _), ("POST", "devices", _), ("DELETE", "devices", _):
                 return Reply(status: 403, body: ["error": "this app doesn't pair phones"])
             default:

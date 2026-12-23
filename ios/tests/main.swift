@@ -477,6 +477,122 @@ check(both["deleted_at"] is NSNull && both["note"] as? String == "rash" && pp.wa
 check(SyncStore.sampleRecords(zone: SyncStore.zoneID("schema")).contains { $0.recordType == "Entry" && ($0.encryptedValues["v_deleted_at"] as Int64?) != nil },
       "the sample records that teach iCloud its fields include an entry's deleted time")
 
+// ---------- copies of the log kept on the phone ----------
+check(call("GET", "backups").status == 404, "the widget, which has no backups, answers 'not found'")
+LocalAPI.backups = Backup.route
+try? FileManager.default.removeItem(at: Backup.folder)
+try! LocalStore.shared.run("DELETE FROM sync_zones")
+AppMode.userID = "me"
+func newChild(_ name: String) -> Int64 { (call("POST", "babies", ["name": name]).body as! [String: Any])["id"] as! Int64 }
+func addNote(_ baby: Int64, _ start: Int64, _ text: String) -> Int64 {
+    (call("POST", "entries", ["baby_id": baby, "type": "note", "start": start, "note": text]).body as! [String: Any])["id"] as! Int64
+}
+func note(_ id: Int64) -> String? { row(.shared, "entries", id)?["note"] as? String }
+func child(_ reply: LocalAPI.Reply, _ id: Int64) -> [String: Any]? {
+    ((reply.body as? [String: Any])?["children"] as? [[String: Any]])?.first { $0["id"] as? Int64 == id }
+}
+let ida = newChild("Ida")
+let lost = addNote(ida, now - 50_000, "one"), edited = addNote(ida, now - 40_000, "two"), oldBin = addNote(ida, now - 30_000, "three")
+let laterBin = addNote(ida, now - 25_000, "five")
+_ = call("DELETE", "entries/\(oldBin)")
+let visit = (call("POST", "appointments", ["baby_id": ida, "title": "Checkup", "start": now + 86_400_000]).body as! [String: Any])["id"] as! Int64
+let ole = newChild("Ole"), oleNote = addNote(ole, now - 60_000, "ole's")
+// a child someone else shares with this person, in full
+try! LocalStore.shared.run("INSERT INTO babies (id, name, created_at) VALUES (77, 'Theirs', 1)")
+try! LocalStore.shared.run("INSERT INTO entries (id, baby_id, type, start, end, data, author, created_at, updated_at) VALUES (770, 77, 'note', ?, ?, '{}', 'them', 1, 1)", [now - 9000, now - 9000])
+try! a.setShared("baby-77", owner: "someone", writable: true, addOnly: false)
+
+r = call("POST", "backups")
+let made = (r.body as! [String: Any])["backups"] as! [[String: Any]]
+check(r.status == 200 && made.count == 1 && made[0]["kind"] as? String == "manual" && (made[0]["entries"] as? Int64 ?? 0) >= 5
+      && (made[0]["size"] as? Int64 ?? 0) > 4096, "a copy of the log is made on request, and says how much is in it")
+let copyName = made[0]["name"] as! String
+func backupFiles() -> [String] { ((try? FileManager.default.contentsOfDirectory(atPath: Backup.folder.path)) ?? []).sorted() }
+check(backupFiles() == [copyName], "it is one file, with nothing left lying beside it")
+
+// since the copy: one entry lost outright, one changed, one deleted, one added; an appointment and a child gone
+try! LocalStore.shared.run("DELETE FROM entries WHERE id = ?", [lost])
+_ = call("PUT", "entries/\(edited)", ["note": "two, corrected"])
+_ = call("DELETE", "entries/\(laterBin)")
+let added = addNote(ida, now - 20_000, "four")
+_ = call("DELETE", "appointments/\(visit)")
+try! LocalStore.shared.run("DELETE FROM babies WHERE id = ?", [ole])
+try! LocalStore.shared.run("DELETE FROM entries WHERE id = 770")
+_ = try! a.pending(); try! a.saved(upload()); try! a.deleted((try! a.pending()).deletes)
+
+var look = call("GET", "backups/\(copyName)")
+var c = child(look, ida)
+check(look.status == 200 && c?["missing"] as? Int64 == 1 && c?["changed"] as? Int64 == 1 && c?["binned"] as? Int64 == 1
+      && c?["appointments"] as? Int64 == 1 && c?["added"] as? Bool == false, "looking at a copy says what restoring it would bring back")
+check(child(look, ole)?["added"] as? Bool == true && child(look, ole)?["missing"] as? Int64 == 1, "and that a child who is gone would be added again")
+check(row(.shared, "entries", lost) == nil && backupFiles() == [copyName], "looking changes nothing")
+
+r = call("POST", "backups/\(copyName)/restore", ["changed": false])
+check(r.status == 200 && note(lost) == "one" && (row(.shared, "entries", lost)?["updated_at"] as? Int64 ?? 0) >= now, "restoring brings back the lost entry, the same one")
+check(note(edited) == "two, corrected" && note(added) == "four", "an entry changed since stays as it is now, and one added since stays")
+check(!(row(.shared, "entries", oldBin)?["deleted_at"] is NSNull) && !(row(.shared, "entries", laterBin)?["deleted_at"] is NSNull),
+      "entries in Recently deleted are left there")
+check(row(.shared, "appointments", visit) != nil && row(.shared, "babies", ole)?["name"] as? String == "Ole" && note(oleNote) == "ole's",
+      "the appointment and the child who was gone are back")
+check(row(.shared, "entries", 770)?["author"] as? String == "them", "in a log shared in full, what was lost is brought back too")
+let queued = Set((try! a.pending()).saves.map(\.recordName))
+check(queued.isSuperset(of: ["e\(lost)", "a\(visit)", "b\(ole)", "e\(oleNote)"]), "what was brought back is uploaded like any other change")
+check(Backup.list().contains { $0.kind == "before-restore" }, "a copy of how it was is taken before restoring")
+c = child(call("GET", "backups/\(copyName)"), ida)
+check(c?["missing"] as? Int64 == 0 && c?["changed"] as? Int64 == 1, "restoring twice adds nothing twice")
+r = call("POST", "backups/\(copyName)/restore", ["changed": true])
+check(note(edited) == "two" && note(added) == "four" && child(call("GET", "backups/\(copyName)"), ida)?["changed"] as? Int64 == 0,
+      "asked to, it also puts changed entries back as they were")
+
+// who may restore what
+try! LocalStore.shared.run("DELETE FROM entries WHERE id = 770")
+try! a.setShared("baby-77", owner: "someone", writable: true, addOnly: true)
+check((child(call("GET", "backups/\(copyName)"), 77)?["skipped"] as? String ?? "").contains("full access"), "add only can't restore a shared log from a copy")
+_ = call("POST", "backups/\(copyName)/restore", ["changed": true])
+check(row(.shared, "entries", 770) == nil, "and nothing of it is restored")
+try! LocalStore.shared.run("DELETE FROM entries WHERE id = ?", [lost])
+try! LocalStore.shared.run("UPDATE babies SET deleted_at = ? WHERE id = ?", [now, ida])
+_ = call("POST", "backups/\(copyName)/restore")
+check(row(.shared, "entries", lost) == nil && (child(call("GET", "backups/\(copyName)"), ida)?["skipped"] as? String ?? "").contains("deleted"),
+      "a deleted child's log is not restored behind its back")
+try! LocalStore.shared.run("UPDATE babies SET deleted_at = NULL WHERE id = ?", [ida])
+// they stop sharing: the child goes from the phone, and from the copies
+try! LocalStore.shared.run("DELETE FROM babies WHERE id = 77")
+try! LocalStore.shared.run("DELETE FROM sync_zones")
+check(child(call("GET", "backups/\(copyName)"), 77) == nil, "a child someone took back is not offered for restoring")
+_ = call("POST", "backups/\(copyName)/restore")
+check(row(.shared, "babies", 77) == nil, "nor restored")
+Backup.tidy()
+do {
+    let copy = LocalStore(url: Backup.folder.appendingPathComponent(copyName), readOnly: true)
+    check(count(copy, "babies") > 0 && (try! copy.one("SELECT 1 FROM babies WHERE id = 77")) == nil && (try! copy.one("SELECT 1 FROM entries WHERE baby_id = 77")) == nil,
+          "and is taken out of the copies as well, which keep everything else")
+}
+check(backupFiles().allSatisfy { $0.hasSuffix(".sqlite") }, "reading copies leaves no stray files")
+
+// names are never paths
+check(call("GET", "backups/..%2F..%2Ftest.sqlite").status == 404 && call("GET", "backups/auto-1.sqlite").status == 404
+      && call("POST", "backups/manual-0000000000001-1.sqlite/restore").status == 404, "only copies this app made can be named")
+
+// the daily copy, and how many are kept
+try? FileManager.default.removeItem(at: Backup.folder)
+let dayMS: Int64 = 86_400_000, base = (now / (7 * dayMS)) * 7 * dayMS - 60 * dayMS
+check(Backup.runIfDue(now: base) && !Backup.runIfDue(now: base + 3_600_000) && Backup.runIfDue(now: base + 21 * 3_600_000),
+      "the daily copy is made once a day, not on every launch")
+try? FileManager.default.removeItem(at: Backup.folder)
+for d in 0..<45 { _ = Backup.runIfDue(now: base + Int64(d) * dayMS + 1000) }
+let dailies = Backup.list().filter { $0.kind == "auto" }.map { ($0.at - base) / dayMS }
+check(Array(dailies.prefix(7)) == [44, 43, 42, 41, 40, 39, 38], "the last 7 days are kept")
+check(dailies.count <= 12 && dailies.count >= 10 && dailies.last! <= 14 && dailies.dropFirst(7).allSatisfy { $0 % 7 == 4 },   // (day 4 of this run is the first day of a week)
+      "and the first copy of each of the last 5 weeks: \(dailies)")
+for i in 0..<5 { try! Backup.make("manual", now: now + Int64(i)) }
+Backup.tidy()
+check(Backup.list().filter { $0.kind == "manual" }.count == 3, "of the copies made by hand, the newest 3 are kept")
+let empty = LocalStore(url: URL(fileURLWithPath: LocalStore.fileURL.path + ".empty"))
+check((try! empty.one("SELECT 1 FROM babies")) == nil, "(a new, empty database)")
+try? FileManager.default.removeItem(at: Backup.folder)
+LocalAPI.backups = nil
+
 // ---------- the widget's view of the database ----------
 let widget = LocalStore(url: URL(fileURLWithPath: LocalStore.fileURL.path + ".x"), readOnly: true)
 check(((try? widget.one("SELECT COUNT(*) AS n FROM entries"))??["n"] as? Int64) == kept && (try? widget.run("DELETE FROM entries")) == nil

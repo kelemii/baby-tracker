@@ -8,9 +8,14 @@ into the app. Connecting to a server, described below, is now optional.
 
 * Tests for the data routes and iCloud record handling: `sh ios/tests/run.sh` (on a Mac).
 * Keep `BabyTracker/Local/LocalAPI.swift` in step with the add-on's `server.py`.
+* `BabyTracker/Local/Backup.swift` saves a copy of the database on the phone once a day
+  (7 daily and 5 weekly copies are kept) and can bring lost entries back from one. The
+  copies never leave the phone.
 * Builds installed from Xcode use iCloud's development environment; TestFlight and
   App Store builds use production. After adding a record field, run a development
-  build once, then deploy the schema in CloudKit Console before uploading.
+  build once, then deploy the schema in CloudKit Console before uploading. A new field
+  also needs a new value of `CloudSync.schemaSeed`, or the development build never
+  tells iCloud about it.
 
 A real iPhone app (SwiftUI) for the tracker. It connects **directly to the add-on
 on your Raspberry Pi** over HTTPS; Home Assistant is only used once, to create
