@@ -161,6 +161,17 @@ const zone = (() => { let off = 14 - new Date().getUTCHours(); if (off < -12) of
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'Home fits the smallest iPhone');
   await shot('med-320');
 
+  // ---------------------------------------------------------------- a limit set on another phone while the form is open
+  await api('PUT', `schedule/${baby}`, { 'med:gripe water': null });
+  await add('Gripe water', Date.now() - H, '1 ml');
+  await fresh(); await open(); await page.fill('[name="name"]', 'Gripe water');
+  await api('PUT', `schedule/${baby}`, { 'med:gripe water': { hours: 5, remind: true } });
+  await page.evaluate(() => loadState());
+  await submit();
+  const asked = await Promise.race([dialog(), closed().then(() => 'saved without asking')]);
+  check(/sooner than the 5h you set/.test(asked), 'a limit that came in while the form was open counts: ' + asked);
+  check(JSON.stringify((await settings())['med:gripe water']) === '{"hours":5,"remind":true}', 'and is not removed');
+
   check(errors.length === 0, 'no script errors on the pages' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await browser.close(); srv.kill();
   console.log(fails ? `${fails} of ${n} FAILED` : `ALL ${n} PASSED`);

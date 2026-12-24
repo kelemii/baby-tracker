@@ -81,9 +81,10 @@ function medicineSheet(entry, name = '') {
     ${F.note(entry?.note)}${F.foot(entry)}`, entry, async (fd) => {
     const start = needTime(fd.start), key = medKey(fd.name);
     if (!key) throw bad('name', 'Enter the medicine name');
-    const old = importing ? null : medLimit(key, b);
+    // as it is now: another phone may have set one while this form was open
+    const old = importing ? null : medLimit(key, S.babies.find((x) => x.id === b.id) || b);
     let limit = old;
-    if (limits) {
+    if (limits && typed) {
       const n = +fd.hours;
       if (fd.hours && !(n >= 0.25 && n <= 336)) throw bad('hours', 'Enter hours, from 0.25 up to 336 (14 days)');
       limit = fd.hours ? { hours: n, remind: 'remind' in fd } : null;
