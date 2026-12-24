@@ -63,6 +63,10 @@ child's entries and appointments and the names of the people who logged them. Th
 app asks whether to include the pet reminder. You can stop sharing at any time.
 Copies that someone exported, or sent to their own server, stay with them.
 
+**Whoever you give a summary to.** The summary for the doctor is made on your iPhone
+or in your browser, and goes only where you send or print it. Notes are left out
+unless you include them.
+
 **Apple, if you use Siri or Shortcuts.** The app gives iOS your children's names, so
 that you can say them. What you say to Siri is handled by Apple under its privacy
 policy. Siri requests are saved in your log like any other entry.

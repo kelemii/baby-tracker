@@ -577,7 +577,9 @@ async function renderSummary() {
     ${averagesCard(S.avg7, S.avg30)}
     <h2>Trends</h2>
     <div class="seg" id="trendRange" role="radiogroup" aria-label="Days shown">${[[7, 'Last 7 days'], [30, 'Last 30 days']].map(([v, l]) => `<label><input type="radio" name="trendRange" value="${v}" ${S.trendRange === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
-    <div id="trends"></div>`;
+    <div id="trends"></div>
+    <button type="button" class="btn block" id="docOpen" style="margin-top:14px">${emo('🩺')} Summary for the doctor</button>`;
+  $('#docOpen').onclick = () => doctorSheet();
   renderTrends(list, today);
   $$('#trendRange input').forEach((r) => (r.onchange = () => { S.trendRange = +r.value; localStorage.setItem('trendRange', r.value); renderTrends(list, today); }));
   // the whole view is drawn again: say which day it now shows

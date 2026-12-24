@@ -266,6 +266,22 @@ amber when it's less than 2 days away. An appointment still counts as "next" unt
 after its start time. Appointments on today's date also appear in the day plan. The list keeps
 past appointments too.
 
+## Doctor summary
+
+**Summary → Summary for the doctor**, also in the list of appointments. Choose the days (the last
+7, 14 or 30, since the last visit in your appointments, or any two dates up to a year apart) and
+what to include, look at the preview, then share or print it.
+
+- In the iPhone app, **Share PDF** opens the share sheet. The PDF is made on the phone.
+- In a browser, **Print or save as PDF** opens the print window. The Home Assistant app may not
+  be able to print; open Home Assistant in a web browser then.
+- It has averages per day for feeding, diapers and sleep, a table by day (by week for more than a
+  month), growth with the last measurement before the period, temperatures, medicines, vaccines
+  and milestones. Averages count only complete days with something of that kind logged, and say
+  how many those were.
+- Notes people wrote are left out unless you tick them, each time.
+- It lists what was logged and doesn't judge it. Pumping, calories and baths aren't in it.
+
 ## Importing data
 
 **Settings → Import** reads a CSV file into any baby. It shows a preview first: how many
@@ -425,6 +441,7 @@ node baby_tracker/tests/browser/medicine.test.js # last given, the limit someone
 node baby_tracker/tests/browser/records.test.js  # vaccine records and milestones
 node baby_tracker/tests/browser/scan.test.js     # scanning asks before a photo is sent to Anthropic
 node baby_tracker/tests/browser/notify.test.js   # when the iPhone app is told to ask for notifications (the app stood in for)
+node baby_tracker/tests/browser/doctor.test.js   # the doctor summary: what it counts, notes, the print view
 node baby_tracker/tests/browser/dial.test.js     # the time dials: drags, flicks, a second swipe on a turning dial, taps, a mouse wheel
 node baby_tracker/tests/browser/a11y.test.js     # screen reader and keyboard use; AXE_CORE=<folder of axe-core> adds an axe run, THEME=dark the dark colours
 ```

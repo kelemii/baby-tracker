@@ -45,12 +45,14 @@ async function apptListSheet() {
       <span class="when">${new Date(a.start).toLocaleDateString([], { month: 'short', day: 'numeric', year: a.start < cut ? 'numeric' : undefined })}<br>${fmtTime(a.start)}${a.start >= cut ? `<br><small>${apptRel(a.start)}</small>` : ''}</span></button>`;
   openSheet(`<h3><span>${emo('🩺')} Appointments</span></h3>
     <button class="btn primary block" id="apptAdd">+ Add appointment</button>
+    <button type="button" class="btn block" id="apptDoc">Summary for the doctor</button>
     <h2>Upcoming</h2>
     <div class="card list-card">${upcoming.map(rowHtml).join('') || '<div class="empty">Nothing scheduled.</div>'}</div>
     ${past.length ? `<h2>Past</h2><div class="card list-card past-list">${past.slice(0, 20).map(rowHtml).join('')}</div>` : ''}
     <div class="sheet-foot"><button class="btn block" data-close>Close</button></div>`, (el) => {
     $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
     $('#apptAdd', el).onclick = () => apptSheet();
+    $('#apptDoc', el).onclick = () => doctorSheet();
     $$('[data-appt]', el).forEach((b) => (b.onclick = () => apptSheet(list.find((a) => a.id === +b.dataset.appt))));
   });
 }

@@ -1,3 +1,18 @@
+## 1.21.0
+iPhone app: build 16.
+
+- **Summary for the doctor**, on the Summary tab and in the list of appointments: what was logged between two days, to share as a PDF from the iPhone app or to print or save as a PDF from a browser. Choose the last 7, 14 or 30 days, the days since the last visit, or any two dates up to a year apart.
+- It has averages per day for feeding, diapers and sleep, a table by day (by week for more than a month), growth, temperatures, medicines, vaccines and milestones. Any part can be left out. Averages count only complete days with something logged, and say how many.
+- Notes people wrote are left out unless you ask for them. The summary lists what was logged and does not judge it.
+- An iPhone app paired with the add-on needs build 16 to share the PDF; an older one says to update. The add-on still goes first (see 1.20.0).
+- **iPhone: log with Siri or Shortcuts.** Bottles, diapers and pumping, and starting and stopping sleep and nursing, for example "Start sleep in Naplet". With several children it asks which one, and it asks again before logging an unusually large amount. What is switched off for a child is refused.
+- **iPhone: a running sleep or nursing on the Lock Screen** and in the Dynamic Island, with buttons to stop it or change sides. It shows the child's name there. iOS ends the display after 8 hours; the timer goes on. If the timer is stopped on another phone, the display follows the next time this app runs. It can be turned off for Naplet in iPhone Settings.
+- **Scanning handwritten notes asks first**, once on each phone or browser, before a photo is sent to Anthropic. You can take that back on the scan screen.
+- **iPhone: notifications are asked for when you first switch a reminder on**, set a pet feeding time or tap Allow under Settings > Reminders, no longer when the app opens. Until then no reminders are sent, and Settings says so.
+- iPhone: the widget's times are read out in words, its small text has more contrast, and the screen for a server that can't be reached scrolls when text is set large.
+- The iPhone app calls itself Naplet throughout, and the sleep screens no longer say "he".
+- iPhone: the app and the widget no longer ask iOS for an exception that allows any connection, only for ones on the local network. Which servers can be paired does not change: one with a self-signed certificate works by its IP address or a .local name, not by a full domain name.
+
 ## 1.20.0
 iPhone app: build 15.
 
