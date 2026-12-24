@@ -70,7 +70,8 @@ enum Reminders {
         }
     }
 
-    /// Shows iOS's "Allow notifications?" question once, if any reminder is on.
+    /// Shows iOS's "Allow notifications?" question, which iOS does only once. Called when
+    /// someone switches a reminder on or taps Allow in Settings, never on opening the app.
     @discardableResult
     static func requestPermissionIfNeeded() async -> String {
         let now = await permission()

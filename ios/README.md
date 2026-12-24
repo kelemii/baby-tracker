@@ -152,9 +152,10 @@ Home Screen sizes and two Lock Screen styles.
 ## Notifications
 
 The app sends its own reminders (local notifications, so no Apple push service
-or paid developer account is needed). iOS asks once whether to allow them.
-Turn each one on or off in the app under **Settings → Notifications on this
-phone**:
+or paid developer account is needed). iOS asks once whether to allow them:
+when you first switch a reminder on, or tap **Allow** in Settings.
+Turn each one on or off in the app under **Settings → Reminders →
+Notifications on this phone**:
 
 * **Rinse the bottle**: 1 h 15 min after each bottle (Plan settings → Rinse
   bottle after), unless you tap Done on the Home screen card first.

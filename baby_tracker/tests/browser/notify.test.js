@@ -1,0 +1,84 @@
+// When the iPhone app asks for permission to send notifications: only once someone
+// switches a reminder on, never on opening. The app itself is stood in for, so this
+// checks what the screens tell it, not iOS's own question.
+//
+// Run: node baby_tracker/tests/browser/notify.test.js
+const { chromium } = require('playwright');
+const { spawn } = require('child_process');
+const fs = require('fs'), os = require('os'), path = require('path');
+const PORT = 18090, BASE = `http://127.0.0.1:${PORT}/`;
+const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'bt-notify-'));
+let fails = 0, n = 0;
+const check = (ok, what) => { n++; console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) fails++; };
+let srv;
+function startServer() {
+  srv = spawn('python3', [path.join(__dirname, 'serve.py')], { env: { ...process.env, DATA_DIR: DATA, PORT: String(PORT), INGRESS_ONLY: '0', PYTHONUNBUFFERED: '1' }, stdio: ['ignore', 'pipe', 'inherit'] });
+  return new Promise((res) => srv.stdout.on('data', (d) => { if (String(d).includes('listening')) res(); }));
+}
+
+(async () => {
+  await startServer();
+  await fetch(BASE + 'api/babies', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Mia' }) });
+  const browser = await chromium.launch();
+  const plain = await browser.newPage();
+  await plain.goto(BASE);
+  check(await plain.title() === 'Baby Tracker', 'in Home Assistant the page keeps the add-on\'s name');
+  await plain.close();
+
+  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })).newPage();
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(() => {
+    window.sent = [];
+    const st = window.phone = { permission: 'ask', rinse: true, bath: true, feed: false, medicine: true, pet: true };
+    window.webkit = { messageHandlers: { bt: { postMessage: async (m) => {
+      sent.push(m);
+      if (m.type === 'setNotify') st[m.key] = m.on;
+      if (m.type === 'askNotify' || (m.type === 'setNotify' && m.on)) { if (st.permission === 'ask') st.permission = st.answer || 'granted'; }
+      return { ...st };
+    } } } };
+  });
+  const asked = () => page.evaluate(() => sent.filter((m) => m.type === 'askNotify').length);
+  const reminders = async () => { await page.click('[data-tab="settings"]'); await page.evaluate(() => settingsGo('reminders')); await page.waitForSelector('#notify [data-n]'); };
+
+  await page.goto(BASE);
+  await page.waitForSelector('[data-add="medicine"]');
+  check(await page.title() === 'Naplet', 'in the iPhone app it is called Naplet');
+  await reminders();
+  check(await asked() === 0 && (await page.innerText('#notify')).includes('None of these are sent until you allow'), 'opening the app and Settings asks nothing, and says nothing is sent yet');
+  await page.click('#nAllow');
+  await page.waitForSelector('#nAllow', { state: 'detached' });
+  check(await asked() === 1, 'Allow has the app ask');
+
+  // the medicine reminder
+  await page.reload(); await page.waitForSelector('[data-add="medicine"]');
+  const dose = async (name, hours, remind) => {
+    await page.click('[data-add="medicine"]');
+    await page.fill('#sheet [name="name"]', name);
+    if (hours) await page.fill('#sheet [name="hours"]', hours);
+    if (remind) await page.check('#sheet [name="remind"]');
+    await page.click('#sheet button[type="submit"]');
+    await page.waitForSelector('#sheetWrap', { state: 'hidden' });
+  };
+  await dose('Iron', '6', false);
+  check(await asked() === 0, 'a medicine limit without a reminder asks nothing');
+  await dose('Vitamin D', '24', true);
+  check(await asked() === 1, 'one with a reminder does');
+
+  // the pet, and an answer of no
+  await page.reload(); await page.waitForSelector('[data-add="medicine"]');
+  await page.evaluate(() => { phone.answer = 'denied'; });
+  await reminders();
+  await page.fill('[name="pet_name"]', 'Rex'); await page.locator('[name="pet_name"]').blur();
+  await page.waitForFunction(() => S.prefs.pet_name === 'Rex');
+  check(await asked() === 0, 'the pet\'s name asks nothing');
+  await page.fill('[name="pet_time"]', '07:00'); await page.locator('[name="pet_time"]').blur();
+  await page.waitForSelector('#nSettings');
+  check(await asked() === 1 && (await page.innerText('#notify')).includes('turned off for Naplet'), 'a feeding time does, and after "no" the way to iPhone Settings is shown');
+  check(!errors.length, 'no errors on the page' + (errors.length ? `: ${errors[0]}` : ''));
+  await browser.close();
+  srv.kill();
+  console.log(`${n - fails}/${n} passed`);
+  process.exit(fails ? 1 : 0);
+})().catch((e) => { console.error(e); srv?.kill(); process.exit(1); });

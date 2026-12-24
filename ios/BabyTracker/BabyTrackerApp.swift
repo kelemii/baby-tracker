@@ -40,7 +40,6 @@ struct BabyTrackerApp: App {
                 // the daily copy of the log kept on this iPhone (see Backup)
                 if model.local { DispatchQueue.global(qos: .utility).async { _ = Backup.runIfDue() } }
                 Task {
-                    if model.config != nil || model.local { await Reminders.requestPermissionIfNeeded() }
                     await Reminders.refresh()
                     await LiveTimers.refresh()
                     NapletShortcuts.updateAppShortcutParameters() // the children's names, for Siri

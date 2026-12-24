@@ -345,6 +345,14 @@ for (const from of [process.env.AXE_CORE && path.join(process.env.AXE_CORE, 'axe
   check(await isActive('[data-set="calories"]'), 'and going back puts it on the line that led there');
   await setPage('reminders', '#pet');
   await audit('Settings: Reminders');
+  // what only the iPhone app shows, with the app stood in for
+  await page.evaluate(() => {
+    window.webkit = { messageHandlers: { bt: { postMessage: async () => ({ permission: 'ask', rinse: true, bath: true, feed: false, medicine: true, pet: true }) } } };
+    render();
+  });
+  await page.waitForSelector('#nAllow');
+  await audit('Settings: Reminders in the iPhone app');
+  await page.evaluate(() => { delete window.webkit; render(); });
   await setPage('data', '#importBtn');
   await audit('Settings: Data and backups');
   await tab('settings', '[data-baby]');
@@ -363,6 +371,9 @@ for (const from of [process.env.AXE_CORE && path.join(process.env.AXE_CORE, 'axe
     await page.click('#impReview');
   }, '#rvList .scan-row');
   await sheet('Scan notes', click('#scanBtn'), '#sheet .sheet-foot');
+  await page.route('**/api/scan', (r) => r.fulfill({ json: { available: true, configured: true } }));
+  await sheet('Scan notes: the question', click('#scanBtn'), '#scanAllow');
+  await sheet('Scan notes: choose a photo', async () => { await page.click('#scanBtn'); await page.click('#scanAllow'); }, '#scanStop');
   // the time picker on its own, and a dialog over a sheet
   await page.click('[data-tab="home"]');
   await sheet('Time picker', async () => { await page.click('[data-add="bottle"]'); await page.click('#sheet .when-btn'); }, '#dialog [data-wheel]');

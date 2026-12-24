@@ -95,6 +95,7 @@ function medicineSheet(entry, name = '') {
     }
     // before the entry: if this fails nothing is logged, and trying again can't log it twice
     if (limits && JSON.stringify(limit) !== JSON.stringify(old)) b.settings = await api('PUT', `schedule/${b.id}`, { [`med:${key}`]: limit });
+    if (limit?.remind && !old?.remind) askNotify();
     return { type: 'medicine', start, end: start, data: { ...d, name: fd.name.trim(), dose: fd.dose }, note: fd.note };
   });
   const el = $('#sheet'), field = (n) => $(`[name="${n}"]`, el);

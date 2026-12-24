@@ -138,6 +138,10 @@ function nativeConfig() {
   return { baby: b.id, name: b.name, rinse_after: +c.rinse_after, bath: c.bath, feed_interval: +c.feed_interval };
 }
 
+// A reminder was just switched on: the first time, the iPhone app has iOS ask whether
+// notifications are allowed. It never asks before that.
+const askNotify = () => nativeSend({ type: 'askNotify', ...nativeConfig() });
+
 function notifySection() {
   if (!native()) return '';
   return `<h3 class="card-h">Notifications on this phone</h3>
@@ -152,7 +156,9 @@ async function wireNotify() {
   const row = (key, title, sub) => `<label class="settings-row"><span>${title}<div class="muted">${sub}</div></span>
     <input type="checkbox" class="switch" role="switch" data-n="${key}" ${st[key] ? 'checked' : ''}></label>`;
   const c = planConfig(baby());
-  box.innerHTML = `${row('rinse', 'Rinse the bottle', `${hm(c.rinse_after)} after each bottle`)}
+  box.innerHTML = `${st.permission === 'ask' ? `<div class="settings-row"><span>Not allowed yet<div class="muted">None of these are sent until you allow notifications for Naplet.</div></span>
+      <button type="button" class="btn small" id="nAllow" aria-label="Allow notifications">Allow</button></div>` : ''}
+    ${row('rinse', 'Rinse the bottle', `${hm(c.rinse_after)} after each bottle`)}
     ${row('bath', 'Bath time', `Every day at ${fmtTime(atTime(startOfDay(Date.now()), c.bath))} unless a bath is logged`)}
     ${row('feed', 'Next feed', `${hm(c.feed_interval)} after the last bottle${featureOn('nursing') ? ' or nursing' : ''} (Plan settings)`)}
     ${row('medicine', 'Medicine', 'When a limit you set has passed, for medicines with the reminder on')}
@@ -166,5 +172,6 @@ async function wireNotify() {
     if (res && res.permission === 'denied' && i.checked) toast('Allow notifications for Naplet in iPhone Settings');
     wireNotify();
   }));
+  $('#nAllow')?.addEventListener('click', async () => { await askNotify(); wireNotify(); });
   $('#nSettings')?.addEventListener('click', () => nativeSend({ type: 'openSettings' }));
 }

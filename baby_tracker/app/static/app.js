@@ -697,7 +697,9 @@ function renderSettings() {
   });
   on('#pet', async (ev) => {
     if (!ev.target.name) return;
-    try { S.prefs = cleanPrefs(await api('PUT', 'prefs', { [ev.target.name]: ev.target.value })); toast('Saved'); wireNotify(); }
+    try { S.prefs = cleanPrefs(await api('PUT', 'prefs', { [ev.target.name]: ev.target.value })); toast('Saved');
+      if (ev.target.name !== 'pet_name' && ev.target.value) await askNotify();
+      wireNotify(); }
     catch (err) { toast(err.message); ev.target.value = S.prefs[ev.target.name] || ''; }
   });
   $$('[data-baby]').forEach((b) => (b.onclick = () => babySheet(S.babies.find((x) => x.id === +b.dataset.baby))));
