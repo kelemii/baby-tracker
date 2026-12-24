@@ -16,6 +16,7 @@ struct BabyTrackerApp: App {
 
     init() {
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
+        Reminders.onScreen = { await MainActor.run { UIApplication.shared.applicationState == .active } }
         AppMode.chooseDefault(paired: ConfigStore.load() != nil)
         LocalAPI.backups = Backup.route
         // also when iOS wakes the app for a change made on another phone
@@ -40,8 +41,8 @@ struct BabyTrackerApp: App {
                 // the daily copy of the log kept on this iPhone (see Backup)
                 if model.local { DispatchQueue.global(qos: .utility).async { _ = Backup.runIfDue() } }
                 Task {
+                    await LiveTimers.refresh() // first: the reminders may have a question to wait for
                     await Reminders.refresh()
-                    await LiveTimers.refresh()
                     NapletShortcuts.updateAppShortcutParameters() // the children's names, for Siri
                 }
             case .background:
@@ -54,6 +55,7 @@ struct BabyTrackerApp: App {
                 let task = BackgroundTime()
                 task.id = app.beginBackgroundTask { MainActor.assumeIsolated { task.end() } }
                 Task {
+                    await LiveTimers.refresh() // the page tells of a change a moment later: too late if it was just closed
                     await Reminders.refresh()
                     await CloudSync.shared.flush()
                     await ServerMirror.shared.run()

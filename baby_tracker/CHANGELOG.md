@@ -8,9 +8,12 @@ iPhone app: build 16.
 - **iPhone: log with Siri or Shortcuts.** Bottles, diapers and pumping, and starting and stopping sleep and nursing, for example "Start sleep in Naplet". With several children it asks which one, and it asks again before logging an unusually large amount. What is switched off for a child is refused.
 - **iPhone: a running sleep or nursing on the Lock Screen** and in the Dynamic Island, with buttons to stop it or change sides. It shows the child's name there. iOS ends the display after 8 hours; the timer goes on. If the timer is stopped on another phone, the display follows the next time this app runs. It can be turned off for Naplet in iPhone Settings.
 - **Scanning handwritten notes asks first**, once on each phone or browser, before a photo is sent to Anthropic. You can take that back on the scan screen.
-- **iPhone: notifications are asked for when you first switch a reminder on**, set a pet feeding time or tap Allow under Settings > Reminders, no longer when the app opens. Until then no reminders are sent, and Settings says so.
+- **iPhone: notifications are asked for when you first switch a reminder on**, set a pet feeding time, tap Allow under Settings > Reminders or join a log someone shares with you, no longer each time the app opens. The app also asks when someone who had notifications opens it on a new iPhone, and when a medicine reminder someone else switched on applies to this iPhone. Until then no reminders are sent, and Settings says so.
 - iPhone: the widget's times are read out in words, its small text has more contrast, and the screen for a server that can't be reached scrolls when text is set large.
 - iPhone fix: the rinse, next feed, medicine and second pet feeding reminders count hours, so they no longer come early or late after a flight or when the clocks change.
+- iPhone fix: medicine reminders come for every child, not only for the one open in the app.
+- Fix: two changes to the same entry at the same moment can no longer overwrite each other on the iPhone, and starting a sleep or nursing in two places at once makes one timer.
+- Fix: moving a past nursing or sleep to a later time can no longer make it end in the future.
 - Fix: averages count from the first day with a feed, diaper, sleep or pumping. A milestone, vaccine or weight entered for an earlier day made them too low.
 - Fix: a medicine limit set on another phone while the form is open is used; History shows vaccines and milestones under their own day in any time zone; CSV import adds up a side that is named twice.
 - The iPhone app calls itself Naplet throughout, and the sleep screens no longer say "he".

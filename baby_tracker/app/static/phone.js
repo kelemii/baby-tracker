@@ -138,8 +138,10 @@ function nativeConfig() {
   return { baby: b.id, name: b.name, rinse_after: +c.rinse_after, bath: c.bath, feed_interval: +c.feed_interval };
 }
 
-// A reminder was just switched on: the first time, the iPhone app has iOS ask whether
-// notifications are allowed. It never asks before that.
+// A reminder was just switched on, or Allow was tapped: the first time, the iPhone app has
+// iOS ask whether notifications are allowed. By itself the app asks only on a new iPhone of
+// someone who had them, after joining a shared log, and for a medicine reminder that someone
+// else switched on (Reminders.swift).
 const askNotify = () => nativeSend({ type: 'askNotify', ...nativeConfig() });
 
 function notifySection() {
@@ -166,7 +168,7 @@ async function wireNotify() {
     ${S.prefs.pet_time ? row('pet', `Feed ${esc(petName())}`, `Every day at ${fmtTime(atTime(startOfDay(Date.now()), S.prefs.pet_time))}, again an hour later, until marked fed${+S.prefs.pet_again_hours ? `. A second feeding ${+S.prefs.pet_again_hours} hour${+S.prefs.pet_again_hours === 1 ? '' : 's'} after the first` : ''}`) : ''}
     ${st.permission === 'denied' ? `<div class="settings-row"><span class="warn">Notifications are turned off for Naplet in iPhone Settings.</span>
       <button class="btn small" id="nSettings">Open</button></div>` : ''}
-    <div class="settings-row"><span class="muted">Sent by this phone for ${esc(baby()?.name || 'this baby')}. They follow what's logged here; something logged on another phone is picked up the next time this app refreshes, which iPhone does every so often in the background.</span></div>`;
+    <div class="settings-row"><span class="muted">Sent by this phone for ${esc(baby()?.name || 'this baby')}${S.babies.length > 1 ? ', medicine for every child' : ''}. They follow what's logged here; something logged on another phone is picked up the next time this app refreshes, which iPhone does every so often in the background.</span></div>`;
   $$('[data-n]', box).forEach((i) => (i.onchange = async () => {
     const res = await nativeSend({ type: 'setNotify', key: i.dataset.n, on: i.checked, ...nativeConfig() });
     if (res && res.permission === 'denied' && i.checked) toast('Allow notifications for Naplet in iPhone Settings');

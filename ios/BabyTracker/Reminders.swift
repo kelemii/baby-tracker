@@ -61,22 +61,51 @@ enum Reminders {
 
     // MARK: permission
 
-    static func permission() async -> String {
+    /// iOS's side of it (the tests put in their own): what is allowed, and the question.
+    static var status: () async -> String = {
         switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
         case .authorized, .provisional, .ephemeral: return "granted"
         case .denied: return "denied"
         default: return "ask"
         }
     }
+    static var question: () async -> Void = {
+        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+    }
+    /// Whether the app is on screen, so that a question makes sense. Set by the app.
+    static var onScreen: () async -> Bool = { false }
+
+    private static let allowedKey = "notify.allowed"
+
+    static func permission() async -> String {
+        let now = await status()
+        if now == "granted" { defaults.set(true, forKey: allowedKey) }
+        return now
+    }
 
     /// Shows iOS's "Allow notifications?" question, which iOS does only once. Called when
-    /// someone switches a reminder on or taps Allow in Settings, never on opening the app.
+    /// someone switches a reminder on, taps Allow in Settings or joins a shared log, and
+    /// by `askAgain`.
     @discardableResult
-    static func requestPermissionIfNeeded() async -> String {
-        let now = await permission()
-        guard now == "ask", Kind.allCases.contains(where: isOn) else { return now }
-        _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+    static func requestPermission() async -> String {
+        guard await permission() == "ask" else { return await permission() }
+        await question()
         return await permission()
+    }
+
+    /// Whether this person allowed notifications before, or switched a reminder on. This
+    /// is kept when they move to a new iPhone; what iOS allows is not.
+    static var wanted: Bool {
+        defaults.bool(forKey: allowedKey) || Kind.allCases.contains { defaults.object(forKey: "notify.\($0.rawValue)") as? Bool == true }
+    }
+
+    /// Asks without a tap in just two cases, or reminders would stay away without a word:
+    /// someone who wanted them has a new iPhone, or a medicine reminder that someone else
+    /// switched on (`medicine`) is due to come on this one.
+    static func askAgain(medicine: Bool) async -> String {
+        let now = await permission()
+        guard now == "ask", medicine || (wanted && Kind.allCases.contains(where: isOn)), await onScreen() else { return now }
+        return await requestPermission()
     }
 
     // MARK: scheduling
@@ -91,19 +120,26 @@ enum Reminders {
             await removeAll()
             return
         }
-        guard await permission() == "granted" else { return }
+        var allowed = await askAgain(medicine: false)
+        if allowed == "ask", await !onScreen() { return }
+        guard allowed != "denied" else { return }
         let p = plan
+        func fetch(_ child: Int?) async throws -> [String: Any] {
+            if AppMode.isLocal { return try LocalAPI.state(child.map { ["baby_id": String($0)] } ?? [:]) }
+            guard let config else { throw URLError(.badURL) }
+            return try await TrackerAPI.state(config, babyID: child)
+        }
         let state: [String: Any]
+        var others: [[String: Any]] = []
         do {
-            if AppMode.isLocal {
-                state = try LocalAPI.state(p.baby.map { ["baby_id": String($0)] } ?? [:])
-            } else {
-                state = try await TrackerAPI.state(config!, babyID: p.baby)
-            }
+            state = try await fetch(p.baby)
+            if isOn(.medicine) { for child in otherChildren(state) { others.append(try await fetch(child)) } }
         } catch {
             return // keep what's scheduled; try again next time
         }
-        let requests = build(state: state, plan: p, now: Date())
+        let requests = build(state: state, others: others, plan: p, now: Date())
+        if allowed == "ask" { allowed = await askAgain(medicine: requests.contains { $0.identifier.hasPrefix(idPrefix + "med-") }) }
+        guard allowed == "granted" else { return }
         await removeAll()
         for r in requests { try? await center.add(r) }
     }
@@ -114,7 +150,22 @@ enum Reminders {
         center.removePendingNotificationRequests(withIdentifiers: ids)
     }
 
-    static func build(state: [String: Any], plan p: Plan, now: Date) -> [UNNotificationRequest] {
+    /// The children that are not open in the app but have a medicine with its reminder
+    /// on. All other reminders are for the open child only; a medicine is not to be
+    /// missed because the app was last used for a brother or sister.
+    static func otherChildren(_ state: [String: Any]) -> [Int] {
+        let open = (state["baby_id"] as? NSNumber)?.intValue
+        return (state["babies"] as? [[String: Any]] ?? []).compactMap { b in
+            guard let id = (b["id"] as? NSNumber)?.intValue, id != open,
+                  (b["settings"] as? [String: Any] ?? [:]).contains(where: {
+                      $0.key.hasPrefix(LocalAPI.medPrefix) && ($0.value as? [String: Any])?["remind"] as? Bool == true
+                  }) else { return nil }
+            return id
+        }
+    }
+
+    /// `others`: the same state for each of `otherChildren`.
+    static func build(state: [String: Any], others: [[String: Any]] = [], plan p: Plan, now: Date) -> [UNNotificationRequest] {
         let babies = state["babies"] as? [[String: Any]] ?? []
         let babyID = (state["baby_id"] as? NSNumber)?.intValue
         let baby = babies.first { ($0["id"] as? NSNumber)?.intValue == babyID } ?? [:]
@@ -155,11 +206,17 @@ enum Reminders {
         }
         // medicine: when a limit someone typed has passed. It says what is known, not that a dose is due.
         if isOn(.medicine) {
-            for m in LocalAPI.medicineReminders(state, after: now).prefix(10) {
+            let all = ([state] + others).flatMap { s -> [(child: Int, of: String, m: (key: String, name: String, last: Date, hours: Double, at: Date))] in
+                let id = (s["baby_id"] as? NSNumber)?.intValue ?? 0
+                let of = (s["babies"] as? [[String: Any]] ?? []).first { ($0["id"] as? NSNumber)?.intValue == id }?["name"] as? String ?? name
+                return LocalAPI.medicineReminders(s, after: now).map { (id, of, $0) }
+            }
+            // (iOS keeps 64 at most, for all kinds together)
+            for (child, of, m) in all.sorted(by: { $0.m.at < $1.m.at }).prefix(20) {
                 let given = Calendar.current.isDate(m.last, inSameDayAs: m.at) ? m.last.formatted(date: .omitted, time: .shortened)
                     : m.last.formatted(.dateTime.weekday(.abbreviated).hour().minute())
-                add("med-" + m.key, "\(m.name): \(duration(Int((m.hours * 60).rounded()))) passed",
-                    "Since the last dose for \(name) this iPhone knows of, at \(given). Open Naplet to check for a newer one.", at: m.at, elapsed: true)
+                add("med-\(child)-\(m.key)", "\(m.name): \(duration(Int((m.hours * 60).rounded()))) passed",
+                    "Since the last dose for \(of) this iPhone knows of, at \(given). Open Naplet to check for a newer one.", at: m.at, elapsed: true)
             }
         }
         // pet: each morning at pet_time, again an hour later, unless marked fed that day

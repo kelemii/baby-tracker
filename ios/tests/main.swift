@@ -816,11 +816,19 @@ do {
     _ = call("PUT", "schedule/\(dBaby)", ["med:tylenol": ["hours": 6, "remind": true]])
     let all = Reminders.build(state: dState(), plan: Reminders.Plan(), now: real)
     NSTimeZone.default = TimeZone(identifier: "America/New_York")!
-    let med = all.first { $0.identifier == "bt.med-tylenol" }
+    let med = all.first { $0.identifier == "bt.med-\(dBaby)-tylenol" }
     let fires = (med?.trigger as? UNTimeIntervalNotificationTrigger)?.nextTriggerDate() ?? (med?.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate()
     check(fires.map { abs($0.timeIntervalSince(real) - 4 * 3600) < 60 } == true, "a medicine reminder keeps its hours when the phone changes time zone")
     check(all.first { $0.identifier.hasPrefix("bt.bath") }?.trigger is UNCalendarNotificationTrigger, "bath time stays a time of day")
     NSTimeZone.default = home
+
+    // another child is open in the app
+    let other = (call("POST", "babies", ["name": "Eve"]).body as! [String: Any])["id"] as! Int64
+    let open = call("GET", "state?baby_id=\(other)").body as! [String: Any]
+    check(Reminders.otherChildren(open) == [Int(dBaby)] && !Reminders.otherChildren(dState()).contains(Int(dBaby)), "the children with a medicine reminder that are not open are found")
+    let meds = Reminders.build(state: open, others: [dState()], plan: Reminders.Plan(), now: Date()).filter { $0.identifier.hasPrefix("bt.med-") }
+    check(meds.count == 1 && meds[0].identifier == "bt.med-\(dBaby)-tylenol" && meds[0].content.body.contains("for Dot"), "a medicine reminder also comes for a child that is not open, with that child's name")
+    _ = call("DELETE", "babies/\(other)?confirm=eve")
 }
 _ = dose("Tylenol", now - 60_000)
 due = LocalAPI.medicineReminders(dState(), after: nowDate)
@@ -857,6 +865,41 @@ let missing = LocalStore(url: URL(fileURLWithPath: LocalStore.fileURL.path + ".n
 check((try? missing.query("SELECT 1")) == nil && !FileManager.default.fileExists(atPath: LocalStore.fileURL.path + ".none"), "and makes no database of its own when there is none")
 
 quickLogChecks()
+
+// ---------- asking for notifications ----------
+do {
+    let own = UserDefaults.standard, keys = ["notify.allowed"] + Reminders.Kind.allCases.map { "notify.\($0.rawValue)" }
+    func clean() { keys.forEach { own.removeObject(forKey: $0) } }
+    var allowed = "ask", answer = "granted", asked = 0, seen = true
+    Reminders.status = { allowed }
+    Reminders.question = { asked += 1; allowed = answer }
+    Reminders.onScreen = { seen }
+    func wait(_ work: @escaping () async -> Void) { let done = DispatchSemaphore(value: 0); Task.detached { await work(); done.signal() }; done.wait() }
+    func opens(medicine: Bool = false) -> Int { asked = 0; wait { _ = await Reminders.askAgain(medicine: medicine) }; return asked }
+
+    clean()
+    check(opens() == 0, "opening the app the first time asks nothing")
+    check(opens(medicine: true) == 1 && allowed == "granted", "a medicine reminder that someone else switched on asks")
+    allowed = "ask" // a new iPhone: the switches came along, what iOS allows did not
+    seen = false
+    check(opens() == 0 && opens(medicine: true) == 0, "but never while the app is not on screen")
+    seen = true
+    check(opens() == 1, "on a new iPhone, someone who had allowed notifications is asked again")
+    allowed = "ask"; answer = "denied"
+    check(opens() == 1 && opens() == 0 && opens(medicine: true) == 0, "and after a no, not once more")
+    clean(); allowed = "ask"; answer = "granted"
+    Reminders.set(.feed, on: true)
+    check(opens() == 1, "so is someone who had switched a reminder on")
+    clean(); allowed = "ask"
+    Reminders.Kind.allCases.forEach { Reminders.set($0, on: false) }
+    check(opens() == 0, "with every reminder off, opening asks nothing")
+    asked = 0
+    wait { await Reminders.requestPermission() }
+    check(asked == 1 && allowed == "granted", "but Allow in Settings always does")
+    allowed = "ask"
+    check(opens() == 0, "nor does a new iPhone when every reminder is off")
+    clean()
+}
 
 print(fails == 0 ? "ALL PASSED" : "\(fails) FAILED")
 exit(fails == 0 ? 0 : 1)

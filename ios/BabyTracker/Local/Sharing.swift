@@ -77,6 +77,11 @@ final class Sharing: NSObject, UICloudSharingControllerDelegate {
             do {
                 try await CloudSync.shared.accept(invitation)
                 NotificationCenter.default.post(name: .napletUseLocal, object: nil)
+                // "What others log" is on from the start, and joining is what it is for
+                if invitation.participantRole != .owner, Reminders.isOn(.others) {
+                    await Reminders.requestPermission()
+                    await Reminders.refresh()
+                }
             } catch {
                 let alert = UIAlertController(title: "Couldn't join", message: error.localizedDescription, preferredStyle: .alert)
                 alert.addAction(UIAlertAction(title: "OK", style: .default))

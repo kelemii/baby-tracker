@@ -446,13 +446,13 @@ final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
                 if let key = body["key"] as? String, let kind = Reminders.Kind(rawValue: key) {
                     let on = body["on"] as? Bool ?? false
                     Reminders.set(kind, on: on)
-                    if on { await Reminders.requestPermissionIfNeeded() }
+                    if on { await Reminders.requestPermission() }
                 }
                 await Reminders.refresh()
                 replyHandler(await Self.status(), nil)
             case "askNotify":
                 Reminders.update(from: body)
-                await Reminders.requestPermissionIfNeeded()
+                await Reminders.requestPermission()
                 await Reminders.refresh()
                 replyHandler(await Self.status(), nil)
             case "openSettings":

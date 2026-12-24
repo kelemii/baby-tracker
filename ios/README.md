@@ -153,7 +153,10 @@ Home Screen sizes and two Lock Screen styles.
 
 The app sends its own reminders (local notifications, so no Apple push service
 or paid developer account is needed). iOS asks once whether to allow them:
-when you first switch a reminder on, or tap **Allow** in Settings.
+when you first switch a reminder on, tap **Allow** in Settings, or join a log
+someone shares with you. It also asks when you open the app on a new iPhone if you
+had notifications before, and when a medicine reminder someone else switched on
+applies to this iPhone.
 Turn each one on or off in the app under **Settings → Reminders →
 Notifications on this phone**:
 
@@ -163,7 +166,8 @@ Notifications on this phone**:
 * **Next feed** (off by default): the Plan's feed interval after the last bottle
   or nursing.
 * **Medicine**: when a limit someone typed ("no sooner than every X hours") has
-  passed since the last dose, for medicines with the reminder on.
+  passed since the last dose, for medicines with the reminder on. This one comes
+  for every child; the others are for the child that is open in the app.
 
 The phone schedules them from what it last saw. Anything logged in the app is
 picked up straight away; something logged on another phone or in Home
