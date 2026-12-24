@@ -24,14 +24,15 @@
 			</array>
 		</dict>
 	</array>
-	<!-- The app only ever talks to your own server, over HTTPS, and checks its
-	     certificate itself (pinned self-signed cert, or a normally trusted one).
-	     ATS is relaxed only so a self-signed cert on a domain name can be pinned;
-	     plain http is refused by the app's own code. -->
+	<!-- The app itself only talks to iCloud and, if the person pairs one, to
+	     their own server: over HTTPS only (ServerConfig refuses http), with the
+	     certificate checked in the app's own code. This key lets that server be an
+	     IP address, a .local name or a single-word name with a pinned self-signed
+	     certificate. A server with a full domain name needs a certificate iOS
+	     trusts. NSAllowsArbitraryLoads is left out on purpose: iOS 10 and later
+	     ignore it when this key is present. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
@@ -44,9 +45,10 @@
 	<array>
 		<string>$(BT_BUNDLE_ID).refresh</string>
 	</array>
-	<!-- "Scan handwritten notes" lets you take a photo of a paper log -->
+	<!-- "Scan handwritten notes" lets you take a photo of a paper log. Only offered
+	     on a phone that shows a paired server; see baby_tracker/app/scan_ai.py. -->
 	<key>NSCameraUsageDescription</key>
-	<string>Take a photo of handwritten notes to import them.</string>
+	<string>Naplet uses the camera only when you photograph handwritten notes to add them to your log. The photo goes to your own server, which sends it to Anthropic’s AI service to be read.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
