@@ -483,6 +483,39 @@ class TwoPeopleOneEntry(unittest.TestCase):
             call("DELETE", f"/api/entries/{e['id']}")
         self.assertEqual(start(single=True)[0], 201)  # a deleted one doesn't count
 
+    def test_settings_changed_by_two_phones_at_once_are_both_kept(self):
+        baby = call("POST", "/api/babies", {"name": "Two phones"})[2]["id"]
+        before = call("GET", "/api/state")[2]["prefs"]
+
+        def lost(path, stored, keys, value, rounds=60):
+            """Two phones each change a setting of their own; how often one of them was lost."""
+            n = 0
+            for i in range(rounds):
+                gate, got = threading.Barrier(len(keys)), []
+
+                def save(k):
+                    gate.wait()
+                    got.append(call("PUT", path, {k: value(i)})[0])
+                threads = [threading.Thread(target=save, args=(k,)) for k in keys]
+                [t.start() for t in threads]
+                [t.join() for t in threads]
+                self.assertEqual(got, [200] * len(keys))
+                now = stored()
+                n += any(now.get(k) != value(i) for k in keys)
+            return n
+
+        plan = lambda: next(b for b in call("GET", "/api/state")[2]["babies"] if b["id"] == baby)["settings"]
+        self.assertEqual(lost(f"/api/schedule/{baby}", plan, ["med:iron", "med:tylenol", "med:vitamin d"],
+                              lambda i: {"hours": i + 1, "remind": True}), 0, "plan settings lost")
+        self.assertEqual(lost("/api/prefs", lambda: call("GET", "/api/state")[2]["prefs"], ["formula_kcal_oz", "breastmilk_kcal_oz"],
+                              lambda i: 10 + i % 20), 0, "preferences lost")
+        # a refused change stores nothing and doesn't hold up the next one
+        self.assertEqual(call("PUT", f"/api/schedule/{baby}", {"naps": 3, "bath": "25:00"})[0], 400)
+        self.assertNotIn("naps", plan())
+        self.assertEqual(call("PUT", "/api/prefs", {"volume": "ml", "formula_kcal_oz": 999})[0], 400)
+        self.assertEqual(call("PUT", "/api/prefs", {k: before[k] for k in ("formula_kcal_oz", "breastmilk_kcal_oz")})[2], before)
+        self.assertEqual(call("PUT", "/api/schedule/999999", {"naps": 3})[0], 404)
+
     def test_many_saves_at_once_from_the_same_version_let_exactly_one_through(self):
         e = self.sleep()
         results = []

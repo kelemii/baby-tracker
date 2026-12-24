@@ -9,6 +9,7 @@ Optionally a second, "direct" listener (HTTPS only) serves the same app to the
 iPhone app without going through Home Assistant. Every request on it needs a
 per-phone token, created from the ingress UI; see direct.py.
 """
+import contextlib
 import csv
 import io
 import json
@@ -197,6 +198,21 @@ def tx(statements):
                     _db.executemany(sql, args)
                 else:
                     _db.execute(sql, args)
+            _db.commit()
+        except Exception:
+            _db.rollback()
+            raise
+
+
+@contextlib.contextmanager
+def change():
+    """Holds the database for a change that depends on what is stored: read and
+    write through the connection this gives (q and x would wait for ever). Stored
+    at the end, or not at all if anything goes wrong. Settings are one JSON text,
+    so without this two phones changing two settings would undo each other."""
+    with _lock:
+        try:
+            yield _db
             _db.commit()
         except Exception:
             _db.rollback()
@@ -1438,9 +1454,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json({"ok": True})
 
     def api_put_prefs(self, p):
-        b = self.body()
-        prefs = merge_prefs(b, get_prefs())
-        x("INSERT OR REPLACE INTO settings (key,value) VALUES ('prefs',?)", (json.dumps(prefs),))
+        b = self.body()  # before the change: a slow upload must not hold up everyone else
+        with change() as db:
+            prefs = merge_prefs(b, prefs_from(db.execute("SELECT value FROM settings WHERE key='prefs'").fetchone()))
+            db.execute("INSERT OR REPLACE INTO settings (key,value) VALUES ('prefs',?)", (json.dumps(prefs),))
         self.send_json(prefs)
 
     def api_put_foods(self, p):
@@ -1451,19 +1468,22 @@ class Handler(BaseHTTPRequestHandler):
     def api_put_schedule(self, p, baby_id):
         """Per-baby plan settings. Keys set to null go back to the age-based default."""
         baby_id = as_int(baby_id, "id")
-        b = self.body()  # read first: a slow upload must not sit between reading the settings and saving them
-        r = q("SELECT settings FROM babies WHERE id=? AND deleted_at IS NULL", (baby_id,), one=True)
-        if r is None:
+        b = self.body()  # before the change: a slow upload must not hold up everyone else
+        cur = None
+        with change() as db:
+            r = db.execute("SELECT settings FROM babies WHERE id=? AND deleted_at IS NULL", (baby_id,)).fetchone()
+            if r is not None:
+                cur = stored_json(r["settings"], {})
+                for k, v in b.items():
+                    if v is None or v == "":
+                        cur.pop(k, None)
+                    else:
+                        cur[k] = clean_setting(k, v)
+                if sum(k.startswith(MED_PREFIX) for k in cur) > MAX_MED_LIMITS:
+                    raise BadRequest(f"at most {MAX_MED_LIMITS} medicines can have a limit")
+                db.execute("UPDATE babies SET settings=? WHERE id=?", (json.dumps(cur), baby_id))
+        if cur is None:
             return self.send_json({"error": "not found"}, 404)
-        cur = stored_json(r["settings"], {})
-        for k, v in b.items():
-            if v is None or v == "":
-                cur.pop(k, None)
-            else:
-                cur[k] = clean_setting(k, v)
-        if sum(k.startswith(MED_PREFIX) for k in cur) > MAX_MED_LIMITS:
-            raise BadRequest(f"at most {MAX_MED_LIMITS} medicines can have a limit")
-        x("UPDATE babies SET settings=? WHERE id=?", (json.dumps(cur), baby_id))
         self.send_json(cur)
 
     # ---------- appointments ----------

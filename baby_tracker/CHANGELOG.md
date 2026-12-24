@@ -12,7 +12,7 @@ iPhone app: build 16.
 - iPhone: the widget's times are read out in words, its small text has more contrast, and the screen for a server that can't be reached scrolls when text is set large.
 - iPhone fix: the rinse, next feed, medicine and second pet feeding reminders count hours, so they no longer come early or late after a flight or when the clocks change.
 - iPhone fix: medicine reminders come for every child, not only for the one open in the app.
-- Fix: two changes to the same entry at the same moment can no longer overwrite each other on the iPhone, nor can a change to the settings (plan, medicine limits, units, pet) and one arriving from iCloud, and starting a sleep or nursing in two places at once makes one timer.
+- Fix: two changes to the same entry at the same moment can no longer overwrite each other on the iPhone, nor can a change to the settings (plan, medicine limits, units, pet) and one arriving from iCloud. On the add-on, two phones changing two settings at the same moment are both kept. And starting a sleep or nursing in two places at once makes one timer.
 - Fix: moving a past nursing or sleep to a later time can no longer make it end in the future.
 - Fix: averages count from the first day with a feed, diaper, sleep or pumping. A milestone, vaccine or weight entered for an earlier day made them too low.
 - Fix: a medicine limit set on another phone while the form is open is used; History shows vaccines and milestones under their own day in any time zone; CSV import adds up a side that is named twice.
