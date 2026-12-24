@@ -7,14 +7,17 @@ import WidgetKit
 struct TimerActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TimerActivity.self) { context in
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    TimerTitle(attributes: context.attributes, state: context.state).font(.subheadline.weight(.semibold))
+            VStack(spacing: 10) {
+                HStack(alignment: .center) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        TimerTitle(attributes: context.attributes, state: context.state).font(.headline)
+                        Text("since \(context.state.started.formatted(date: .omitted, time: .shortened))")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 8)
                     TimerClock(state: context.state).font(.system(.largeTitle, design: .rounded).weight(.bold))
-                    Text("since \(context.state.started.formatted(date: .omitted, time: .shortened))")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.trailing).frame(width: 150, alignment: .trailing)
                 }
-                Spacer(minLength: 0)
                 TimerButtons(attributes: context.attributes, state: context.state)
             }
             .padding(16)
@@ -82,25 +85,28 @@ private struct TimerButtons: View {
     var body: some View {
         HStack(spacing: 8) {
             if attributes.type == "nursing" {
-                side("left", "L", "Left")
-                side("right", "R", "Right")
+                side("left", "Left")
+                side("right", "Right")
             }
-            Button(intent: StopTimerIntent(entry: attributes.entry)) { Text("Stop").fontWeight(.semibold).frame(minHeight: 30) }
+            Button(intent: StopTimerIntent(entry: attributes.entry)) { Label("Stop", systemImage: "stop.fill").modifier(Wide()) }
                 .tint(.purple)
         }
         .buttonStyle(.borderedProminent)
     }
 
     /// The side in use pauses; the other one switches to it.
-    private func side(_ side: String, _ short: String, _ name: String) -> some View {
+    private func side(_ side: String, _ name: String) -> some View {
         let on = state.phase == side
         return Button(intent: NursingSideIntent(entry: attributes.entry, side: on ? "pause" : side)) {
-            HStack(spacing: 3) {
-                if on { Image(systemName: "pause.fill").imageScale(.small) }
-                Text(short).fontWeight(.semibold)
-            }.frame(minWidth: 22, minHeight: 30)
+            Label(name, systemImage: on ? "pause.fill" : "play.fill").modifier(Wide())
         }
         .tint(on ? .pink : .gray)
         .accessibilityLabel(on ? "Pause, \(name) side" : "Nurse on the \(side)")
+    }
+}
+
+private struct Wide: ViewModifier {
+    func body(content: Content) -> some View {
+        content.font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: .infinity, minHeight: 28)
     }
 }

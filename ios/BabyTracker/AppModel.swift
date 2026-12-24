@@ -69,6 +69,7 @@ final class AppModel: ObservableObject {
             WidgetCenter.shared.reloadAllTimelines()
             await Reminders.requestPermissionIfNeeded()
             await Reminders.refresh()
+            await LiveTimers.refresh()
         } catch {
             alert = error.localizedDescription
         }

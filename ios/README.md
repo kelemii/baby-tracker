@@ -138,6 +138,17 @@ Home Screen sizes and two Lock Screen styles.
 * It shows the first baby. Entries logged on another phone appear at the
   next refresh.
 
+## Siri and the Live Activity
+
+* Say "Log a bottle in Naplet", "Start sleep in Naplet" and so on, or build your
+  own in the Shortcuts app: bottles, diapers, pumping, and starting and stopping
+  sleep and nursing. With several children Siri asks which one. What is switched
+  off for a child (nursing, pumping) is refused.
+* A running sleep or nursing shows on the Lock Screen and in the Dynamic Island,
+  with buttons to stop it or change sides. It shows the child's name there. iOS
+  ends it after 8 hours; the timer itself goes on. If someone stops the timer on
+  another phone, it changes here the next time this app runs.
+
 ## Notifications
 
 The app sends its own reminders (local notifications, so no Apple push service
