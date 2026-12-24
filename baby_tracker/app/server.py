@@ -36,7 +36,7 @@ INGRESS_ONLY = os.environ.get("INGRESS_ONLY", "0") == "1"
 INGRESS_IPS = {"172.30.32.2", "127.0.0.1", "::1"}
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
-TYPES = {"feed", "nursing", "pumping", "diaper", "sleep", "growth", "medicine", "temp", "tummy", "bath", "note"}
+TYPES = {"feed", "nursing", "pumping", "diaper", "sleep", "growth", "medicine", "vaccine", "milestone", "temp", "tummy", "bath", "note"}
 TIMER_TYPES = {"sleep", "tummy", "nursing"}  # the only entries that may be running (end is null)
 # Times are milliseconds since 1970. Anything outside 2000..2100 is a mistake
 # (most often seconds sent as milliseconds), so it is refused.
@@ -414,6 +414,12 @@ def clean_data(type_, data):
     elif type_ == "medicine":
         _text(data.get("name"), "name")
         _text(data.get("dose"), "dose")
+    elif type_ in ("vaccine", "milestone"):
+        for k in ("name", "dose", "provider", "lot") if type_ == "vaccine" else ("name",):
+            _text(data.get(k), k)
+        date = data.get("date")  # the calendar day; start is only for sorting
+        if date is not None and not (isinstance(date, str) and DATE_RE.fullmatch(date)):
+            raise BadRequest("date must look like 2026-03-14")
     elif type_ == "temp":
         _number(data.get("value"), "value", -100, 1000)  # degrees C
     try:

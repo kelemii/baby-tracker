@@ -331,6 +331,8 @@ struct SyncStore {
             case "sleep": what = end == nil ? "started a sleep" : "logged a sleep"
             case "growth": what = "logged a measurement"
             case "medicine": what = "logged medicine"
+            case "vaccine": what = "added a vaccine"
+            case "milestone": what = "added a milestone"
             case "temp": what = "logged a temperature"
             case "tummy": what = "logged tummy time"
             case "bath": what = "logged a bath"

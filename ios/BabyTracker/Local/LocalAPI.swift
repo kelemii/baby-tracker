@@ -19,7 +19,7 @@ enum LocalAPI {
         init(_ message: String, status: Int = 400) { self.message = message; self.status = status }
     }
 
-    static let types: Set<String> = ["feed", "nursing", "pumping", "diaper", "sleep", "growth", "medicine", "temp", "tummy", "bath", "note"]
+    static let types: Set<String> = ["feed", "nursing", "pumping", "diaper", "sleep", "growth", "medicine", "vaccine", "milestone", "temp", "tummy", "bath", "note"]
     static let timerTypes: Set<String> = ["sleep", "tummy", "nursing"]
     static let minMS: Int64 = 946_684_800_000, maxMS: Int64 = 4_102_444_800_000
     static let maxDataBytes = 20_000, maxNote = 2000, maxImport = 100_000
@@ -353,6 +353,12 @@ enum LocalAPI {
         case "medicine":
             try checkText(data["name"], "name")
             try checkText(data["dose"], "dose")
+        case "vaccine", "milestone":
+            for k in type == "vaccine" ? ["name", "dose", "provider", "lot"] : ["name"] { try checkText(data[k], k) }
+            // the calendar day; start is only for sorting
+            if let date = data["date"], !(date is NSNull) {
+                guard let s = date as? String, matches(dateRE, s) else { throw BadRequest("date must look like 2026-03-14") }
+            }
         case "temp":
             try checkNumber(data["value"], "value", -100, 1000)
         default: break

@@ -78,15 +78,15 @@ function dayLabel(ms) {
   if (ms >= addDays(t, -1)) return 'Yesterday';
   return new Date(ms).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' });
 }
-function babyAge(birth) {
+function babyAge(birth, at = Date.now()) {
   if (!birth) return '';
   const b = new Date(birth + 'T00:00:00');
   // midnight to midnight, rounded: a day with a clock change is 23 or 25 hours long
-  const days = Math.round((startOfDay(Date.now()) - b.getTime()) / DAY);
+  const days = Math.round((startOfDay(at) - b.getTime()) / DAY);
   if (days < 0) return `due in ${-days} days`;
   if (days < 14) return `${days} day${days === 1 ? '' : 's'} old`;
   if (days < 91) { const w = Math.floor(days / 7), d = days % 7; return `${w} weeks${d ? `, ${d} day${d === 1 ? '' : 's'}` : ''} old`; }
-  const now = new Date(); let months = (now.getFullYear() - b.getFullYear()) * 12 + now.getMonth() - b.getMonth();
+  const now = new Date(at); let months = (now.getFullYear() - b.getFullYear()) * 12 + now.getMonth() - b.getMonth();
   if (now.getDate() < b.getDate()) months--;
   if (months < 24) { const anchor = new Date(b); anchor.setMonth(b.getMonth() + months); const w = Math.floor((now - anchor) / (7 * DAY)); return `${months} months${w ? `, ${w} wk` : ''} old`; }
   return `${Math.floor(months / 12)} years old`;
@@ -135,6 +135,8 @@ const TYPES = {
   sleep: { icon: '😴', label: 'Sleep' },
   growth: { icon: '📏', label: 'Growth' },
   medicine: { icon: '💊', label: 'Medicine' },
+  vaccine: { icon: '💉', label: 'Vaccine' },
+  milestone: { icon: '🌟', label: 'Milestone' },
   temp: { icon: '🌡️', label: 'Temp' },
   tummy: { icon: '🐢', label: 'Tummy time' },
   bath: { icon: '🛁', label: 'Bath' },
@@ -176,6 +178,8 @@ function describe(e) {
     case 'tummy': det = e.end == null ? `${fmtDur(dur)} · in progress` : fmtDur(dur); break;
     case 'growth': det = [weight(d.weight), d.length && len(d.length), d.head && `head ${len(d.head)}`].filter(Boolean).join(' · '); break;
     case 'medicine': title = d.name || 'Medicine'; det = d.dose || ''; break;
+    case 'vaccine': title = d.name || 'Vaccine'; det = vaccineDetail(d); break;
+    case 'milestone': title = d.name || 'Milestone'; det = milestoneDetail(e); break;
     case 'temp': det = d.value != null ? `${tempOut(d.value)}°${P().temp}` : ''; break;
   }
   if (e.note) det = det ? `${det} · ${e.note}` : e.note;
@@ -220,7 +224,7 @@ async function entries(from, to, type) {
 }
 
 async function refresh() {
-  try { await loadState(); render(); } catch (e) {
+  try { await loadState(); render(); recordsChanged(); } catch (e) {
     console.error(e);
     // nothing on the page yet: say why, rather than staying blank
     if (!S.babies.length && !$('#view').firstChild) {
@@ -287,14 +291,15 @@ async function binSheet() {
   const left = (ms) => { const d = Math.ceil((ms - Date.now()) / 86400000); return d <= 1 ? 'last day' : `${d} days left`; };
   const since = (ms) => { const d = Math.floor((Date.now() - ms) / 86400000); return d < 1 ? ago(ms) : `${d} day${d === 1 ? '' : 's'} ago`; };
   const when = (ms) => `${new Date(ms).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}, ${fmtTime(ms)}`;
+  const whenOf = (e) => (DATED.has(e.type) ? dateText(recordDate(e)) : when(e.start));
   const item = (e) => {
     let d;
     try { d = describe(e); } catch (err) { console.error(err); d = { icon: '•', title: typeOf(e.type).label, det: '' }; }
     return `<div class="bin-row"><span class="ic" aria-hidden="true">${d.icon}</span>
       <span class="main"><div class="ttl">${esc(d.title)}</div>
-        ${d.det ? `<div class="det">${esc(d.det)}</div>` : ''}<div class="det">${esc(when(e.start))}</div>
+        ${d.det ? `<div class="det">${esc(d.det)}</div>` : ''}<div class="det">${esc(whenOf(e))}</div>
         <div class="det">Deleted ${esc(since(e.deleted_at))} · ${esc(left(e.restore_until))}</div></span>
-      ${e.can_restore === false ? '' : `<button type="button" class="btn small" data-undelete="${+e.id}" aria-label="Restore ${esc(d.title)}, ${esc(when(e.start))}">Restore</button>`}</div>`;
+      ${e.can_restore === false ? '' : `<button type="button" class="btn small" data-undelete="${+e.id}" aria-label="Restore ${esc(d.title)}, ${esc(whenOf(e))}">Restore</button>`}</div>`;
   };
   openSheet(`<h3>Recently deleted</h3>
     <p class="muted" style="margin:-6px 0 12px">Deleted entries are kept for 30 days, then removed for good.</p>
@@ -515,7 +520,7 @@ function row(e) {
   return `<button class="row" data-t="${esc(kind)}" data-edit="${e.id}">
     <span class="ic" aria-hidden="true">${d.icon}</span>
     <span class="main"><div class="ttl">${esc(d.title)}</div><div class="det">${esc(d.det)}</div></span>
-    <span class="when">${fmtTime(e.start)}${dur ? `<br>– ${fmtTime(e.end)}` : ''}${e.created_by ? `<br><small>${esc(e.created_by)}</small>` : ''}</span></button>`;
+    <span class="when">${DATED.has(e.type) ? '' : `${fmtTime(e.start)}${dur ? `<br>– ${fmtTime(e.end)}` : ''}${e.created_by ? '<br>' : ''}`}${e.created_by ? `<small>${esc(e.created_by)}</small>` : ''}</span></button>`;
 }
 
 // ---------------------------------------------------------------- summary
@@ -864,8 +869,9 @@ const title = (type, text) => `<h3>${emo(typeOf(type).icon)}${esc(text)}</h3>`;
 // instead of it being saved.
 let draft = null;
 
-// Wires a <form> inside the sheet: submit -> build(entry from FormData) -> save
-function formSheet(html, entry, build) {
+// Wires a <form> inside the sheet: submit -> build(entry from FormData) -> save.
+// `after` runs once it was saved, or the entry deleted (to go back to a list, say).
+function formSheet(html, entry, build, after) {
   const d = draft; draft = null;
   openSheet(`<form novalidate>${html}</form>`, (el) => {
     const form = $('form', el);
@@ -888,13 +894,14 @@ function formSheet(html, entry, build) {
         // in between, the usual "changed since" answer stops the undo.)
         if (before && saved?.id != null) toast(`${label} saved`, 'Undo', async () => { await save({ id: saved.id, ...before }, saved); toast('Change undone'); });
         else toast(`${label} saved`);
+        after?.();
       } catch (err) {
         if (err.status === 409) closeSheet(); // the list behind now shows their version
         toast(err.message);
       } finally { delete form.dataset.busy; }
     };
     const del = $('[data-del]', el);
-    if (del) del.onclick = async () => { closeSheet(); await remove(entry); };
+    if (del) del.onclick = async () => { closeSheet(); await remove(entry); after?.(); };
     $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
   });
 }
@@ -1088,9 +1095,11 @@ function otherSheet(type, entry) {
 
 function moreSheet() {
   openSheet(`<h3>More</h3><div class="actions">${['tummy', 'temp', 'bath', 'note'].map((t) => `<button class="action" data-t="${t}" data-more="${t}"><span class="ic" aria-hidden="true">${TYPES[t].icon}</span>${TYPES[t].label}</button>`).join('')}
+    ${Object.entries(RECORDS).map(([t, r]) => `<button class="action" data-t="${t}" data-records="${t}"><span class="ic" aria-hidden="true">${r.icon}</span>${r.title}</button>`).join('')}
     <button class="action" data-appts><span class="ic" aria-hidden="true">🩺</span>Appointments</button></div>
     <div class="sheet-foot"><button class="btn block" data-close>Close</button></div>`, (el) => {
     $$('[data-more]', el).forEach((b) => (b.onclick = () => openAdd(b.dataset.more)));
+    $$('[data-records]', el).forEach((b) => (b.onclick = () => recordsSheet(b.dataset.records)));
     $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
   });
 }
@@ -1165,6 +1174,7 @@ function openEdit(e) {
   if (TIMER_TYPES.has(e.type)) return timerSheet(e.type, e);
   if (e.type === 'growth') return growthSheet(e);
   if (e.type === 'medicine') return medicineSheet(e);
+  if (DATED.has(e.type)) return recordSheet(e.type, e);
   return otherSheet(e.type, e);
 }
 

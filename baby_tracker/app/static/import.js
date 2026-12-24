@@ -85,6 +85,7 @@ const TYPE_ALIASES = {
   medicine: 'medicine', medication: 'medicine', meds: 'medicine', temp: 'temp', temperature: 'temp',
   nursing: 'nursing', nurse: 'nursing', breast: 'nursing', breastfeed: 'nursing', breastfeeding: 'nursing', 'breast feed': 'nursing', 'breast feeding': 'nursing', 'breast-feeding': 'nursing',
   pumping: 'pumping', pump: 'pumping', pumped: 'pumping',
+  vaccine: 'vaccine', vaccination: 'vaccine', immunization: 'vaccine', immunisation: 'vaccine', milestone: 'milestone',
   tummy: 'tummy', 'tummy time': 'tummy', bath: 'bath', note: 'note', notes: 'note', other: 'note',
 };
 // a "feed" row with one of these as its subtype is nursing (a bottle of breast milk is not)
@@ -189,6 +190,13 @@ function templateRow(r) {
       if (!details) throw new Error('medicine needs a name in details');
       e.data = { name: details, dose: [r.amount, r.unit].filter(Boolean).join(' ') || null };
       break;
+    case 'vaccine': case 'milestone': {
+      if (!details) throw new Error(`${type} needs a name in details`);
+      const date = dayOf(start); // the day counts, not the time
+      e.start = e.end = noonOf(date);
+      e.data = type === 'vaccine' ? filled({}, { name: details, dose: (r.subtype || '').trim(), date, provider: r.provider, lot: r.lot }) : { name: details, date };
+      break;
+    }
     case 'temp': {
       const c = toC(r.amount, r.unit);
       if (c == null) throw new Error('temperature needs an amount');
@@ -300,18 +308,19 @@ function openReview(opts) {
 }
 
 function reviewRowHtml(r, i) {
+  const at = DATED.has(r.type) ? dateText(recordDate(r)) : fmtTime(r.start);
   const d = describe(r), flags = r.flags || [];
   const kind = r.type === 'feed' && r.data?.method === 'solids' ? 'solids' : r.type;
   const span = TIMER_TYPES.has(r.type) && r.end > r.start;
   return `<div class="scan-row ${r.on ? '' : 'off'} ${flags.length ? 'flag' : ''}" data-t="${esc(kind)}">
-    <label class="scan-on"><input type="checkbox" data-on="${i}" ${r.on ? 'checked' : ''} aria-label="Import ${fmtTime(r.start)} ${esc(d.title)}"></label>
+    <label class="scan-on"><input type="checkbox" data-on="${i}" ${r.on ? 'checked' : ''} aria-label="Import ${at} ${esc(d.title)}"></label>
     <button type="button" class="scan-main" data-row="${i}">
       <span class="ic" aria-hidden="true">${d.icon}</span>
-      <span class="scan-txt"><b>${fmtTime(r.start)}${span ? ` – ${fmtTime(r.end)}` : ''}</b> ${esc(d.title)}${d.det ? `<small> · ${esc(d.det)}</small>` : ''}
+      <span class="scan-txt"><b>${at}${span ? ` – ${fmtTime(r.end)}` : ''}</b> ${esc(d.title)}${d.det ? `<small> · ${esc(d.det)}</small>` : ''}
         ${r.raw ? `<span class="scan-raw">“${esc(r.raw)}”</span>` : ''}
         ${r.edited ? '<span class="scan-flag ok">Changed</span>' : ''}${flags.map((f) => `<span class="scan-flag">${esc(f)}</span>`).join('')}</span>
       <span class="chev" aria-hidden="true">›</span></button>
-    ${review?.retype && i >= 0 ? `<button type="button" class="scan-re" data-retype="${i}" aria-label="Aa: retype ${fmtTime(r.start)} ${esc(d.title)} as text">Aa</button>` : ''}</div>`;
+    ${review?.retype && i >= 0 ? `<button type="button" class="scan-re" data-retype="${i}" aria-label="Aa: retype ${at} ${esc(d.title)} as text">Aa</button>` : ''}</div>`;
 }
 
 function renderReview() {

@@ -1,18 +1,20 @@
-type,start,end,duration_min,amount,unit,subtype,details,length,head,note
-feed,2026-12-01 08:15,,,4,oz,formula,,,,
-feed,2026-12-01 11:30,,,3.5,oz,breast milk,,,,
-feed,2026-12-01 17:00,,,2,tbsp,solids,Sweet potato puree,,,first try
-nursing,2026-12-01 13:30,,,,,right,left 10 right 8,,,right side last
-nursing,2026-12-01 21:00,,12,,,left,,,,
-pumping,2026-12-01 14:15,,15,,oz,,left 2 right 2.5,,,
-diaper,2026-12-01 08:40,,,,,wet,,,,
-diaper,2026-12-01 12:05,,,,,dirty,yellow,,,
-diaper,2026-12-01 15:20,,,,,mixed,,,,
-sleep,2026-12-01 09:10,10:45,,,,,,,,
-sleep,2026-12-01 23:30,04:10,,,,,,,,overnight
-tummy,2026-12-01 16:00,,10,,,,,,,
-growth,2026-12-01 10:00,,,8 lb 4 oz,,,,21 in,14 in,checkup
-medicine,2026-12-01 09:00,,,1,drop,,Vitamin D,,,
-temp,2026-12-01 19:00,,,99.1,F,,,,,
-bath,2026-12-01 19:30,,,,,,,,,
-note,2026-12-01 20:00,,,,,,,,,first smile!
+type,start,end,duration_min,amount,unit,subtype,details,length,head,note,provider,lot
+feed,2026-12-01 08:15,,,4,oz,formula,,,,,,
+feed,2026-12-01 11:30,,,3.5,oz,breast milk,,,,,,
+feed,2026-12-01 17:00,,,2,tbsp,solids,Sweet potato puree,,,first try,,
+nursing,2026-12-01 13:30,,,,,right,left 10 right 8,,,right side last,,
+nursing,2026-12-01 21:00,,12,,,left,,,,,,
+pumping,2026-12-01 14:15,,15,,oz,,left 2 right 2.5,,,,,
+diaper,2026-12-01 08:40,,,,,wet,,,,,,
+diaper,2026-12-01 12:05,,,,,dirty,yellow,,,,,
+diaper,2026-12-01 15:20,,,,,mixed,,,,,,
+sleep,2026-12-01 09:10,10:45,,,,,,,,,,
+sleep,2026-12-01 23:30,04:10,,,,,,,,overnight,,
+tummy,2026-12-01 16:00,,10,,,,,,,,,
+growth,2026-12-01 10:00,,,8 lb 4 oz,,,,21 in,14 in,checkup,,
+medicine,2026-12-01 09:00,,,1,drop,,Vitamin D,,,,,
+temp,2026-12-01 19:00,,,99.1,F,,,,,,,
+bath,2026-12-01 19:30,,,,,,,,,,,
+note,2026-12-01 20:00,,,,,,,,,first smile!,,
+vaccine,2026-12-01,,,,,1st,Name as on the record,,,,Main St Pediatrics,A1234
+milestone,2026-12-01,,,,,,First smile,,,,,

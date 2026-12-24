@@ -1,3 +1,14 @@
+## 1.20.0
+iPhone app: build 15.
+
+**Update the add-on before the phones.** An older add-on skips vaccines and milestones that a phone sends it, and the phone does not send them again by itself (see 1.18.0 for what to do then).
+
+- **Vaccine records**, under More on Home: name, dose, date, provider, lot number and a note. Several from one visit can be entered in a row; the day and the provider stay filled in. The app has no vaccine schedule and does not say what is due. Keep the official record too.
+- **Milestones**, also under More: pick one or type your own, with the date it happened. The list shows how old the baby was. The app does not say when anything is expected.
+- Both have a day and no time, and it stays the same day in another time zone. In History they are under that day, with the Other filter, and they can be edited, deleted and restored like any entry.
+- Import and export: both are in the CSV export and are read back. The import template has two new columns, provider and lot, and an example of each; files made from the old template still work.
+- iCloud needs no new field. A phone on an older build shows them under a plain name without details, and can't edit them.
+
 ## 1.19.0
 iPhone app: build 14.
 

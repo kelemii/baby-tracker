@@ -238,6 +238,7 @@ check(news0.news(in: [rec]).first?.text == "Tina logged a diaper", "someone else
 check(news0.news(in: [rec], now: now + 7_200_000).isEmpty, "an old one arriving late is not")
 check(a.news(in: [rec]).isEmpty, "nor is one already on this phone")
 for (type, end, data, text) in [("nursing", NSNull() as Any, ["turns": [["side": "left", "start": now]]] as [String: Any], "Tina started nursing"),
+                                ("vaccine", now, ["name": "MMR"], "Tina added a vaccine"), ("milestone", now, ["name": "First smile"], "Tina added a milestone"),
                                 ("nursing", now, [:], "Tina logged nursing"), ("pumping", now, ["left": 60], "Tina logged pumping")] {
     AppMode.userID = "tina"
     r = call("POST", "entries", ["baby_id": copied, "type": type, "start": now, "end": end, "data": data])
@@ -820,6 +821,18 @@ check((dState()["synced_at"] as? Int64).map { abs($0 - now) < 2 } == true, "the 
 AppMode.syncedAt = nil
 check(dState()["synced_at"] as? Int64 == 0, "or that it never has")
 _ = call("DELETE", "babies/\(dBaby)?confirm=dot")
+
+// ---------- vaccines and milestones ----------
+let vBaby = (call("POST", "babies", ["name": "Vi"]).body as! [String: Any])["id"] as! Int64
+func record(_ type: String, _ data: [String: Any]) -> LocalAPI.Reply { call("POST", "entries", ["baby_id": vBaby, "type": type, "start": now, "data": data]) }
+let shot: [String: Any] = ["name": "MMR", "dose": "1st", "date": "2026-03-14", "provider": "Main St", "lot": "A1"]
+r = record("vaccine", shot)
+check(r.status == 201 && ((r.body as! [String: Any])["data"] as! NSDictionary).isEqual(shot) && record("milestone", ["name": "First smile", "date": "2026-03-14"]).status == 201, "a vaccine and a milestone are saved")
+check((call("GET", "entries?baby_id=\(vBaby)&from=0&type=vaccine").body as! [Any]).count == 1, "and listed by kind, from any time")
+for (type, bad) in [("vaccine", ["name": 5]), ("vaccine", ["lot": ["a"]]), ("vaccine", ["date": "14/3/2026"]), ("milestone", ["date": 20260314]), ("milestone", ["name": String(repeating: "x", count: 201)])] as [(String, [String: Any])] {
+    check(record(type, bad).status == 400, "details that make no sense are refused")
+}
+_ = call("DELETE", "babies/\(vBaby)?confirm=vi")
 
 // ---------- the widget's view of the database ----------
 let widget = LocalStore(url: URL(fileURLWithPath: LocalStore.fileURL.path + ".x"), readOnly: true)

@@ -7,7 +7,7 @@ sensors to Home Assistant for dashboards and automations.
 
 **What you can log:** nursing (a timer with left and right sides, or past feeds), bottle feeds (amount and formula, milk or mixed), pumping (amounts per side), solids
 (type any foods, or pick from recently eaten ones, with a rough portion and calories), diapers (wet/dirty/both/dry plus colour), sleep and tummy time (live timers or past entries),
-growth (weight/length/head), medicine, temperature, baths and notes, plus upcoming appointments.
+growth (weight/length/head), medicine, vaccines, milestones, temperature, baths and notes, plus upcoming appointments.
 
 **What you can see:** how long since the last feed, diaper and sleep; today's totals and
 calories against an age-based target; the next appointment; a day plan with naps, feeds, meals, bath and bedtime; history
@@ -246,6 +246,17 @@ bedtime.
 - Entries you log are matched to the plan and ticked off. **Up next** shows when the next
   feed and nap are due, counted from what actually happened. Tap a plan item to log it.
 
+## Vaccines and milestones
+
+Both are under **More** on Home, each with its own list.
+
+- **Vaccines:** name, dose, date, provider, lot number and a note. **Save, and add another from
+  this visit** keeps the day and the provider. The app has no vaccine schedule and doesn't say
+  what is due. Keep the official record too.
+- **Milestones:** pick one from the list or type your own, with the date it happened. The list
+  shows how old the baby was. The app doesn't say when anything is expected.
+- They have a day, not a time. In History they are under that day, with the **Other** filter.
+
 ## Appointments
 
 Add appointments from **More → Appointments**, or by tapping the **Next appointment** card on
@@ -276,15 +287,16 @@ It understands two formats:
 
    | Column | Meaning |
    |---|---|
-   | `type` | `feed` (or `bottle`, `formula`, `solids`), `nursing` (or `breastfeeding`), `pumping`, `diaper`, `sleep` (or `nap`), `tummy`, `growth`, `medicine`, `temp`, `bath`, `note` |
+   | `type` | `feed` (or `bottle`, `formula`, `solids`), `nursing` (or `breastfeeding`), `pumping`, `diaper`, `sleep` (or `nap`), `tummy`, `growth`, `medicine`, `vaccine`, `milestone`, `temp`, `bath`, `note` |
    | `start` | `2026-12-01 08:15`, `12/1/2026 8:15 AM`, or ISO with a time zone. Without a zone it is read as the phone's local time. You can also use separate `date` and `time` columns |
    | `end` | For sleep, tummy time, nursing and pumping: a full date and time, or just a time such as `04:10` (taken as the next day if it is earlier than the start) |
    | `duration_min` | Instead of `end` |
    | `amount`, `unit` | Bottle or pumped amount (`oz`/`ml`), weight (`8 lb 4 oz`, or a number plus `lb`/`kg`/`g`), temperature (`F`/`C`), medicine dose |
-   | `subtype` | Bottle: `formula`, `breast milk` or `mixed`. Solids: `solids`. Nursing or pumping: `left` or `right` (with both sides in `details`: the side that was last). Diaper: `wet`, `dirty`, `mixed` (or `both`) or `dry` |
-   | `details` | Solid food eaten, diaper colour, medicine name, or both sides of a nursing (minutes) or pumping (amounts): `left 10 right 8` |
+   | `subtype` | Bottle: `formula`, `breast milk` or `mixed`. Solids: `solids`. Nursing or pumping: `left` or `right` (with both sides in `details`: the side that was last). Vaccine: the dose, e.g. `1st`. Diaper: `wet`, `dirty`, `mixed` (or `both`) or `dry` |
+   | `details` | Solid food eaten, diaper colour, the name of a medicine, vaccine or milestone, or both sides of a nursing (minutes) or pumping (amounts): `left 10 right 8` |
    | `length`, `head` | Growth, e.g. `21 in` or `53 cm` |
    | `note` | Free text |
+   | `provider`, `lot` | Vaccine only, optional |
 
    A `feed` row with the subtype `breast`, `left` or `right` is read as nursing. A bottle of breast
    milk stays a bottle.
@@ -410,6 +422,7 @@ node baby_tracker/tests/browser/backup.test.js   # the iPhone app's backup scree
 node baby_tracker/tests/browser/flow.test.js     # Home's Log buttons, the bottle and diaper forms, closing a half-filled form, Settings
 node baby_tracker/tests/browser/nursing.test.js  # nursing and pumping: the timer, past entries, the switches, Summary, plan, CSV
 node baby_tracker/tests/browser/medicine.test.js # last given, the limit someone typed, the question when a dose is sooner
+node baby_tracker/tests/browser/records.test.js  # vaccine records and milestones
 node baby_tracker/tests/browser/dial.test.js     # the time dials: drags, flicks, a second swipe on a turning dial, taps, a mouse wheel
 node baby_tracker/tests/browser/a11y.test.js     # screen reader and keyboard use; AXE_CORE=<folder of axe-core> adds an axe run, THEME=dark the dark colours
 ```

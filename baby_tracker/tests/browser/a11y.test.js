@@ -259,6 +259,15 @@ for (const from of [process.env.AXE_CORE && path.join(process.env.AXE_CORE, 'axe
   await sheet('Running nursing', click('.nurse-timer .info'), '#sheet .nurse-now');
   await page.click('.nurse-timer [data-stop]'); await page.waitForSelector('.nurse-timer', { state: 'detached' });
   await post({ type: 'pumping', start: ago(30), data: { left: 60, right: 70 } });
+  // vaccines and milestones: the lists and their forms
+  await post({ type: 'vaccine', start: ago(600), data: { name: 'MMR', dose: '1st', date: '2026-11-02', provider: 'Main St', lot: 'A1' } });
+  await post({ type: 'milestone', start: ago(600), data: { name: 'First smile', date: '2026-11-02' } });
+  for (const [kind, name] of [['vaccine', 'Vaccines'], ['milestone', 'Milestones']]) {
+    await page.click('[data-add="more"]'); await page.click(`[data-records="${kind}"]`);
+    await page.waitForSelector('#recAdd'); await audit(name);
+    await page.click('#recAdd'); await page.waitForSelector('#sheet form [name="date"]'); await audit(`Add to ${name}`);
+    await page.click('#sheet [data-close]'); await page.waitForSelector('#sheetWrap', { state: 'hidden' });
+  }
   // a medicine still within its limit: the warning in the form, and the question
   await page.click('[data-add="medicine"]'); await page.fill('#sheet [name="name"]', 'Vitamin D'); await page.fill('#sheet [name="hours"]', '24');
   await page.waitForSelector('#medInfo .early');

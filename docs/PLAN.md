@@ -6,7 +6,8 @@ One release at a time. Each one is finished, tested and reported, and the next s
 |---|---|
 | 1. Nursing and pumping | Built on the branch `claude/nursing-pumping-9e151d` as add-on 1.18.0, app build 13. Waiting for approval. |
 | 2. Medicine timing | Built on the branch `claude/medicine-timing`, on top of release 1, as add-on 1.19.0, app build 14. Waiting for approval. |
-| 3 to 7 | See the branches |
+| 3. Vaccines and milestones | Built on the branch `claude/vaccines-milestones`, on top of release 2, as add-on 1.20.0, app build 15. Waiting for approval. |
+| 4 to 7 | See the branches |
 
 1. **Nursing and pumping:** nursing timer with left and right sides, past-entry logging, pumping amounts per side. Separate on/off switches per child for nursing and for pumping, on by default; off hides the buttons and keeps history. Covers Home, History, Summary, day plan, feed reminders, widgets, Home Assistant sensors, CSV import and export. The calorie target cannot count nursing, so it is hidden on days that have any. New entry types, not a new `feed` method, which older builds would show as solids.
 2. **Medicine timing:** "last given 2h ago", an optional "no sooner than every X hours" typed by the user, a warning if logged early, an optional reminder. Never suggest an interval. Show when the phone last synced.
@@ -22,6 +23,10 @@ One release at a time. Each one is finished, tested and reported, and the next s
 - Routes the screens use must be in both `ios/BabyTracker/Local/LocalAPI.swift` and `baby_tracker/app/server.py`.
 - An older add-on skips entry types it does not know, and the phone does not send skipped rows again (switching "Keep my server up to date" off and on sends everything). So each release note says: update the Pi before the phones.
 - User-facing changes get a `baby_tracker/CHANGELOG.md` entry. A release raises `version` in `baby_tracker/config.yaml` and `CURRENT_PROJECT_VERSION` in `ios/Config/Base.xcconfig`.
+
+## How vaccines and milestones are stored
+
+`vaccine`: `data` has `name`, `dose`, `provider`, `lot` (text) and `date`. `milestone`: `name` and `date`. The day is text ("2026-12-01") so that it is the same day in every time zone; `start` is noon of that day on the phone that logged it, for sorting only.
 
 ## How medicine limits are stored
 

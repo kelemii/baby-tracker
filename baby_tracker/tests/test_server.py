@@ -384,6 +384,42 @@ class MedicineTiming(unittest.TestCase):
         self.assertEqual(self.state()["babies"][-1]["settings"] if self.state()["babies"][-1]["id"] == self.baby else {}, {})
 
 
+class VaccinesAndMilestones(unittest.TestCase):
+    def setUp(self):
+        self.baby = new_baby()
+
+    def post(self, **entry):
+        return call("POST", "/api/entries", {"baby_id": self.baby, "start": T0, **entry})
+
+    def test_they_are_saved_and_come_back_from_the_export(self):
+        rows = [dict(type="vaccine", start=T0, end=T0, note="left leg",
+                     data={"name": "MMR", "dose": "1st", "date": "2026-03-14", "provider": "Main St", "lot": "A1"}),
+                dict(type="milestone", start=T0 + 1, end=T0 + 1, data={"name": "First smile", "date": "2026-03-14"})]
+        for r in rows:
+            status, _, e = self.post(**r)
+            self.assertEqual((status, e["data"], e["end"]), (201, r["data"], r["start"]))
+        self.assertEqual([e["type"] for e in call("GET", f"/api/entries?baby_id={self.baby}&from=0&type=vaccine")[2]], ["vaccine"])
+        got = list(csv.DictReader(io.StringIO(call("GET", f"/api/export.csv?baby_id={self.baby}")[2])))
+        self.assertEqual([json.loads(r["details"]) for r in got], [r["data"] for r in rows])
+        out = call("POST", "/api/import", {"baby_id": self.baby, "entries": rows})[2]
+        self.assertEqual((out["added"], out["duplicates"]), (0, 2))
+
+    def test_bad_details_are_refused(self):
+        for type_, data in (("vaccine", {"name": 5}), ("vaccine", {"name": "x" * 201}), ("vaccine", {"lot": ["a"]}), ("vaccine", {"provider": {}}),
+                            ("vaccine", {"dose": 2}), ("vaccine", {"date": "14/3/2026"}), ("milestone", {"date": 20260314}), ("milestone", {"name": []})):
+            with self.subTest(type=type_, data=str(data)[:40]):
+                self.assertEqual(self.post(type=type_, data=data)[0], 400)
+
+    def test_a_phone_can_send_them(self):
+        p = Mirror.next_id = Mirror.next_id + 2
+        b = {"id": p, "name": f"Mirror {p}", "birth": None, "created_at": T0, "settings": {}, "deleted_at": None, "changed": True}
+        e = {"id": p + 1, "baby_id": p, "type": "vaccine", "start": T0, "end": T0, "data": {"name": "MMR", "date": "2026-03-14"}, "note": None,
+             "created_by": "Mum", "created_at": T0, "updated_at": T0, "deleted_at": None}
+        Mirror.next_id += 1
+        out = call("POST", "/api/mirror", {"babies": [b], "entries": [e]})[2]
+        self.assertEqual((out["entries"], out["skipped"]), (1, []))
+
+
 class TwoPeopleOneEntry(unittest.TestCase):
     """A save says which version of the entry the screen had ("seen"). One made
     from a screen that is behind is refused, not allowed to undo the other."""
