@@ -113,6 +113,9 @@ function pairResult(dev, addr) {
 // which schedules this phone's reminder notifications. In a browser or in
 // Home Assistant none of this shows.
 const native = () => window.webkit?.messageHandlers?.bt;
+// The iPhone app is called Naplet; in Home Assistant this is the Baby Tracker add-on.
+const appName = () => (native() ? 'Naplet' : 'Baby Tracker');
+if (native()) document.title = document.getElementById('babyName').textContent = appName();
 function nativeSend(msg) {
   const n = native();
   if (!n) return Promise.resolve(null);
@@ -155,12 +158,12 @@ async function wireNotify() {
     ${row('medicine', 'Medicine', 'When a limit you set has passed, for medicines with the reminder on')}
     ${S.local ? row('others', 'What others log', 'When someone you share with adds something') : ''}
     ${S.prefs.pet_time ? row('pet', `Feed ${esc(petName())}`, `Every day at ${fmtTime(atTime(startOfDay(Date.now()), S.prefs.pet_time))}, again an hour later, until marked fed${+S.prefs.pet_again_hours ? `. A second feeding ${+S.prefs.pet_again_hours} hour${+S.prefs.pet_again_hours === 1 ? '' : 's'} after the first` : ''}`) : ''}
-    ${st.permission === 'denied' ? `<div class="settings-row"><span class="warn">Notifications are turned off for Baby Tracker in iPhone Settings.</span>
+    ${st.permission === 'denied' ? `<div class="settings-row"><span class="warn">Notifications are turned off for Naplet in iPhone Settings.</span>
       <button class="btn small" id="nSettings">Open</button></div>` : ''}
     <div class="settings-row"><span class="muted">Sent by this phone for ${esc(baby()?.name || 'this baby')}. They follow what's logged here; something logged on another phone is picked up the next time this app refreshes, which iPhone does every so often in the background.</span></div>`;
   $$('[data-n]', box).forEach((i) => (i.onchange = async () => {
     const res = await nativeSend({ type: 'setNotify', key: i.dataset.n, on: i.checked, ...nativeConfig() });
-    if (res && res.permission === 'denied' && i.checked) toast('Allow notifications for Baby Tracker in iPhone Settings');
+    if (res && res.permission === 'denied' && i.checked) toast('Allow notifications for Naplet in iPhone Settings');
     wireNotify();
   }));
   $('#nSettings')?.addEventListener('click', () => nativeSend({ type: 'openSettings' }));

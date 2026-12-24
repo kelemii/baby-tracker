@@ -1,6 +1,6 @@
 'use strict';
 /* Night wakes inside one sleep. A sleep entry can carry data.wakes =
-   [{ start, end }] (end is null while he's awake right now). The sleep's
+   [{ start, end }] (end is null during a wake that is still going). The sleep's
    start..end is the whole stretch "in bed"; actual sleep is that minus the
    wakes. Uses helpers from app.js. */
 
@@ -26,7 +26,7 @@ function sleepStats(e, now = Date.now()) {
   const segs = sleepSegments(e, now);
   const len = (s) => s.end - s.start, sum = (a) => a.reduce((x, s) => x + len(s), 0);
   const sl = segs.filter((s) => s.kind === 'sleep'), aw = segs.filter((s) => s.kind === 'awake');
-  const settled = aw.filter((s) => !s.open); // wakes he's gone back to sleep from
+  const settled = aw.filter((s) => !s.open); // wakes that ended in going back to sleep
   return {
     segs, span: (e.end ?? now) - e.start, asleep: sum(sl), awake: sum(aw), wakes: wakesOf(e).length,
     longest: Math.max(0, ...sl.map(len)), backToSleep: settled.length ? sum(settled) / settled.length : 0,
@@ -43,7 +43,7 @@ const asleepIn = (e, from, to) => sleepSegments(e).filter((s) => s.kind === 'sle
 const markAwake = (e) => onLatest(e, async (e) => {
   if (openWake(e)) return;
   await save({ id: e.id, data: { ...e.data, wakes: [...wakesOf(e), { start: Date.now(), end: null }] } }, e);
-  toast('Awake · tap "Back asleep" when he settles');
+  toast('Awake · tap "Back asleep" once settled');
 });
 const markAsleep = (e) => onLatest(e, async (e) => {
   const w = openWake(e);
@@ -52,7 +52,7 @@ const markAsleep = (e) => onLatest(e, async (e) => {
   await save({ id: e.id, data: { ...e.data, wakes: wakesOf(e).map((x) => (x === w ? { ...x, end: now } : x)) } }, e);
   toast(`Back asleep · awake ${fmtDur(now - w.start)}`);
 });
-// Stopping while awake ends the sleep when he woke (that wake was the morning).
+// Stopping while awake ends the sleep where that wake began (that wake was the morning).
 const stopSleep = (e) => onLatest(e, async (e) => {
   const w = openWake(e), now = Date.now(), from = e.start;
   const end = w ? Math.max(from, w.start) : Math.max(now, from);
@@ -83,8 +83,8 @@ const canResumeSleep = (e) => e?.type === 'sleep' && e.id != null && e.end != nu
   && !activeOf('sleep') && S.last?.sleep?.id === e.id;
 
 // Puts the sleep back in progress. A gap of a few minutes is taken as a mistaken
-// Stop; for a longer one, asks whether he slept through it or the gap was a
-// night wake he's now back asleep from.
+// Stop; for a longer one, asks whether it was slept through or was a
+// night wake that is over now.
 async function resumeSleep(e) {
   const now = Date.now(), gap = now - e.end;
   const go = async (wakes) => {
@@ -97,8 +97,8 @@ async function resumeSleep(e) {
   if (gap < 5 * MIN) return go(wakesOf(e));
   openSheet(`<h3>${emo(TYPES.sleep.icon)}Resume sleep</h3>
     <p class="muted" style="margin:0 0 14px">It was stopped at ${fmtTime(e.end)}, ${fmtDur(gap)} ago. What happened since then?</p>
-    <button type="button" class="btn primary block" id="rsSlept" style="margin-bottom:10px">${emo('😴')} He slept the whole time</button>
-    <button type="button" class="btn block" id="rsWoke" style="margin-bottom:10px">${emo('👀')} He woke, and he's back asleep now<br><small>logs the ${fmtDur(gap)} as a night wake</small></button>
+    <button type="button" class="btn primary block" id="rsSlept" style="margin-bottom:10px">${emo('😴')} Asleep the whole time</button>
+    <button type="button" class="btn block" id="rsWoke" style="margin-bottom:10px">${emo('👀')} Woke up, and is back asleep now<br><small>logs the ${fmtDur(gap)} as a night wake</small></button>
     <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button></div>`, (el) => {
     $('#rsSlept', el).onclick = () => go(wakesOf(e));
     $('#rsWoke', el).onclick = () => go([...wakesOf(e), { start: e.end, end: now }]);
@@ -171,7 +171,7 @@ function wireWakes(el) {
 // ---------------------------------------------------------------- wakes of a running sleep
 // In the running sleep's sheet, so a wake can be logged, or its times corrected,
 // after it happened. Changing a time or removing a wake saves at once. A new wake
-// is saved when "Add wake" is pressed, so a half-entered one never marks him awake.
+// is saved when "Add wake" is pressed, so a half-entered one never marks the baby awake.
 const liveWakeRow = (w, i) => `<div class="wake-row card" role="group" aria-label="Night wake" ${i < 0 ? 'data-pending' : `data-live="${i}"`} data-s="${esc(w.start ?? '')}" data-e="${esc(w.end ?? '')}">
     <div class="two">${F.time('', 'Woke', w.start)}${F.time('', 'Back asleep', w.end)}</div>
     ${i < 0 ? '<button type="button" class="btn small primary" data-add-live style="margin:0 0 10px">Add wake</button>' : ''}
@@ -181,18 +181,18 @@ function liveWakesField(e) {
   return `<div class="field" id="liveWakes"><span>Night wakes</span>
     <div id="liveRows">${wakesOf(e).map(liveWakeRow).join('')}</div>
     <button type="button" class="link" id="addLive">+ Add a wake that already happened</button>
-    <p class="muted" style="font-size:13px;margin:2px 0 0">Tap a time to correct it. Leave “Back asleep” unset while he is still awake.</p></div>`;
+    <p class="muted" style="font-size:13px;margin:2px 0 0">Tap a time to correct it. Leave “Back asleep” unset if this wake is still going.</p></div>`;
 }
 
 // Wakes in time order, or an Error saying what is wrong with them.
 function checkWakes(wakes, start, now) {
   const out = wakes.map((w) => ({ start: w.start, end: w.end ?? null })).sort((a, b) => (a.start || 0) - (b.start || 0));
   out.forEach((w, i) => {
-    if (!w.start) throw new Error('Set when he woke');
+    if (!w.start) throw new Error('Set when the wake began');
     if (w.start < start) throw new Error('A wake can\'t be before the sleep started');
     if (w.start > now + MIN || (w.end != null && w.end > now + MIN)) throw new Error('That\'s in the future');
     if (w.end != null && w.end <= w.start) throw new Error('"Back asleep" must be after "Woke"');
-    if (w.end == null && i < out.length - 1) throw new Error('Only the latest wake can be still going. Set when he went back to sleep.');
+    if (w.end == null && i < out.length - 1) throw new Error('Only the latest wake can be still going. Set when the earlier one ended.');
     if (i && w.start < out[i - 1].end) throw new Error('Wakes overlap');
   });
   return out;

@@ -9,7 +9,7 @@ By default the add-on exposes no ports. It is only reachable through Home Assist
 
 ## Phone app access (optional)
 
-**Phone app access** turns on a second, HTTPS-only listener for the Baby Tracker
+**Phone app access** turns on a second, HTTPS-only listener for the Naplet
 iPhone app, so the phone doesn't go through Home Assistant. To use it:
 
 1. On the add-on's **Configuration** tab, turn on **Phone app access**, and under

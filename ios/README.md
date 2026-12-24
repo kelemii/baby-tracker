@@ -1,4 +1,4 @@
-# Naplet: Baby Tracker for iPhone
+# Naplet: the iPhone app
 
 **Since 2.0 the app works without a server.** It keeps the log in an on-phone
 database (`BabyTracker/Local`), syncs it through the owner's private iCloud with
@@ -102,7 +102,7 @@ Baby Tracker → Phone app access), then delete the old copy.
 2. Enter the phone's name and the address it will use, e.g.
    `https://192.168.20.10:8443` (the Pi's IP and the port you set in the add-on's
    Network settings), then **Create setup link**.
-3. If you're doing this on the iPhone itself, tap **Open in Baby Tracker app**.
+3. If you're doing this on the iPhone itself, tap **Open in Naplet**.
    Otherwise **Copy setup link**, get it to the phone (AirDrop, Notes), open the
    app and tap **Paste**.
 
@@ -126,7 +126,7 @@ or newer. If the phone is not paired yet, open a setup link on it and choose
 ## The widget
 
 Long-press the Home Screen (or Lock Screen → Customize) → **+** / **Add
-Widgets** → **Baby Tracker** → **Since last**. It comes in small and medium
+Widgets** → **Naplet** → **Since last**. It comes in small and medium
 Home Screen sizes and two Lock Screen styles.
 
 * The widget fetches from your Pi itself with the app's setup, about every

@@ -324,12 +324,12 @@ async function binSheet() {
 // ---------------------------------------------------------------- render
 function renderHeader() {
   const b = baby();
-  $('#babyName').textContent = b ? b.name : 'Baby Tracker';
+  $('#babyName').textContent = b ? b.name : appName();
   $('#babyAge').textContent = b ? babyAge(b.birth) : '';
   // the name is a button only when there is another baby to switch to
   const sw = $('#babySwitch'), many = S.babies.length > 1;
   sw.disabled = !many;
-  if (many) { sw.setAttribute('aria-label', `${b ? `${b.name}, ${babyAge(b.birth)}` : 'Baby Tracker'}. Switch baby`); sw.setAttribute('aria-haspopup', 'dialog'); }
+  if (many) { sw.setAttribute('aria-label', `${b ? `${b.name}, ${babyAge(b.birth)}` : appName()}. Switch baby`); sw.setAttribute('aria-haspopup', 'dialog'); }
   else { sw.removeAttribute('aria-label'); sw.removeAttribute('aria-haspopup'); }
 }
 
@@ -920,7 +920,7 @@ function feedSheet(entry, method) {
       const start = needTime(fd.start);
       const items = readSolidItems($('#sheet'));
       if (!items.length) throw bad($('#sheet .i-name'), 'Enter at least one food');
-      const kcal = eatenTotal(items); // what he ate; each item keeps what was served
+      const kcal = eatenTotal(items); // what was eaten; each item keeps what was served
       return { type: 'feed', start, end: start, data: { method, items, kcal, food: items.map((i) => i.name).join(', ') }, note: fd.note };
     });
     wireSolids($('#sheet'));

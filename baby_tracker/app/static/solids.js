@@ -37,7 +37,7 @@ function itemTsp(it) {
 const foodKey = (name) => String(name || '').trim().toLowerCase();
 
 // Each food keeps `kcal` = calories served (what the package says; recent
-// foods learn from this) and, when he didn't finish it, `ate` = calories
+// foods learn from this) and, when it wasn't finished, `ate` = calories
 // eaten. The entry's data.kcal is the total eaten, which every total uses.
 const itemEaten = (i) => (i.ate != null ? +i.ate : +i.kcal || 0);
 const kr1 = (n) => Math.round(n * 10) / 10;

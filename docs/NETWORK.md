@@ -1,6 +1,6 @@
 # Reaching the tracker from outside, safely (UniFi / UDM Pro)
 
-This guide is about letting the **Baby Tracker iPhone app** (and Home Assistant)
+This guide is about letting the **Naplet iPhone app** (and Home Assistant)
 work away from home, without leaving your house's network open.
 
 **Short version:** don't expose the Raspberry Pi. Expose **one UDP port on the
@@ -111,7 +111,7 @@ everything works, then tighten it to the specific device IPs.
 6. The VPN lands in the UniFi **VPN** zone, which is why Step 1 limits
    VPN → Servers to TCP 8123 and 8443.
 
-The Baby Tracker app's address is then the Pi's local address,
+The Naplet app's address is then the Pi's local address,
 `https://192.168.20.10:8443`, both at home and away.
 
 Teleport keeps working alongside this as a backup.
@@ -199,6 +199,6 @@ a second layer, not the only one.
 * Turn on **multi-factor authentication** for every Home Assistant user
   (your profile → Security).
 * Keep Home Assistant OS, the UDM firmware and the add-on up to date.
-* Use one WireGuard client and one Baby Tracker phone token **per phone**, so you
+* Use one WireGuard client and one Naplet phone token **per phone**, so you
   can revoke a lost phone without touching the others. Delete its WireGuard
   client in UniFi, and remove it in Baby → Settings → Phone app.
