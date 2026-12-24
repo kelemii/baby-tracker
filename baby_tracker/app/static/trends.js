@@ -10,11 +10,13 @@ function dailySeries(list, today, n) {
 }
 
 // Averages over complete days (today is left out). If tracking began inside
-// the window, only the days since then count.
+// the window, only the days since then count. (A milestone or an old weight that
+// was entered later says nothing about when the family began logging every day.)
 function averages(list, today, n) {
-  const first = list.reduce((m, e) => Math.min(m, e.start), Infinity);
+  const first = list.filter((e) => isFeed(e) || ['pumping', 'diaper', 'sleep'].includes(e.type)).reduce((m, e) => Math.min(m, e.start), Infinity);
   let from = addDays(today, -n);
-  if (first !== Infinity && startOfDay(first) > from) from = startOfDay(first);
+  if (first === Infinity) return { days: 0 };
+  if (startOfDay(first) > from) from = startOfDay(first);
   const days = Math.round((today - from) / DAY);
   if (days < 1) return { days: 0 };
   const sum = {};

@@ -132,6 +132,14 @@ const zone = (() => { let off = 14 - new Date().getUTCHours(); if (off < -12) of
     return [day.querySelector('.day-h b').textContent, dayLabel(startOfDay(noonOf(date)))];
   });
   check(under[0] === under[1], 'History puts it under its own day in another time zone: ' + JSON.stringify(under));
+  const avg = await p3.evaluate(() => {
+    const today = startOfDay(Date.now()), at = (d) => addDays(today, -d) + 9 * HOUR;
+    const fed = [1, 2].map((d) => ({ id: d, type: 'feed', start: at(d), end: at(d), data: { method: 'bottle', amount: 100 } }));
+    const old = ['milestone', 'vaccine', 'growth'].map((type, i) => ({ id: 10 + i, type, start: at(20), end: at(20), data: { name: 'x' } }));
+    const a = averages([...fed, ...old], today, 30);
+    return [a.days, a.feeds, averages(old, today, 30).days];
+  });
+  check(JSON.stringify(avg) === '[2,1,0]', 'a milestone or vaccine from before the family began logging does not lower the averages: ' + JSON.stringify(avg));
   await trip.close();
 
   // ---------------------------------------------------------------- CSV
