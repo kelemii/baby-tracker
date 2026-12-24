@@ -42,8 +42,9 @@ function kcalTarget() {
   };
 }
 
-function kcalCard(eaten) {
-  const t = kcalTarget();
+// How much milk nursing gives isn't known: a day with any has no target to compare with.
+function kcalCard(eaten, nursed) {
+  const t = nursed ? { why: 'Nursing can\'t be counted, so this is bottles and solids only and there is no target today.' } : kcalTarget();
   const pct = t.kcal ? Math.min(100, Math.round((eaten / t.kcal) * 100)) : 0;
   return `<div class="card kcal">
     <div class="kcal-h"><b>Calories today</b><span><b>${Math.round(eaten)}</b>${t.kcal ? ` / ~${t.kcal}` : ''} kcal</span></div>
@@ -128,8 +129,8 @@ function dayStart(list, day) {
   const woke = list.filter((e) => e.type === 'sleep' && e.end != null && e.end >= from && e.end < atTime(day, '12:00') && e.end - e.start >= 2 * HOUR)
     .sort((a, b) => a.end - b.end)[0];
   if (woke) return { t: woke.end, how: 'woke up' };
-  const first = list.filter((e) => ['feed', 'diaper'].includes(e.type) && e.start >= from && e.start < addDays(day, 1)).sort((a, b) => a.start - b.start)[0];
-  if (first) return { t: first.start, how: `first ${first.type === 'feed' ? 'feed' : 'diaper change'}` };
+  const first = list.filter((e) => (isFeed(e) || e.type === 'diaper') && e.start >= from && e.start < addDays(day, 1)).sort((a, b) => a.start - b.start)[0];
+  if (first) return { t: first.start, how: `first ${isFeed(first) ? 'feed' : 'diaper change'}` };
   return null;
 }
 
@@ -165,7 +166,7 @@ function buildPlan(c, W, day) {
 // same kind (at least 45 min, at most 3 h either side). Logged entries that match
 // nothing come back as extra rows so the plan still shows them.
 const PLAN_KINDS = {
-  feed: { is: (e) => e.type === 'feed' && e.data.method === 'bottle', icon: '🍼', extra: 'Extra feed' },
+  feed: { is: isMilkFeed, icon: '🍼', extra: 'Extra feed' },
   solids: { is: (e) => e.type === 'feed' && e.data.method === 'solids', icon: '🥣', extra: 'Extra solids' },
   nap: { is: (e) => e.type === 'sleep', icon: '😴', extra: 'Extra nap' },
   bath: { is: (e) => e.type === 'bath', icon: '🛁', extra: 'Bath' },
@@ -195,8 +196,8 @@ const rel = (t) => { const d = t - Date.now(); return Math.abs(d) < MIN ? 'now' 
 function upNext(c, W, list, day) {
   const now = Date.now(), B = Math.max(atTime(day, c.bedtime), W + 3 * HOUR);
   const cards = [];
-  const bottles = list.filter((e) => e.type === 'feed' && e.data.method === 'bottle' && e.start >= W - 30 * MIN).sort((a, b) => b.start - a.start);
-  const feedDue = bottles[0] ? bottles[0].start + c.feed_interval * MIN : W;
+  const milk = list.filter((e) => isMilkFeed(e) && e.start >= W - 30 * MIN).sort((a, b) => b.start - a.start);
+  const feedDue = milk[0] ? milk[0].start + c.feed_interval * MIN : W;
   cards.push(['feed', '🍼', 'Next feed', fmtTime(feedDue), feedDue < now ? `due ${rel(feedDue)}` : rel(feedDue)]);
   const asleep = activeOf('sleep');
   if (asleep && openWake(asleep)) cards.push(['sleep', '👀', 'Awake', fmtDur(now - openWake(asleep).start), `woke ${fmtTime(openWake(asleep).start)}`]);

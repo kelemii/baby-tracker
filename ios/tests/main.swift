@@ -237,6 +237,16 @@ AppMode.userID = "me"
 check(news0.news(in: [rec]).first?.text == "Tina logged a diaper", "someone else's new entry is news")
 check(news0.news(in: [rec], now: now + 7_200_000).isEmpty, "an old one arriving late is not")
 check(a.news(in: [rec]).isEmpty, "nor is one already on this phone")
+for (type, end, data, text) in [("nursing", NSNull() as Any, ["turns": [["side": "left", "start": now]]] as [String: Any], "Tina started nursing"),
+                                ("nursing", now, [:], "Tina logged nursing"), ("pumping", now, ["left": 60], "Tina logged pumping")] {
+    AppMode.userID = "tina"
+    r = call("POST", "entries", ["baby_id": copied, "type": type, "start": now, "end": end, "data": data])
+    let id = (r.body as! [String: Any])["id"] as! Int64
+    let one = a.record(for: CKRecord.ID(recordName: "e\(id)", zoneID: SyncStore.zoneID("baby-\(copied)")))!
+    AppMode.userID = "me"
+    check(news0.news(in: [one]).first?.text == text, "news of nursing and pumping: " + text)
+    try! LocalStore.shared.run("DELETE FROM entries WHERE id = ?", [id])
+}
 AppMode.userID = "tina"
 check(news0.news(in: [rec]).isEmpty, "nor your own from another device")
 AppMode.userName = ""
@@ -410,6 +420,31 @@ try! y.apply(push(x), deletions: [])
 try! x.apply(push(y), deletions: [])
 wakes = entryData(xdb, 50)["wakes"] as? [[String: Any]] ?? []
 check(wakes.count == 1 && (wakes.first?["end"] as? NSNumber)?.int64Value == wake2 + 5000 && (entryData(ydb, 50)["wakes"] as? [Any])?.count == 1, "ending one wake and removing another both hold")
+
+// a nursing: one phone switches to the other side while the other, not having seen that, stops it
+let nurse1 = began, nurse2 = began + 600_000
+try! xdb.run("INSERT INTO entries (id, baby_id, type, start, end, data, created_at, updated_at) VALUES (51, 5, 'nursing', ?, NULL, ?, ?, ?)",
+             [nurse1, "{\"turns\":[{\"side\":\"left\",\"start\":\(nurse1),\"end\":null}]}", nurse1, nurse1])
+try! y.apply(push(x), deletions: [])
+try! xdb.run("UPDATE entries SET data = ? WHERE id = 51", ["{\"turns\":[{\"side\":\"left\",\"start\":\(nurse1),\"end\":\(nurse2)},{\"side\":\"right\",\"start\":\(nurse2),\"end\":null}]}"])
+try! ydb.run("UPDATE entries SET end = ? WHERE id = 51", [nurse2 + 300_000])
+try! y.apply(push(x), deletions: [])
+try! x.apply(push(y), deletions: [])
+for db in [xdb, ydb] {
+    let turns = entryData(db, 51)["turns"] as? [[String: Any]] ?? []
+    check(turns.map { $0["side"] as? String } == ["left", "right"] && row(db, "entries", 51)!["end"] as? Int64 == nurse2 + 300_000, "a side switched on one phone and Stop on the other are both kept")
+}
+// both switch at once: both turns are kept, in order
+try! xdb.run("UPDATE entries SET data = ? WHERE id = 51", ["{\"turns\":[{\"side\":\"left\",\"start\":\(nurse1),\"end\":\(nurse2)},{\"side\":\"right\",\"start\":\(nurse2),\"end\":null},{\"side\":\"left\",\"start\":\(nurse2 + 60_000)}]}"])
+try! ydb.run("UPDATE entries SET data = ? WHERE id = 51", ["{\"turns\":[{\"side\":\"left\",\"start\":\(nurse1),\"end\":\(nurse2)},{\"side\":\"right\",\"start\":\(nurse2),\"end\":null},{\"side\":\"left\",\"start\":\(nurse2 + 90_000)}]}"])
+try! y.apply(push(x), deletions: [])
+try! x.apply(push(y), deletions: [])
+let allTurns = (entryData(xdb, 51)["turns"] as? [[String: Any]] ?? []).compactMap { ($0["start"] as? NSNumber)?.int64Value }
+check(allTurns == [nurse1, nurse2, nurse2 + 60_000, nurse2 + 90_000] && (entryData(ydb, 51)["turns"] as? [Any])?.count == 4, "a turn added on each of two phones: both are kept, in order")
+try! xdb.run("DELETE FROM entries WHERE id = 51"); try! ydb.run("DELETE FROM entries WHERE id = 51")
+_ = push(x); _ = push(y)
+let gone51 = [CKRecord.ID(recordName: "e51", zoneID: SyncStore.zoneID("baby-5"))]
+try! x.deleted(gone51); try! y.deleted(gone51)
 
 // the same field on both: the later change
 try! xdb.run("UPDATE entries SET note = 'first' WHERE id = 50")
@@ -698,6 +733,47 @@ check(call("DELETE", "appointments/\(mAppt)").status == 200 && (try! MirrorStore
 check(((call("GET", "state").body as! [String: Any])["server"] as? [String: Any])?["on"] as? Bool == false, "the screens are told whether the server is kept up to date")
 try! MirrorStore.setOn(.shared, false)
 _ = call("DELETE", "babies/\(mBaby)?confirm=mira")
+
+// ---------- nursing and pumping ----------
+AppMode.userID = "me"
+let nBaby = (call("POST", "babies", ["name": "Nia"]).body as! [String: Any])["id"] as! Int64
+func nurse(_ type: String, _ data: Any, start: Int64 = now - 3_600_000, end: Any = NSNull()) -> LocalAPI.Reply {
+    call("POST", "entries", ["baby_id": nBaby, "type": type, "start": start, "end": end, "data": data])
+}
+func nState() -> [String: Any] { call("GET", "state?baby_id=\(nBaby)").body as! [String: Any] }
+let h1 = now - 3_600_000
+r = nurse("nursing", ["turns": [["side": "left", "start": h1, "end": NSNull()]]])
+let nursing = (r.body as! [String: Any])["id"] as! Int64
+check(r.status == 201 && (nState()["active"] as! [Any]).count == 1, "a nursing can be running")
+check(Snapshot(state: nState()).feed?.detail == "Nursing now", "the widget shows it as the feed")
+check(abs((Snapshot.lastMilkFeed(nState())?.timeIntervalSince1970 ?? 0) * 1000 - Double(h1)) < 1, "and the next feed is counted from its start")
+for bad: Any in [["turns": "x"], ["turns": [5]], ["turns": [["side": "left"]]], ["turns": [["side": ["l"], "start": h1]]],
+                 ["turns": [["side": "left", "start": h1, "end": "x"]]], ["turns": Array(repeating: ["start": h1], count: 101)]] as [Any] {
+    check(nurse("nursing", bad).status == 400, "nursing details that make no sense are refused")
+}
+for bad: Any in [["left": -1], ["right": 5001], ["amount": "lots"]] as [Any] { check(nurse("pumping", bad).status == 400, "and pumping amounts") }
+// someone who may only add can switch sides and stop it, as with a sleep
+try! a.setShared("baby-\(nBaby)", owner: "someone", writable: true, addOnly: true)
+try! LocalStore.shared.run("UPDATE entries SET author = 'mum' WHERE id = ?", [nursing])
+AppMode.userID = "grandma"
+let nTurns: [[String: Any]] = [["side": "left", "start": h1, "end": h1 + 600_000], ["side": "right", "start": h1 + 720_000, "end": h1 + 1_200_000]]
+check(call("PUT", "entries/\(nursing)", ["data": ["turns": nTurns]]).status == 200 && call("PUT", "entries/\(nursing)", ["end": h1 + 1_200_000]).status == 200, "add only can switch sides and end a running nursing")
+check(call("PUT", "entries/\(nursing)", ["end": now]).status == 403, "but not change it afterwards")
+try! LocalStore.shared.run("DELETE FROM sync_zones WHERE zone = ?", ["baby-\(nBaby)"])
+AppMode.userID = "me"
+check(Snapshot(state: nState()).feed?.detail == "Nursing 18m, right last", "the widget leaves the pause out and says the side: \(Snapshot(state: nState()).feed?.detail ?? "-")")
+r = nurse("pumping", ["left": 60, "right": 75.5])
+check(r.status == 201 && (r.body as! [String: Any])["end"] is Int64 && ((nState()["last"] as! [String: Any])["pumping"] as? [String: Any]) != nil, "pumping is an amount, not a timer")
+_ = nurse("feed", ["method": "solids", "food": "Pear"], start: now - 60_000)
+check(Snapshot(state: nState()).feed?.detail != "Nursing 18m, right last" && (Snapshot.lastMilkFeed(nState())?.timeIntervalSince1970 ?? 0) * 1000 < Double(h1) + 1, "solids are the widget's last feed, but do not move the next one")
+_ = nurse("feed", ["method": "bottle", "amount": 100], start: now - 30_000)
+check(abs((Snapshot.lastMilkFeed(nState())?.timeIntervalSince1970 ?? 0) * 1000 - Double(now - 30_000)) < 1, "a bottle does")
+// the switches
+func nSettings() -> [String: Any] { (nState()["babies"] as! [[String: Any]]).first { $0["id"] as? Int64 == nBaby }!["settings"] as! [String: Any] }
+check(nSettings()["nursing"] == nil && call("PUT", "schedule/\(nBaby)", ["nursing": false]).status == 200 && (nSettings()["nursing"] as? Bool) == false && nSettings()["pumping"] == nil, "nursing can be switched off for a child, pumping stays on")
+check(call("PUT", "schedule/\(nBaby)", ["pumping": 0]).status == 400 && call("PUT", "schedule/\(nBaby)", ["pumping": "no"]).status == 400, "only true or false is taken")
+check(call("PUT", "schedule/\(nBaby)", ["nursing": NSNull()]).status == 200 && nSettings()["nursing"] == nil, "and null puts it back to on")
+_ = call("DELETE", "babies/\(nBaby)?confirm=nia")
 
 // ---------- the widget's view of the database ----------
 let widget = LocalStore(url: URL(fileURLWithPath: LocalStore.fileURL.path + ".x"), readOnly: true)

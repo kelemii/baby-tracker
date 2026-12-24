@@ -16,7 +16,7 @@
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
-const PORT = 18098, BASE = `http://127.0.0.1:${PORT}/`;
+const PORT = +process.env.TEST_PORT || 18098, BASE = `http://127.0.0.1:${PORT}/`;
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'bt-a11y-'));
 let fails = 0, n = 0;
 const check = (ok, what) => { n++; console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) fails++; };
@@ -232,7 +232,7 @@ for (const from of [process.env.AXE_CORE && path.join(process.env.AXE_CORE, 'axe
   check(await page.evaluate(() => document.querySelector('.tabbar [aria-current="page"]')?.dataset.tab === 'home' && [...document.querySelectorAll('.tabbar span')].every((s) => s.getAttribute('aria-hidden') === 'true')), 'the tab bar marks the current tab, and its pictures are not read out');
   check((await ax()).some((x) => x.role?.value === 'heading' && prop(x, 'level') === 1) && (await ax()).filter((x) => x.role?.value === 'heading' && prop(x, 'level') === 2).length >= 3, 'Home has headings to move by');
   for (const [name, sel, ready] of [['Bottle', '[data-add="bottle"]'], ['Solids', '[data-add="solids"]', '#sheet [data-recent]:not([hidden])'], ['Diaper', '[data-add="diaper"]'], ['Sleep', '[data-add="sleep"]'],
-    ['Growth', '[data-add="growth"]'], ['Medicine', '[data-add="medicine"]'], ['More', '[data-add="more"]'], ['Appointments', '.appt-card', '#apptAdd'], ['Switch baby', '#babySwitch']]) {
+    ['Nursing', '[data-add="nursing"]'], ['Pumping', '[data-add="pumping"]'], ['Growth', '[data-add="growth"]'], ['Medicine', '[data-add="medicine"]'], ['More', '[data-add="more"]'], ['Appointments', '.appt-card', '#apptAdd'], ['Switch baby', '#babySwitch']]) {
     await sheet(`${name} sheet`, click(sel), ready || '#sheet h3');
   }
   for (const t of ['tummy', 'temp', 'bath', 'note']) await sheet(`${t} sheet`, async () => { await page.click('[data-add="more"]'); await page.click(`[data-more="${t}"]`); }, '#sheet form');
@@ -251,6 +251,15 @@ for (const from of [process.env.AXE_CORE && path.join(process.env.AXE_CORE, 'axe
   await page.click('[data-wake]'); await page.waitForSelector('[data-resume]');
   await page.click('[data-stop]'); await page.waitForSelector('.sleep-timer', { state: 'detached' });
 
+  // a nursing that is going on: each side is a button that says its time and what a tap does
+  await page.click('[data-add="nursing"]'); await page.click('[data-go="left"]');
+  await page.waitForSelector('.nurse-timer');
+  check(await page.evaluate(() => [...document.querySelectorAll('.nurse-timer [data-nurse]')].map((b) => `${b.querySelector('.sr').textContent}/${b.getAttribute('aria-pressed')}`).join(' ').replace('<1m', '0m') === 'Left, 0m. Pause/true Right, 0m. Nurse on this side/false'), 'the two sides are named, with their time and what a tap does');
+  await audit('Home with a running nursing');
+  await sheet('Running nursing', click('.nurse-timer .info'), '#sheet .nurse-now');
+  await page.click('.nurse-timer [data-stop]'); await page.waitForSelector('.nurse-timer', { state: 'detached' });
+  await post({ type: 'pumping', start: ago(30), data: { left: 60, right: 70 } });
+
   await tab('plan', '.plan .prow, #startNow');
   if (await page.locator('#startNow').count()) { await page.click('#startNow'); await page.waitForSelector('.plan .prow'); }
   await audit('Plan');
@@ -261,7 +270,7 @@ for (const from of [process.env.AXE_CORE && path.join(process.env.AXE_CORE, 'axe
   await tab('history', '.row[data-edit]');
   await audit('History');
   check(await page.evaluate(() => document.querySelectorAll('#hist [role="heading"]').length >= 2), 'History has a heading for each day');
-  for (const [name, type] of [['Edit bottle', 'feed'], ['Edit diaper', 'diaper'], ['Edit growth', 'growth'], ['Edit medicine', 'medicine'], ['Edit temperature', 'temp'], ['Edit bath', 'bath'], ['Edit note', 'note']]) {
+  for (const [name, type] of [['Edit bottle', 'feed'], ['Edit diaper', 'diaper'], ['Edit nursing', 'nursing'], ['Edit pumping', 'pumping'], ['Edit growth', 'growth'], ['Edit medicine', 'medicine'], ['Edit temperature', 'temp'], ['Edit bath', 'bath'], ['Edit note', 'note']]) {
     await sheet(name, click(`.row[data-t="${type}"]`), '#sheet form');
   }
   await sheet('Edit solids', click('.row[data-t="solids"]'), '#sheet .i-ate');

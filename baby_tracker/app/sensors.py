@@ -100,6 +100,44 @@ def asleep_ms(start, end, data, from_ms, to_ms):
     return max(0, total)
 
 
+def turns_of(start, end, data):
+    """A nursing's turns as [(side, start, end)], in order. A side still in use ends
+    at `end`, and no turn runs into the next one (two phones may have added both)."""
+    t = data.get("turns") if isinstance(data, dict) else None
+    ok = sorted((x for x in (t if isinstance(t, list) else [])
+                 if isinstance(x, dict) and num(x.get("start"), None) and (x.get("end") is None or num(x["end"], None))),
+                key=lambda x: num(x["start"]))
+    out = []
+    for i, x in enumerate(ok):
+        a = max(start, num(x["start"]))
+        b = min(end, end if x.get("end") is None else num(x["end"]))
+        if i + 1 < len(ok):
+            b = min(b, num(ok[i + 1]["start"]))
+        out.append((x.get("side"), a, max(a, b)))
+    return out
+
+
+def nursed_ms(start, end, data, side=None):
+    """Time spent nursing (pauses left out), in all or on one side. Without turns
+    the sides weren't noted, and the whole length counts."""
+    turns = turns_of(start, end, data)
+    if not turns:
+        return max(0, end - start) if side is None else 0
+    return sum(b - a for s, a, b in turns if side is None or s == side)
+
+
+def last_side(start, end, data):
+    sides = [s for s, _, _ in turns_of(start, end, data) if s in ("left", "right")]
+    return sides[-1] if sides else None
+
+
+def pumped_ml(data):
+    """What was pumped: both sides together, or the total if they weren't measured."""
+    if data.get("left") is None and data.get("right") is None:
+        return num(data.get("amount"))
+    return num(data.get("left")) + num(data.get("right"))
+
+
 def iso(ms, tz):
     return datetime.fromtimestamp(ms / 1000, tz).isoformat(timespec="seconds") if ms else None
 
@@ -194,12 +232,32 @@ class Sensors:
 
             mins = lambda ms: None if ms is None else max(0, int((now_ms - ms) // 60000))
 
-            # last feed
-            f = last("feed")
+            # today: what started today, or started earlier and was still running at midnight.
+            # Three lookups instead of one "a OR b OR c" that reads every entry of the baby.
+            today = [dict(r) for r in self.query(
+                "SELECT * FROM entries WHERE id IN ("
+                "SELECT id FROM entries WHERE baby_id=? AND start>=? "
+                "UNION SELECT id FROM entries WHERE baby_id=? AND end IS NULL "
+                "UNION SELECT id FROM entries WHERE baby_id=? AND end>=?) AND deleted_at IS NULL ORDER BY start, id",
+                (b["id"], midnight, b["id"], b["id"], midnight))]
+            for r in today:
+                r["data"] = loads(r["data"])
+            started = [r for r in today if r["start"] >= midnight]
+            settings = loads(b["settings"] if "settings" in b.keys() else None)
+
+            # last feed: a bottle, solids or nursing (also one that is still going on)
+            f = max([e for e in (last("feed"), last("nursing"), *(r for r in today if r["type"] == "nursing" and r["end"] is None)) if e],
+                    key=lambda e: e["start"], default=None)
             fa = dict(base, friendly_name=f"{name} last feed", device_class="timestamp", icon="mdi:baby-bottle-outline")
             if f:
-                fa.update(type=f["data"].get("method"), logged_by=f["created_by"] or None)
-                if f["data"].get("method") == "bottle":
+                nursed = f["type"] == "nursing"
+                fa.update(type="nursing" if nursed else f["data"].get("method"), logged_by=f["created_by"] or None)
+                if nursed:
+                    span = (f["start"], f["end"] or now_ms, f["data"])
+                    fa.update(minutes=round(nursed_ms(*span) / 60000), left_minutes=round(nursed_ms(*span, "left") / 60000),
+                              right_minutes=round(nursed_ms(*span, "right") / 60000), last_side=last_side(*span),
+                              in_progress=f["end"] is None)
+                elif f["data"].get("method") == "bottle":
                     fa.update(amount=vol(num(f["data"].get("amount"), None)), unit=unit, contents=f["data"].get("contents"))
                 elif f["data"].get("food"):
                     fa["food"] = f["data"]["food"]
@@ -242,27 +300,35 @@ class Sensors:
                 state_class="measurement", icon="mdi:eye-outline"))
 
             # today totals
-            # started today, or started earlier and still running at midnight: three
-            # lookups instead of one "a OR b OR c" that reads every entry of the baby
-            today = [dict(r) for r in self.query(
-                "SELECT * FROM entries WHERE id IN ("
-                "SELECT id FROM entries WHERE baby_id=? AND start>=? "
-                "UNION SELECT id FROM entries WHERE baby_id=? AND end IS NULL "
-                "UNION SELECT id FROM entries WHERE baby_id=? AND end>=?) AND deleted_at IS NULL ORDER BY start, id",
-                (b["id"], midnight, b["id"], b["id"], midnight))]
-            for r in today:
-                r["data"] = loads(r["data"])
-            started = [r for r in today if r["start"] >= midnight]
+            nursings = [r for r in started if r["type"] == "nursing"]
+            pumpings = [r for r in started if r["type"] == "pumping"]
             feeds = [r for r in started if r["type"] == "feed"]
             bottle_ml = sum(num(r["data"].get("amount")) for r in feeds if r["data"].get("method") == "bottle")
             diapers = [r for r in started if r["type"] == "diaper"]
             sleep_ms = sum(asleep_ms(r["start"], min(r["end"] or now_ms, now_ms), r["data"], midnight, now_ms)
                            for r in today if r["type"] == "sleep")
-            out[f"sensor.{slug}_feeds_today"] = (len(feeds), dict(
+            out[f"sensor.{slug}_feeds_today"] = (len(feeds) + len(nursings), dict(
                 base, friendly_name=f"{name} feeds today", unit_of_measurement="feeds",
                 state_class="measurement", icon="mdi:baby-bottle-outline",
                 bottles=sum(1 for r in feeds if r["data"].get("method") == "bottle"),
-                solids=sum(1 for r in feeds if r["data"].get("method") == "solids")))
+                solids=sum(1 for r in feeds if r["data"].get("method") == "solids"), nursing=len(nursings)))
+            # these two are there while the child has nursing or pumping switched on, or has any today
+            if settings.get("nursing") is not False or nursings:
+                per = lambda side=None: round(sum(nursed_ms(r["start"], r["end"] or now_ms, r["data"], side) for r in nursings) / 60000)
+                latest = max(nursings, key=lambda r: r["start"], default=None)
+                out[f"sensor.{slug}_nursing_today"] = (per(), dict(
+                    base, friendly_name=f"{name} nursing today", unit_of_measurement="min",
+                    state_class="measurement", icon="mdi:mother-nurse", times=len(nursings),
+                    left=per("left"), right=per("right"),
+                    last_side=latest and last_side(latest["start"], latest["end"] or now_ms, latest["data"])))
+            if settings.get("pumping") is not False or pumpings:
+                lp = last("pumping")
+                out[f"sensor.{slug}_pumped_today"] = (vol(sum(pumped_ml(r["data"]) for r in pumpings)), dict(
+                    base, friendly_name=f"{name} pumped today", unit_of_measurement=unit,
+                    state_class="measurement", icon="mdi:bottle-tonic-outline", times=len(pumpings),
+                    left=vol(sum(num(r["data"].get("left")) for r in pumpings)),
+                    right=vol(sum(num(r["data"].get("right")) for r in pumpings)),
+                    last_pumped=iso(lp and lp["start"], self.tz)))
             out[f"sensor.{slug}_bottle_today"] = (vol(bottle_ml), dict(
                 base, friendly_name=f"{name} bottle today", unit_of_measurement=unit,
                 state_class="measurement", icon="mdi:cup-water"))
@@ -281,19 +347,16 @@ class Sensors:
             w = self.query("SELECT start, json_extract(data,'$.weight') AS g FROM entries WHERE baby_id=? "
                            "AND type='growth' AND json_extract(data,'$.weight') IS NOT NULL "
                            "AND deleted_at IS NULL ORDER BY start DESC LIMIT 1", (b["id"],))
-            target = kcal_target(num(w[0]["g"], None) if w else None, age_months(b["birth"], local_now.date()))
+            # how much milk nursing gives isn't known, so a day with any has no target
+            target = None if nursings else kcal_target(num(w[0]["g"], None) if w else None, age_months(b["birth"], local_now.date()))
             out[f"sensor.{slug}_calories_today"] = (round(bottle_kcal + solids_kcal), dict(
                 base, friendly_name=f"{name} calories today", unit_of_measurement="kcal",
                 state_class="measurement", icon="mdi:food-apple-outline",
                 target=target, bottle=round(bottle_kcal), solids=round(solids_kcal),
                 percent_of_target=round(100 * (bottle_kcal + solids_kcal) / target) if target else None,
-                note="estimate"))
+                note="estimate; nursing is not counted" if nursings else "estimate"))
 
             # bath: on from bath time (default 18:30) until a bath is logged today
-            try:
-                settings = loads(b["settings"])
-            except (KeyError, IndexError):
-                settings = {}
             bath_hhmm = settings.get("bath")
             if not (isinstance(bath_hhmm, str) and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", bath_hhmm)):
                 bath_hhmm = "18:30"

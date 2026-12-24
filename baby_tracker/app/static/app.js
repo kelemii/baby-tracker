@@ -129,6 +129,8 @@ const baby = () => S.babies.find((b) => b.id === S.babyId);
 
 const TYPES = {
   feed: { icon: '🍼', label: 'Feed' },
+  nursing: { icon: '🤱', label: 'Nursing' },
+  pumping: { icon: '🥛', label: 'Pumping' },
   diaper: { icon: '🧷', label: 'Diaper' },
   sleep: { icon: '😴', label: 'Sleep' },
   growth: { icon: '📏', label: 'Growth' },
@@ -140,7 +142,7 @@ const TYPES = {
 };
 // also for a kind of entry this version doesn't know (logged by a newer one)
 const typeOf = (type) => (ownKey(TYPES, type) ? TYPES[type] : { icon: '•', label: String(type || 'Entry') });
-const TIMER_TYPES = new Set(['sleep', 'tummy']);
+const TIMER_TYPES = new Set(['sleep', 'tummy', 'nursing']);
 const DIAPER = { wet: ['💧', 'Wet'], dirty: ['💩', 'Dirty'], mixed: ['💧💩', 'Both'], dry: ['✨', 'Dry'] };
 const POOP_COLORS = { yellow: '#e8c547', green: '#7a9a3a', brown: '#8a5a2b', black: '#2a2522', red: '#c0392b', white: '#ece8dc' };
 const CONTENTS = { formula: 'Formula', breastmilk: 'Milk', mixed: 'Mixed' };
@@ -167,6 +169,8 @@ function describe(e) {
         else if (d.kcal) det += ` · ${kcalFmt(d.kcal)}`;
       }
       break;
+    case 'nursing': det = nursingDetail(e); break;
+    case 'pumping': det = pumpingDetail(e); break;
     case 'diaper': det = (ownKey(DIAPER, d.kind) && DIAPER[d.kind][1]) || ''; if (d.color) det += ` · ${d.color}`; title = `Diaper`; break;
     case 'sleep': det = sleepDetail(e); break;
     case 'tummy': det = e.end == null ? `${fmtDur(dur)} · in progress` : fmtDur(dur); break;
@@ -374,6 +378,7 @@ function wireDeletedBabies() {
 
 function timerCard(e) {
   if (e.type === 'sleep') return sleepTimerCard(e);
+  if (e.type === 'nursing') return nursingTimerCard(e);
   const t = typeOf(e.type);
   return `<div class="card timer" data-t="${esc(e.type)}">
     <button type="button" class="info" data-open="${e.id}"><span class="sr">${esc(t.label)}, ${fmtDur(Date.now() - e.start)}, since ${fmtTime(e.start)}. Open</span><div class="ttl" aria-hidden="true"><span class="pulse"></span>${esc(t.label)}</div>
@@ -383,10 +388,10 @@ function timerCard(e) {
 }
 
 // [what it opens, colour, icon, label]
-// Bottle, Diaper and Sleep are the big buttons, each with how long ago the last one was
-// (see renderHome); these are the row under them.
+// Nursing (unless it is switched off for the child), Bottle, Diaper and Sleep are the big
+// buttons, each with how long ago the last one was (see renderHome); these are the row under them.
 const LOG_ACTIONS = [
-  ['solids', 'solids', '🥣', 'Solids'], ['growth', 'growth', '📏', 'Growth'], ['medicine', 'medicine', '💊', 'Medicine'],
+  ['solids', 'solids', '🥣', 'Solids'], ['pumping', 'pumping', '🥛', 'Pumping'], ['growth', 'growth', '📏', 'Growth'], ['medicine', 'medicine', '💊', 'Medicine'],
   ['more', 'more', '➕', 'More'],
 ];
 // The last bottle logged for this baby (by anyone), for "since last" and for the bottle form.
@@ -395,7 +400,8 @@ const lastBottle = () => S.last?.bottle || S.today.find((e) => e.type === 'feed'
 function renderHome() {
   const L = S.last, T = S.today;
   const bottleLast = lastBottle(), diaperLast = L.diaper, sleepLast = L.sleep;
-  const activeSleep = activeOf('sleep');
+  const activeSleep = activeOf('sleep'), activeNursing = activeOf('nursing');
+  const nursing = featureOn('nursing'), actions = LOG_ACTIONS.filter(([key]) => key !== 'pumping' || featureOn('pumping'));
   const nightWake = openWake(activeSleep);
   // A Log button that also says how long it has been: `val` is the time, `word` what it
   // counts, and `sub` starts with the clock time it counts from.
@@ -405,22 +411,23 @@ function renderHome() {
     ${(!val ? ['nothing yet'] : word === 'ago' ? [`ago · ${sub[0]}`, sub[1]] : [`${word} since`, sub[0]]).map((line) => `<div class="sub">${line}</div>`).join('')}</button>`;
   const ago = (t) => fmtDur(Date.now() - t);
 
-  const feeds = T.filter((e) => e.type === 'feed' && e.start >= startOfDay(Date.now()));
-  const diapers = T.filter((e) => e.type === 'diaper');
+  const day = daySummary(T, startOfDay(Date.now()), Infinity);
   const sleepMs = sleepIn(T, startOfDay(Date.now()), Date.now());
 
   paint('home', `
     ${S.active.length ? `<h2>In progress</h2><div class="stack">${S.active.map((e) => { try { return timerCard(e); } catch (err) { console.error(err); return ''; } }).join('')}</div>` : ''}
     <h2>Log</h2>
-    <div class="since-grid">
+    <div class="since-grid ${nursing ? 'four' : ''}">
+      ${!nursing ? '' : activeNursing ? big('nursing', 'nursing', '🤱', 'Nursing', ago(activeNursing.start), 'nursing', [fmtTime(activeNursing.start)])
+        : big('nursing', 'nursing', '🤱', 'Nursing', L.nursing && ago(L.nursing.start), 'ago', L.nursing ? [fmtTime(L.nursing.start), nursingShort(L.nursing)] : [])}
       ${big('bottle', 'feed', '🍼', 'Bottle', bottleLast && ago(bottleLast.start), 'ago', bottleLast ? [fmtTime(bottleLast.start), esc(describe(bottleLast).det || describe(bottleLast).title)] : [])}
       ${big('diaper', 'diaper', '🧷', 'Diaper', diaperLast && ago(diaperLast.start), 'ago', diaperLast ? [fmtTime(diaperLast.start), esc(describe(diaperLast).det)] : [])}
       ${nightWake ? big('sleep', 'sleep', '😴', 'Sleep', ago(nightWake.start), 'awake', [fmtTime(nightWake.start)])
         : activeSleep ? big('sleep', 'sleep', '😴', 'Sleep', ago(activeSleep.start), 'asleep', [fmtTime(activeSleep.start)])
         : big('sleep', 'sleep', '😴', 'Sleep', sleepLast && ago(sleepLast.end), 'awake', sleepLast ? [fmtTime(sleepLast.end)] : [])}
     </div>
-    <div class="actions" style="margin-top:10px">
-      ${LOG_ACTIONS.map(([key, t, icon, label]) => `<button class="action" data-t="${t}" data-add="${key}">
+    <div class="actions ${actions.length > 4 ? 'five' : ''}" style="margin-top:10px">
+      ${actions.map(([key, t, icon, label]) => `<button class="action" data-t="${t}" data-add="${key}">
         <span class="ic" aria-hidden="true">${icon}</span>${label}</button>`).join('')}
     </div>
     ${rinseCard()}
@@ -428,12 +435,14 @@ function renderHome() {
     ${nextApptCard()}
     <h2>Today</h2>
     <div class="card today-strip">
-      <div><b>${feeds.length}</b><span>feeds</span></div>
-      <div><b>${diapers.length}</b><span>diapers</span></div>
+      <div><b>${day.feeds}</b><span>feeds</span></div>
+      <div><b>${day.diapers}</b><span>diapers</span></div>
       <div><b>${fmtDur(sleepMs)}</b><span>sleep</span></div>
-      <div><b>${vol(feeds.reduce((a, e) => a + (e.data.method === 'bottle' ? +e.data.amount || 0 : 0), 0)) || '0'}</b><span>bottle</span></div>
+      <div><b>${vol(day.bottleMl) || '0'}</b><span>bottle</span></div>
+      ${day.nursingN ? `<div><b>${fmtDur(day.nursingMs)}</b><span>nursing</span></div>` : ''}
+      ${day.pumpN ? `<div><b>${vol(day.pumpMl)}</b><span>pumped</span></div>` : ''}
     </div>
-    ${kcalCard(kcalIn(T, startOfDay(Date.now()), Infinity))}
+    ${kcalCard(day.kcal, day.nursingN > 0)}
 `);
   if ($('#rinsedBtn')) $('#rinsedBtn').onclick = markRinsed;
   if ($('#petFedBtn')) $('#petFedBtn').onclick = () => markPetFed(false);
@@ -451,6 +460,7 @@ function tick() {
   for (const el of $$('[data-tick]')) {
     const e = S.active.find((x) => x.id === +el.dataset.tick);
     if (!e) continue;
+    if (e.type === 'nursing') { el.textContent = fmtDur(nursingStats(e)[el.dataset.side || 'total'], true); continue; }
     el.textContent = fmtDur(Date.now() - (e.type === 'sleep' ? tickFrom(e) : e.start), true);
   }
 }
@@ -462,7 +472,8 @@ setInterval(tick, 1000);
 async function renderHistory(older = false) {
   const filters = [['all', 'All'], ['feed', '🍼 Feeds'], ['diaper', '🧷 Diapers'], ['sleep', '😴 Sleep'], ['growth', '📏 Growth'], ['other', 'Other']];
   const main = ['feed', 'diaper', 'sleep', 'growth'];
-  const key = `${S.babyId}|${S.histFilter}`, type = main.includes(S.histFilter) ? S.histFilter : '';
+  // (feeds are bottles, solids and nursing, which are two types: those are picked out below)
+  const key = `${S.babyId}|${S.histFilter}`, type = main.includes(S.histFilter) && S.histFilter !== 'feed' ? S.histFilter : '';
   const from = addDays(startOfDay(Date.now()), -(S.histDays - 1));
   if (older && S.hist?.key === key && $('#hist')) {
     const more = $('#more');
@@ -481,7 +492,8 @@ async function renderHistory(older = false) {
     S.hist = { key, from, list: loaded };
   }
   let list = S.hist.list;
-  if (S.histFilter === 'other') list = list.filter((e) => !main.includes(e.type));
+  if (S.histFilter === 'other') list = list.filter((e) => !main.includes(e.type) && !isFeed(e));
+  else if (S.histFilter === 'feed') list = list.filter(isFeed);
   else if (S.histFilter !== 'all') list = list.filter((e) => e.type === S.histFilter);
   const days = new Map();
   for (const e of list) { const k = startOfDay(e.start); if (!days.has(k)) days.set(k, []); days.get(k).push(e); }
@@ -497,7 +509,7 @@ function row(e) {
   let d;
   // one entry that can't be shown must not take the whole list with it
   try { d = describe(e); } catch (err) { console.error(err); d = { icon: '•', title: typeOf(e.type).label, det: '' }; }
-  const dur = e.end != null && e.end > e.start && ['sleep', 'tummy'].includes(e.type);
+  const dur = e.end != null && e.end > e.start && TIMER_TYPES.has(e.type);
   const kind = e.type === 'feed' && e.data?.method === 'solids' ? 'solids' : e.type; // colour as on Home
   return `<button class="row" data-t="${esc(kind)}" data-edit="${e.id}">
     <span class="ic" aria-hidden="true">${d.icon}</span>
@@ -509,13 +521,18 @@ function row(e) {
 function daySummary(list, from, to) {
   const inDay = list.filter((e) => e.start >= from && e.start < to);
   const feeds = inDay.filter((e) => e.type === 'feed');
+  const nursings = inDay.filter((e) => e.type === 'nursing').map((e) => nursingStats(e));
+  const pumpings = inDay.filter((e) => e.type === 'pumping');
+  const sum = (list, f) => list.reduce((a, x) => a + f(x), 0);
   const bottles = feeds.filter((e) => e.data.method === 'bottle');
   const diapers = inDay.filter((e) => e.type === 'diaper');
   const sleeps = list.filter((e) => e.type === 'sleep' && e.start < to && (e.end ?? Date.now()) > from);
   const sleepMs = sleepIn(list, from, to);
   const longest = sleeps.reduce((m, e) => Math.max(m, sleepStats(e).longest), 0); // longest unbroken stretch
   return {
-    feeds: feeds.length,
+    feeds: feeds.length + nursings.length,
+    nursingN: nursings.length, nursingMs: sum(nursings, (n) => n.total), leftMs: sum(nursings, (n) => n.left), rightMs: sum(nursings, (n) => n.right),
+    pumpN: pumpings.length, pumpMl: sum(pumpings, (e) => pumpedMl(e.data)), pumpLeft: sum(pumpings, (e) => +e.data.left || 0), pumpRight: sum(pumpings, (e) => +e.data.right || 0),
     bottleN: bottles.length, bottleMl: bottles.reduce((a, e) => a + (+e.data.amount || 0), 0),
     solids: feeds.filter((e) => e.data.method === 'solids').length,
     diapers: diapers.length, wet: diapers.filter((e) => ['wet', 'mixed'].includes(e.data.kind)).length,
@@ -541,9 +558,11 @@ async function renderSummary() {
       <button class="btn small" id="prevDay" aria-label="Previous day">‹</button><b>${dayLabel(day)}</b>
       <button class="btn small" id="nextDay" aria-label="Next day" ${day >= today ? 'disabled' : ''}>›</button></div>
     <div class="stat-grid" style="margin-top:10px">
-      ${stat('feed', 'Feeds', s.feeds, s.bottleN && `${s.bottleN} bottle`, s.solids && `${s.solids} solids`)}
-      ${stat('feed', 'Calories', Math.round(s.kcal), (() => { const t = kcalTarget(); return t.kcal ? `target ~${t.kcal} kcal` : 'kcal (estimate)'; })())}
+      ${stat('feed', 'Feeds', s.feeds, s.bottleN && `${s.bottleN} bottle`, s.nursingN && `${s.nursingN} nursing`, s.solids && `${s.solids} solids`)}
+      ${stat('feed', 'Calories', Math.round(s.kcal), s.nursingN ? 'nursing not counted' : (() => { const t = kcalTarget(); return t.kcal ? `target ~${t.kcal} kcal` : 'kcal (estimate)'; })())}
       ${stat('feed', 'Bottle total', vol(s.bottleMl) || '0', `${s.bottleN} bottle${s.bottleN === 1 ? '' : 's'}`)}
+      ${s.nursingN || list.some((e) => e.type === 'nursing') ? stat('nursing', 'Nursing', fmtDur(s.nursingMs), `${s.nursingN} time${s.nursingN === 1 ? '' : 's'}`, s.leftMs && `left ${fmtDur(s.leftMs)}`, s.rightMs && `right ${fmtDur(s.rightMs)}`) : ''}
+      ${s.pumpN || list.some((e) => e.type === 'pumping') ? stat('pumping', 'Pumped', vol(s.pumpMl) || '0', `${s.pumpN} time${s.pumpN === 1 ? '' : 's'}`, s.pumpLeft && `left ${vol(s.pumpLeft)}`, s.pumpRight && `right ${vol(s.pumpRight)}`) : ''}
       ${stat('diaper', 'Diapers', s.diapers, `${s.wet} wet`, `${s.dirty} dirty`)}
       ${stat('sleep', 'Sleep', fmtDur(s.sleepMs), `${s.sleepN} sleep${s.sleepN === 1 ? '' : 's'}`, `longest ${fmtDur(s.longest)}`, s.wakes && `woke ${s.wakes}×`)}
       ${s.tummyMs || list.some((e) => e.type === 'tummy') ? stat('tummy', 'Tummy time', fmtDur(s.tummyMs), day === today ? 'today' : 'that day') : ''}
@@ -1000,6 +1019,7 @@ function timerSheet(type, entry) {
 }
 async function stopTimer(e) {
   if (e.type === 'sleep') return stopSleep(e);
+  if (e.type === 'nursing') return stopNursing(e);
   await onLatest(e, (x) => save({ id: x.id, end: Math.max(Date.now(), x.start) }, x));
   toast(`${typeOf(e.type).label} · ${fmtDur(Date.now() - e.start)}`);
 }
@@ -1080,17 +1100,22 @@ function babySheet(b) {
   openSheet(`<form><h3>${b ? 'Edit baby' : 'Add baby'}</h3>
     ${F.text('name', 'Name', b?.name, "Baby's name", true)}
     <label class="field"><span>Birth date (or due date)</span><input type="date" name="birth" value="${esc(b?.birth || '')}"></label>
+    ${featureRows(b)}
     <div class="sheet-foot">${b ? '<button type="button" class="btn danger" id="delBaby">Delete</button>' : '<button type="button" class="btn" data-close>Cancel</button>'}<button class="btn primary">Save</button></div></form>`, (el) => {
     $$('[data-close]', el).forEach((x) => (x.onclick = closeSheet));
     $('form', el).onsubmit = async (ev) => {
       ev.preventDefault();
-      const form = ev.target, fd = Object.fromEntries(new FormData(form));
+      const form = ev.target, { nursing, pumping, ...fd } = Object.fromEntries(new FormData(form));
+      const features = { ...(nursing && { nursing }), ...(pumping && { pumping }) };
       if (!fd.name.trim()) return toast(flag(form.elements.namedItem('name'), 'Enter a name'));
       if (form.dataset.busy) return; // a second tap would add the baby twice
       form.dataset.busy = '1';
       try {
-        if (b) await api('PUT', `babies/${b.id}`, fd);
-        else { const nb = await api('POST', 'babies', fd); S.babyId = nb.id; localStorage.setItem('babyId', nb.id); }
+        if (b) { await api('PUT', `babies/${b.id}`, fd); await saveFeatures(b.id, b, features); } else {
+          const nb = await api('POST', 'babies', fd);
+          S.babyId = nb.id; localStorage.setItem('babyId', nb.id);
+          await saveFeatures(nb.id, nb, features);
+        }
         closeSheet(); await refresh();
       } catch (err) { toast(err.message); } finally { delete form.dataset.busy; }
     };
@@ -1117,7 +1142,13 @@ function babyPicker() {
 }
 
 function openAdd(type) {
-  if (type === 'feed') return feedSheet(null, S.last?.feed?.data?.method);
+  if (type === 'feed') { // the kind that was last logged
+    const nursed = activeOf('nursing') || S.last?.nursing;
+    if (nursed && featureOn('nursing') && nursed.start >= (S.last?.feed?.start ?? 0)) return nursingSheet();
+    return feedSheet(null, S.last?.feed?.data?.method);
+  }
+  if (type === 'nursing') return nursingSheet();
+  if (type === 'pumping') return pumpingSheet();
   if (type === 'bottle') return feedSheet(null, 'bottle');
   if (type === 'solids') return feedSheet(null, 'solids');
   if (type === 'diaper') return diaperSheet();
@@ -1128,6 +1159,8 @@ function openAdd(type) {
 }
 function openEdit(e) {
   if (e.type === 'feed') return feedSheet(e);
+  if (e.type === 'nursing') return nursingSheet(e);
+  if (e.type === 'pumping') return pumpingSheet(e);
   if (e.type === 'diaper') return diaperSheet(e);
   if (TIMER_TYPES.has(e.type)) return timerSheet(e.type, e);
   if (e.type === 'growth') return growthSheet(e);
@@ -1153,12 +1186,13 @@ function toast(msg, action, fn) {
 
 // ---------------------------------------------------------------- events
 document.addEventListener('click', async (ev) => {
-  const el = ev.target.closest('[data-add],[data-edit],[data-open],[data-stop],[data-wake],[data-resume],[data-filter],[data-tab]');
+  const el = ev.target.closest('[data-add],[data-edit],[data-open],[data-stop],[data-wake],[data-resume],[data-nurse],[data-filter],[data-tab]');
   if (!el || el.closest('#sheet')) return;
   if (el.dataset.wake || el.dataset.resume) {
     const e = S.active.find((x) => x.id === +(el.dataset.wake || el.dataset.resume));
     if (e) return el.dataset.wake ? markAwake(e) : markAsleep(e);
   }
+  if (el.dataset.nurse) { const e = S.active.find((x) => x.id === +el.dataset.nurse); if (e) return nurseSide(e, el.dataset.side); }
   if (el.dataset.tab) {
     // a tab opens on today and the last week, not where it was left days ago
     if (el.dataset.tab !== S.tab) { S.sumDay = startOfDay(Date.now()); S.histDays = 7; }

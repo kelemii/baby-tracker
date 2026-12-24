@@ -325,6 +325,8 @@ struct SyncStore {
             let what: String
             switch type {
             case "feed": what = data.contains("\"solids\"") ? "logged solids" : "logged a bottle"
+            case "nursing": what = end == nil ? "started nursing" : "logged nursing"
+            case "pumping": what = "logged pumping"
             case "diaper": what = "logged a diaper"
             case "sleep": what = end == nil ? "started a sleep" : "logged a sleep"
             case "growth": what = "logged a measurement"
@@ -366,9 +368,9 @@ struct SyncStore {
         }
     }
 
-    /// The wakes of a night's sleep, which two people may both have added to
-    /// (one wake each, on two phones). Merged wake by wake; a wake is known by
-    /// when it started. nil if either list isn't one of wakes.
+    /// The wakes of a night's sleep (or a nursing's turns), which two people may
+    /// both have added to (one wake each, on two phones). Merged one by one; each
+    /// is known by when it started. nil if either list isn't one of these.
     private static func mergeWakes(base: Any?, local: Any?, server: Any?, localIsLater: Bool) -> [[String: Any]]? {
         func keyed(_ v: Any?) -> [Int64: [String: Any]]? {
             guard let list = v as? [Any] else { return nil }
@@ -399,7 +401,7 @@ struct SyncStore {
     /// iCloud held it before either change. Columns holding a JSON object (an
     /// entry's details, a child's plan settings, the units) are merged key by
     /// key the same way, so one person marking the bottle rinsed doesn't undo
-    /// the other's new bedtime; and a sleep's wakes one by one.
+    /// the other's new bedtime; and a sleep's wakes and a nursing's turns one by one.
     private static func merge(_ t: Table, base: [String: Any], local: [String: Any], server: [String: Any],
                               localIsLater: Bool) -> [String: Any] {
         var out = server
@@ -415,7 +417,7 @@ struct SyncStore {
                     let lv = lj[k], sv = sj[k], bv = bj[k]
                     if same(lv, sv) || same(lv, bv) { continue }
                     if same(sv, bv) { merged[k] = lv; continue }          // nil removes the key
-                    if k == "wakes", let both = mergeWakes(base: bv, local: lv, server: sv, localIsLater: localIsLater) {
+                    if k == "wakes" || k == "turns", let both = mergeWakes(base: bv, local: lv, server: sv, localIsLater: localIsLater) {
                         merged[k] = both
                     } else if localIsLater {
                         merged[k] = lv

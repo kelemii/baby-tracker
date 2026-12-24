@@ -1,3 +1,20 @@
+## 1.18.0
+iPhone app: build 13.
+
+**Update the add-on before the phones.** An add-on older than this version skips nursing and pumping entries that a phone sends it, and the phone does not send them again by itself. If that happened, switch **Keep my server up to date** off and on: the phone then sends the whole log.
+
+- **Nursing.** A timer with a left and a right side: tap the other side to switch, or the one in use to pause. Home shows the total and each side while it runs, and afterwards how long ago it was and which side was last. A nursing can also be logged afterwards, with the minutes on each side, and every entry can be edited.
+- **Pumping.** An amount for each side, or only the total, with an optional length.
+- **A switch for each, per baby**, under Settings > Edit next to the baby. Both are on to begin with. Off hides the button on Home for everyone who uses that baby's log; what was logged stays and still counts.
+- **Home has four large buttons** (Nursing, Bottle, Diaper, Sleep), two to a row, and Pumping is in the row under them. With both switched off, Home is as it was.
+- Nursing counts as a feed: in Today, History's Feeds filter, Summary, the day plan, the widget and the next-feed reminder, which now counts from the last bottle or nursing. Pumping does not count as a feed. The rinse reminder still follows bottles only.
+- **Calories:** how much milk nursing gives is not known, so on a day with any nursing the calorie target is not shown, in the app and in the Home Assistant sensor.
+- Home Assistant: new sensors for nursing today (minutes, per side) and pumped today (volume, per side). "Last feed" and "feeds today" include nursing.
+- **Import and export:** both kinds are in the CSV export and are read back. Breastfeeding and pumping rows of an import file, which used to be skipped, are now read; the template has examples. A bottle of breast milk stays a bottle.
+- iPhone app with sharing: someone who may only add entries can switch sides and stop a nursing that someone else started, as with a sleep. If two phones change a running nursing at the same moment, both changes are kept.
+- A phone on an older build shows these entries under a plain name without details, can't edit them, and doesn't count them. Update every phone in the family.
+- Not covered: photos of paper notes are still read without nursing and pumping. iCloud needs no new field.
+
 ## 1.17.0
 iPhone app: build 12.
 

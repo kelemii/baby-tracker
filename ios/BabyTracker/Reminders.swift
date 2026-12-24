@@ -8,7 +8,7 @@ import UserNotifications
 /// They are timed from the tracker's state: the rinse reminder `rinse_after`
 /// minutes after the last bottle (until marked rinsed), the bath reminder at
 /// bath time each day (skipped when a bath is logged that day) and, if turned
-/// on, a next-feed reminder `feed_interval` minutes after the last bottle, and
+/// on, a next-feed reminder `feed_interval` minutes after the last bottle or nursing, and
 /// the morning pet-feeding reminder (at `pet_time` and an hour later, skipped
 /// once the pet is marked fed that day), and its second feeding a set number
 /// of hours after the first was marked.
@@ -144,9 +144,9 @@ enum Reminders {
             }
         }
         // next feed
-        if isOn(.feed), let bottle {
-            add("feed", "Feed due", "It's been \(duration(p.feedInterval)) since \(name)'s last bottle.",
-                at: bottle.addingTimeInterval(Double(p.feedInterval) * 60))
+        if isOn(.feed), let fed = Snapshot.lastMilkFeed(state) {
+            add("feed", "Feed due", "It's been \(duration(p.feedInterval)) since \(name)'s last \(fed == bottle ? "bottle" : "feed").",
+                at: fed.addingTimeInterval(Double(p.feedInterval) * 60))
         }
         // pet: each morning at pet_time, again an hour later, unless marked fed that day
         let prefs = state["prefs"] as? [String: Any] ?? [:]

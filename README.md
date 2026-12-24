@@ -5,7 +5,7 @@ It runs on your Home Assistant Raspberry Pi, and you open it from the Home Assis
 Companion app, so it works anywhere your Home Assistant does. It also publishes
 sensors to Home Assistant for dashboards and automations.
 
-**What you can log:** bottle feeds (amount and formula, milk or mixed), solids
+**What you can log:** nursing (a timer with left and right sides, or past feeds), bottle feeds (amount and formula, milk or mixed), pumping (amounts per side), solids
 (type any foods, or pick from recently eaten ones, with a rough portion and calories), diapers (wet/dirty/both/dry plus colour), sleep and tummy time (live timers or past entries),
 growth (weight/length/head), medicine, temperature, baths and notes, plus upcoming appointments.
 
@@ -68,17 +68,19 @@ for "Maya" they are:
 
 | Entity | What it shows |
 |---|---|
-| `sensor.maya_last_feed` | Time of the last feed. Attributes: `type` (bottle or solids), `amount`, `unit`, `contents`, `food`, `logged_by` |
+| `sensor.maya_last_feed` | Time of the last feed. Attributes: `type` (`bottle`, `solids` or `nursing`), `amount`, `unit`, `contents`, `food`, `logged_by`; for nursing `minutes`, `left_minutes`, `right_minutes`, `last_side`, `in_progress` |
 | `sensor.maya_minutes_since_feed` | Minutes since the last feed started |
 | `sensor.maya_last_diaper` | Time of the last diaper. Attributes: `kind`, `color`, `logged_by` |
 | `sensor.maya_minutes_since_diaper` | Minutes since the last diaper |
 | `binary_sensor.maya_sleeping` | `on` while a sleep timer is running and the baby isn't in a night wake. Attributes: `since`, `last_woke`, `night_wakes` (count tonight), `night_wake` and `awake_since` (during a wake) |
 | `sensor.maya_minutes_awake` | Minutes since the baby last woke up, including a night wake (0 while asleep) |
-| `sensor.maya_feeds_today` | Feeds since midnight. Attributes: `bottles`, `solids` |
+| `sensor.maya_feeds_today` | Feeds since midnight, nursing included. Attributes: `bottles`, `solids`, `nursing` |
+| `sensor.maya_nursing_today` | Minutes of nursing since midnight, pauses left out. Attributes: `times`, `left`, `right`, `last_side`. Not there while Nursing is switched off for the baby and none was logged today |
+| `sensor.maya_pumped_today` | Volume pumped since midnight, in your chosen unit. Attributes: `times`, `left`, `right`, `last_pumped`. Not there while Pumping is switched off and none was logged today |
 | `sensor.maya_bottle_today` | Bottle volume since midnight, in your chosen unit |
 | `sensor.maya_diapers_today` | Diapers since midnight. Attributes: `wet`, `dirty` |
 | `sensor.maya_sleep_today` | Hours actually slept since midnight (night wakes left out) |
-| `sensor.maya_calories_today` | Estimated calories since midnight. Attributes: `target`, `percent_of_target`, `bottle`, `solids` |
+| `sensor.maya_calories_today` | Estimated calories since midnight. Attributes: `target`, `percent_of_target` (both empty on a day with nursing, which can't be counted), `bottle`, `solids` |
 | `binary_sensor.maya_bath_time` | Turns `on` at bath time each day (18:30 unless you change it on the Plan tab) and back `off` once a bath is logged that day. If a bath is already logged earlier that day, it stays `off`. Attributes: `bath_time`, `bathed_today`, `last_bath` |
 | `binary_sensor.maya_rinse_bottle` | Turns `on` 1 h 15 min after the last bottle feed (change the delay on the Plan tab → Plan settings), as a reminder to rinse the bottle. It goes back `off` when you tap **Done** on the Home screen card, or when the next bottle is logged (which starts the countdown again). Solids don't affect it. Attributes: `due_at`, `last_bottle`, `rinse_after_minutes`, `rinsed`, `rinsed_at` |
 | `sensor.maya_last_bath` | Time of the last bath |
@@ -182,6 +184,19 @@ and tap **Resume this sleep** (shown while no other sleep is running). If it was
 few minutes ago it simply carries on; otherwise you choose whether the baby slept through
 the gap or woke, in which case the gap is logged as a night wake.
 
+## Nursing and pumping
+
+- **Nursing:** tap **Nursing** on Home, then **Start left** or **Start right**. The form says which
+  side the last one ended on. While it runs, the card on Home shows the total and each side: tap
+  the other side to switch, or the side in use to pause. Pauses don't count. **Stop** ends it.
+  To log one afterwards, enter the start and the minutes on each side.
+- **Pumping:** an amount for each side, or only the total, with an optional length.
+- Nursing counts as a feed: in the totals, for the plan's next feed and for the feed reminder.
+  Pumping doesn't, and what was pumped isn't added to any feed or to the calories.
+- **Switching them off:** both are on for every baby. **Settings → Edit** (next to the baby) has a
+  switch for each. Off hides the button on Home for that baby, for everyone who uses the log. What
+  was logged stays in History and in the totals.
+
 ## Calories
 
 - **Bottles** use the calories per fl oz under **Settings → Calories**. The default is 20 kcal
@@ -193,6 +208,8 @@ the gap or woke, in which case the gap is logged as a night wake.
   **Settings → Calories → Solid foods**. If neither has calories, you're asked to add them, but
   you don't have to. Calories for a solids entry are saved with it and count toward the day's
   total, so later edits to the food list don't change past days.
+- **Nursing** isn't counted, because the amount of milk isn't known. On a day with any nursing
+  the total is bottles and solids only, and no target is shown.
 - **The daily target** uses the US Institute of Medicine (2005) estimated energy requirement
   for ages under 3: 89 × weight in kg − 100, plus 175 (0–2 months), 56 (3–5 months),
   22 (6–11 months) or 20 (12–35 months). It uses the latest weight logged in Growth, so log a
@@ -245,17 +262,18 @@ It understands two formats:
 
    | Column | Meaning |
    |---|---|
-   | `type` | `feed` (or `bottle`, `formula`, `solids`), `diaper`, `sleep` (or `nap`), `tummy`, `growth`, `medicine`, `temp`, `bath`, `note` |
+   | `type` | `feed` (or `bottle`, `formula`, `solids`), `nursing` (or `breastfeeding`), `pumping`, `diaper`, `sleep` (or `nap`), `tummy`, `growth`, `medicine`, `temp`, `bath`, `note` |
    | `start` | `2026-12-01 08:15`, `12/1/2026 8:15 AM`, or ISO with a time zone. Without a zone it is read as the phone's local time. You can also use separate `date` and `time` columns |
-   | `end` | For sleep and tummy time: a full date and time, or just a time such as `04:10` (taken as the next day if it is earlier than the start) |
+   | `end` | For sleep, tummy time, nursing and pumping: a full date and time, or just a time such as `04:10` (taken as the next day if it is earlier than the start) |
    | `duration_min` | Instead of `end` |
-   | `amount`, `unit` | Bottle amount (`oz`/`ml`), weight (`8 lb 4 oz`, or a number plus `lb`/`kg`/`g`), temperature (`F`/`C`), medicine dose |
-   | `subtype` | Bottle: `formula`, `breast milk` or `mixed`. Solids: `solids`. Diaper: `wet`, `dirty`, `mixed` (or `both`) or `dry` |
-   | `details` | Solid food eaten, diaper colour, or medicine name |
+   | `amount`, `unit` | Bottle or pumped amount (`oz`/`ml`), weight (`8 lb 4 oz`, or a number plus `lb`/`kg`/`g`), temperature (`F`/`C`), medicine dose |
+   | `subtype` | Bottle: `formula`, `breast milk` or `mixed`. Solids: `solids`. Nursing or pumping: `left` or `right` (with both sides in `details`: the side that was last). Diaper: `wet`, `dirty`, `mixed` (or `both`) or `dry` |
+   | `details` | Solid food eaten, diaper colour, medicine name, or both sides of a nursing (minutes) or pumping (amounts): `left 10 right 8` |
    | `length`, `head` | Growth, e.g. `21 in` or `53 cm` |
    | `note` | Free text |
 
-   Breastfeeding and pumping rows are skipped, but bottles of breast milk are kept.
+   A `feed` row with the subtype `breast`, `left` or `right` is read as nursing. A bottle of breast
+   milk stays a bottle.
 
 2. **This app's own Export CSV**, so you can restore a backup or move a baby's log to
    another install. Times in the export are in UTC, to the millisecond. A note that starts
@@ -376,6 +394,7 @@ node baby_tracker/tests/browser/ui.test.js       # two phones on one entry, doub
 node baby_tracker/tests/browser/bin.test.js      # Undo and Recently deleted
 node baby_tracker/tests/browser/backup.test.js   # the iPhone app's backup screens
 node baby_tracker/tests/browser/flow.test.js     # Home's Log buttons, the bottle and diaper forms, closing a half-filled form, Settings
+node baby_tracker/tests/browser/nursing.test.js  # nursing and pumping: the timer, past entries, the switches, Summary, plan, CSV
 node baby_tracker/tests/browser/dial.test.js     # the time dials: drags, flicks, a second swipe on a turning dial, taps, a mouse wheel
 node baby_tracker/tests/browser/a11y.test.js     # screen reader and keyboard use; AXE_CORE=<folder of axe-core> adds an axe run, THEME=dark the dark colours
 ```

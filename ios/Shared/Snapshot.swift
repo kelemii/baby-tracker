@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the widget shows: the latest feed, diaper and sleep for one baby.
+/// What the widget shows: the latest feed (nursing included), diaper and sleep for one baby.
 struct Snapshot: Codable, Equatable {
     struct Event: Codable, Equatable {
         var time: Date
@@ -34,9 +34,11 @@ extension Snapshot {
         let prefs = root["prefs"] as? [String: Any] ?? [:]
         let ounces = (prefs["volume"] as? String ?? "oz") == "oz"
 
-        let feedEntry = last["feed"] as? [String: Any]
+        // the last bottle, solids or nursing, counted from when it began
+        let feedEntry = Snapshot.latest([last["feed"], Snapshot.lastNursing(root)])
         feed = Snapshot.time(feedEntry, "start").map {
-            Event(time: $0, detail: Snapshot.feedDetail(feedEntry?["data"] as? [String: Any] ?? [:], ounces: ounces))
+            Event(time: $0, detail: feedEntry?["type"] as? String == "nursing" ? Snapshot.nursingDetail(feedEntry ?? [:])
+                : Snapshot.feedDetail(feedEntry?["data"] as? [String: Any] ?? [:], ounces: ounces))
         }
         let diaperEntry = last["diaper"] as? [String: Any]
         diaper = Snapshot.time(diaperEntry, "start").map {
@@ -48,6 +50,44 @@ extension Snapshot {
         let wakes = (sleep?["data"] as? [String: Any])?["wakes"] as? [[String: Any]] ?? []
         nightWakeSince = wakes.last.flatMap { $0["end"] is NSNumber ? nil : Snapshot.time($0, "start") }
         awakeSince = sleepingSince == nil ? Snapshot.time(last["sleep"] as? [String: Any], "end") : nil
+    }
+
+    /// The nursing going on now, or else the last one.
+    private static func lastNursing(_ root: [String: Any]) -> [String: Any]? {
+        let active = root["active"] as? [[String: Any]] ?? []
+        return latest([(root["last"] as? [String: Any])?["nursing"]] + active.filter { $0["type"] as? String == "nursing" })
+    }
+
+    private static func latest(_ entries: [Any?]) -> [String: Any]? {
+        entries.compactMap { $0 as? [String: Any] }.filter { time($0, "start") != nil }
+            .max { time($0, "start")! < time($1, "start")! }
+    }
+
+    /// When the last bottle or nursing began (solids don't count): what the
+    /// next-feed reminder and the plan's next feed are timed from. Takes the
+    /// GET /api/state answer.
+    static func lastMilkFeed(_ root: [String: Any]) -> Date? {
+        time(latest([(root["last"] as? [String: Any])?["bottle"], lastNursing(root)]), "start")
+    }
+
+    /// "Nursing now", or "Nursing 18m, left last". The time leaves pauses out.
+    private static func nursingDetail(_ entry: [String: Any]) -> String {
+        guard let start = time(entry, "start"), let end = time(entry, "end") else { return "Nursing now" }
+        let turns = ((entry["data"] as? [String: Any])?["turns"] as? [Any] ?? [])
+            .compactMap { $0 as? [String: Any] }
+            .compactMap { t in time(t, "start").map { (side: t["side"] as? String, start: $0, end: time(t, "end")) } }
+            .sorted { $0.start < $1.start }
+        var seconds = turns.isEmpty ? end.timeIntervalSince(start) : 0
+        for (i, t) in turns.enumerated() {
+            // a turn never runs into the next one or past the end
+            let stop = min(t.end ?? end, end, i + 1 < turns.count ? turns[i + 1].start : end)
+            seconds += max(0, stop.timeIntervalSince(max(t.start, start)))
+        }
+        var text = "Nursing"
+        let minutes = Int((seconds / 60).rounded())
+        if minutes > 0 { text += minutes < 60 ? " \(minutes)m" : " \(minutes / 60)h \(minutes % 60)m" }
+        if let side = turns.last(where: { $0.side == "left" || $0.side == "right" })?.side { text += ", \(side) last" }
+        return text
     }
 
     private static func time(_ entry: [String: Any]?, _ key: String) -> Date? {

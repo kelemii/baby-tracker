@@ -2,6 +2,9 @@ type,start,end,duration_min,amount,unit,subtype,details,length,head,note
 feed,2026-12-01 08:15,,,4,oz,formula,,,,
 feed,2026-12-01 11:30,,,3.5,oz,breast milk,,,,
 feed,2026-12-01 17:00,,,2,tbsp,solids,Sweet potato puree,,,first try
+nursing,2026-12-01 13:30,,,,,right,left 10 right 8,,,right side last
+nursing,2026-12-01 21:00,,12,,,left,,,,
+pumping,2026-12-01 14:15,,15,,oz,,left 2 right 2.5,,,
 diaper,2026-12-01 08:40,,,,,wet,,,,
 diaper,2026-12-01 12:05,,,,,dirty,yellow,,,
 diaper,2026-12-01 15:20,,,,,mixed,,,,

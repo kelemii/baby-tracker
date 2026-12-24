@@ -19,8 +19,8 @@ enum LocalAPI {
         init(_ message: String, status: Int = 400) { self.message = message; self.status = status }
     }
 
-    static let types: Set<String> = ["feed", "diaper", "sleep", "growth", "medicine", "temp", "tummy", "bath", "note"]
-    static let timerTypes: Set<String> = ["sleep", "tummy"]
+    static let types: Set<String> = ["feed", "nursing", "pumping", "diaper", "sleep", "growth", "medicine", "temp", "tummy", "bath", "note"]
+    static let timerTypes: Set<String> = ["sleep", "tummy", "nursing"]
     static let minMS: Int64 = 946_684_800_000, maxMS: Int64 = 4_102_444_800_000
     static let maxDataBytes = 20_000, maxNote = 2000, maxImport = 100_000
     static let keepDeletedMS: Int64 = 30 * 86_400_000
@@ -334,6 +334,20 @@ enum LocalAPI {
                     try checkNumber(d["end"], "wake end", Double(minMS), Double(maxMS))
                 }
             }
+        case "nursing":
+            // turns: which side, from when to when (end is null on the side in use now)
+            if let turns = data["turns"], !(turns is NSNull) {
+                guard let list = turns as? [Any], list.count <= 100 else { throw BadRequest("turns must be a list of at most 100 turns") }
+                for t in list {
+                    guard let d = t as? [String: Any], let s = d["start"], !(s is NSNull) else { throw BadRequest("each turn needs a start time") }
+                    try checkText(d["side"], "side", 10)
+                    try checkNumber(s, "turn start", Double(minMS), Double(maxMS))
+                    try checkNumber(d["end"], "turn end", Double(minMS), Double(maxMS))
+                }
+            }
+        case "pumping":
+            // mL; amount: the total, when the sides weren't measured
+            for k in ["left", "right", "amount"] { try checkNumber(data[k], k, 0, 5000) }
         case "growth":
             for k in ["weight", "length", "head"] { try checkNumber(data[k], k, 0, 1_000_000) }
         case "medicine":
@@ -511,7 +525,7 @@ enum LocalAPI {
         if let id = babyID {
             let kept = self.kept
             active = try db.query("SELECT * FROM entries WHERE baby_id=? AND end IS NULL AND \(kept) ORDER BY start", [id]).map(entryDict)
-            for t in ["feed", "diaper", "sleep", "bath"] {
+            for t in ["feed", "nursing", "pumping", "diaper", "sleep", "bath"] {
                 last[t] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type=? AND end IS NOT NULL AND \(kept) ORDER BY start DESC LIMIT 1", [id, t]))
             }
             if kept != "1=1" {
@@ -811,6 +825,10 @@ enum LocalAPI {
         return out
     }
 
+    /// What can be switched off for a child (true or false; not stored means on).
+    /// Off hides the buttons for it; what was logged stays and still counts.
+    static let features: Set<String> = ["nursing", "pumping"]
+
     static func putSchedule(_ idText: String, _ b: [String: Any]) throws -> Reply {
         let id = try asInt(idText, "id")
         guard let r = try db.one("SELECT settings FROM babies WHERE id=? AND deleted_at IS NULL", [id]) else {
@@ -822,7 +840,7 @@ enum LocalAPI {
         for (k, v) in b {
             if v is NSNull || (v as? String) == "" {
                 // only the plan's own settings: the shared pet reminder is also kept in here
-                guard ranges[k] != nil || ["bedtime", "bath", "rinsed_at", "wake_today"].contains(k) else { throw BadRequest("unknown setting \(k)") }
+                guard ranges[k] != nil || features.contains(k) || ["bedtime", "bath", "rinsed_at", "wake_today"].contains(k) else { throw BadRequest("unknown setting \(k)") }
                 cur.removeValue(forKey: k)
             } else if k == "bedtime" || k == "bath" {
                 guard let s = v as? String, matches(timeRE, s) else { throw BadRequest("\(k) must look like 19:30") }
@@ -831,6 +849,9 @@ enum LocalAPI {
                 let n = try asInt(v, k)
                 guard n >= lo, n <= hi else { throw BadRequest("\(k) must be between \(lo) and \(hi)") }
                 cur[k] = n
+            } else if features.contains(k) {
+                guard isBool(v), let on = v as? Bool else { throw BadRequest("\(k) must be true or false") }
+                cur[k] = on
             } else if k == "rinsed_at" {
                 let n = try asInt(v, k)
                 guard n > 0, n <= nowMS() + 60_000 else { throw BadRequest("rinsed_at must not be in the future") }

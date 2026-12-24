@@ -151,7 +151,7 @@ async function wireNotify() {
   const c = planConfig(baby());
   box.innerHTML = `${row('rinse', 'Rinse the bottle', `${hm(c.rinse_after)} after each bottle`)}
     ${row('bath', 'Bath time', `Every day at ${fmtTime(atTime(startOfDay(Date.now()), c.bath))} unless a bath is logged`)}
-    ${row('feed', 'Next feed', `${hm(c.feed_interval)} after the last bottle (Plan settings)`)}
+    ${row('feed', 'Next feed', `${hm(c.feed_interval)} after the last bottle${featureOn('nursing') ? ' or nursing' : ''} (Plan settings)`)}
     ${S.local ? row('others', 'What others log', 'When someone you share with adds something') : ''}
     ${S.prefs.pet_time ? row('pet', `Feed ${esc(petName())}`, `Every day at ${fmtTime(atTime(startOfDay(Date.now()), S.prefs.pet_time))}, again an hour later, until marked fed${+S.prefs.pet_again_hours ? `. A second feeding ${+S.prefs.pet_again_hours} hour${+S.prefs.pet_again_hours === 1 ? '' : 's'} after the first` : ''}`) : ''}
     ${st.permission === 'denied' ? `<div class="settings-row"><span class="warn">Notifications are turned off for Baby Tracker in iPhone Settings.</span>

@@ -282,6 +282,66 @@ class InputChecks(unittest.TestCase):
         self.assertEqual(call("POST", "/api/appointments", {"baby_id": self.baby, "title": "x", "start": 5})[0], 400)
 
 
+class NursingAndPumping(unittest.TestCase):
+    def setUp(self):
+        self.baby = new_baby()
+
+    def post(self, **entry):
+        return call("POST", "/api/entries", {"baby_id": self.baby, "start": T0, **entry})
+
+    def test_a_nursing_runs_switches_sides_and_ends(self):
+        status, _, e = self.post(type="nursing", end=None, data={"turns": [{"side": "left", "start": T0, "end": None}]})
+        self.assertEqual((status, e["end"]), (201, None))
+        state = call("GET", f"/api/state?baby_id={self.baby}")[2]
+        self.assertEqual([a["id"] for a in state["active"]], [e["id"]])
+        self.assertIsNone(state["last"]["nursing"])
+        turns = [{"side": "left", "start": T0, "end": T0 + 60000}, {"side": "right", "start": T0 + 60000, "end": T0 + 90000}]
+        status, _, e = call("PUT", f"/api/entries/{e['id']}", {"end": T0 + 90000, "data": {"turns": turns}, "seen": e["updated_at"]})
+        self.assertEqual((status, e["data"]["turns"]), (200, turns))
+        state = call("GET", f"/api/state?baby_id={self.baby}")[2]
+        self.assertEqual((state["active"], state["last"]["nursing"]["id"]), ([], e["id"]))
+
+    def test_pumping_is_an_amount_not_a_timer(self):
+        status, _, e = self.post(type="pumping", end=None, data={"left": 60, "right": 75.5})
+        self.assertEqual((status, e["end"], e["data"]), (201, T0, {"left": 60, "right": 75.5}))
+        self.assertEqual(call("GET", f"/api/state?baby_id={self.baby}")[2]["last"]["pumping"]["id"], e["id"])
+        self.assertEqual(self.post(type="pumping", end=T0 + HOUR, data={"amount": 100})[0], 201)
+
+    def test_bad_details_are_refused(self):
+        bad = [("nursing", {"turns": "left"}), ("nursing", {"turns": [5]}), ("nursing", {"turns": [{"side": "left"}]}),
+               ("nursing", {"turns": [{"side": ["left"], "start": T0}]}), ("nursing", {"turns": [{"side": "x" * 11, "start": T0}]}),
+               ("nursing", {"turns": [{"side": "left", "start": T0, "end": "later"}]}), ("nursing", {"turns": [{"start": T0}] * 101}),
+               ("nursing", {"turns": [{"side": "left", "start": T0 // 1000}]}),
+               ("pumping", {"left": -1}), ("pumping", {"right": 5001}), ("pumping", {"amount": "lots"}), ("pumping", {"left": True})]
+        for type_, data in bad:
+            with self.subTest(type=type_, data=str(data)[:60]):
+                self.assertEqual(self.post(type=type_, data=data)[0], 400)
+
+    def test_switching_one_off_for_a_child(self):
+        put = lambda body: call("PUT", f"/api/schedule/{self.baby}", body)
+        mine = lambda: [b for b in call("GET", "/api/state")[2]["babies"] if b["id"] == self.baby][0]["settings"]
+        self.assertNotIn("nursing", mine())  # on until switched off
+        self.assertEqual(put({"nursing": False, "naps": 3})[0], 200)
+        self.assertEqual(mine(), {"nursing": False, "naps": 3})
+        for v in ("no", 0, 1, [False]):
+            with self.subTest(v=v):
+                self.assertEqual(put({"pumping": v})[0], 400)
+        self.assertEqual(self.post(type="nursing", end=T0 + 1000)[0], 201)  # another phone may still log one
+        put({"nursing": None})
+        self.assertEqual(mine(), {"naps": 3})
+
+    def test_export_reads_back_as_the_same_entries(self):
+        rows = [dict(type="nursing", start=T0, end=T0 + 90000, data={"turns": [{"side": "left", "start": T0, "end": T0 + 90000}]}),
+                dict(type="pumping", start=T0 + HOUR, end=T0 + HOUR + 60000, data={"left": 60, "right": 75})]
+        for r in rows:
+            self.post(**r)
+        text = call("GET", f"/api/export.csv?baby_id={self.baby}")[2]
+        got = list(csv.DictReader(io.StringIO(text.lstrip("\ufeff"))))
+        self.assertEqual([(r["type"], json.loads(r["details"])) for r in got], [(r["type"], r["data"]) for r in rows])
+        out = call("POST", "/api/import", {"baby_id": self.baby, "entries": rows})[2]
+        self.assertEqual((out["added"], out["duplicates"]), (0, 2))
+
+
 class TwoPeopleOneEntry(unittest.TestCase):
     """A save says which version of the entry the screen had ("seen"). One made
     from a screen that is behind is refused, not allowed to undo the other."""
@@ -869,6 +929,14 @@ class Mirror(unittest.TestCase):
             out = self.send(babies=[b2], entries=[self.entry(b2)])
             self.assertEqual([(k["kind"], k["id"]) for k in out["skipped"]], [("babies", b2["id"]), ("entries", out["skipped"][1]["id"])])
             self.assertIsNone(self.row("babies", b2["id"]))
+
+    def test_nursing_pumping_and_their_switches_arrive(self):
+        b = self.baby(settings={"nursing": False, "pumping": "off"})
+        running = self.entry(b, type="nursing", end=None, data={"turns": [{"side": "left", "start": T0, "end": None}]})
+        pumped = self.entry(b, type="pumping", data={"left": 60, "right": 75})
+        self.assertEqual(self.counts(self.send(babies=[b], entries=[running, pumped])), (1, 2, 0, 0, []))
+        self.assertIsNone(self.row("entries", running["id"])["end"])
+        self.assertEqual(json.loads(self.row("babies", b["id"])["settings"]), {"nursing": False})
 
     def test_rows_copied_from_here_are_found_by_the_time_they_were_made(self):
         one, two = new_baby("Mirror copied A"), new_baby("Mirror copied B")
@@ -1474,6 +1542,58 @@ class Sensors(unittest.TestCase):
         out, _ = self.build(rows, datetime(2026, 11, 1, 12, 0))
         self.assertEqual(out["sensor.mia_sleep_today"][0], 8.0)
 
+    def nursing_day(self, settings="{}", running=False):
+        from zoneinfo import ZoneInfo
+        z = ZoneInfo("America/New_York")
+        t = self.at(z, 2026, 12, 2, 8, 0)
+        m = 60000
+        turns = [{"side": "left", "start": t, "end": t + 10 * m}, {"side": "right", "start": t + 12 * m, "end": t + 20 * m}]
+        rows = [dict(type="feed", start=t - HOUR, end=t - HOUR, data='{"method": "bottle", "amount": 120, "contents": "formula"}'),
+                dict(type="nursing", start=t, end=t + 20 * m, data=json.dumps({"turns": turns})),
+                dict(type="pumping", start=t + 30 * m, end=t + 30 * m, data='{"left": 59.147, "right": 29.5735}'),
+                dict(type="pumping", start=t + 40 * m, end=t + 40 * m, data='{"amount": 29.5735}')]
+        if running:
+            rows.append(dict(type="nursing", start=t + HOUR - 5 * m, end=None,
+                             data=json.dumps({"turns": [{"side": "left", "start": t + HOUR - 5 * m, "end": None}]})))
+        return self.build(rows, datetime(2026, 12, 2, 9, 0), settings=settings)[0]
+
+    def test_nursing_counts_as_a_feed_and_pumping_does_not(self):
+        out = self.nursing_day()
+        state, a = out["sensor.mia_feeds_today"]
+        self.assertEqual((state, a["bottles"], a["nursing"]), (2, 1, 1))
+        a = out["sensor.mia_last_feed"][1]
+        self.assertEqual((a["type"], a["minutes"], a["left_minutes"], a["right_minutes"], a["last_side"], a["in_progress"]),
+                         ("nursing", 18, 10, 8, "right", False))
+        state, a = out["sensor.mia_nursing_today"]
+        self.assertEqual((state, a["times"], a["left"], a["right"], a["last_side"]), (18, 1, 10, 8, "right"))
+        state, a = out["sensor.mia_pumped_today"]
+        self.assertEqual((state, a["times"], a["left"], a["right"]), (4, 2, 2, 1))
+        json.dumps(out, allow_nan=False)
+
+    def test_a_nursing_that_is_going_on_is_the_last_feed(self):
+        out = self.nursing_day(running=True)
+        a = out["sensor.mia_last_feed"][1]
+        self.assertEqual((a["minutes"], a["last_side"], a["in_progress"]), (5, "left", True))
+        self.assertEqual(out["sensor.mia_nursing_today"][0], 23)
+
+    def test_a_day_with_nursing_has_no_calorie_target(self):
+        a = self.nursing_day()["sensor.mia_calories_today"][1]
+        self.assertEqual((a["target"], a["percent_of_target"]), (None, None))
+        self.assertIn("nursing", a["note"])
+
+    def test_the_two_sensors_go_when_switched_off_unless_there_is_something_today(self):
+        off = '{"nursing": false, "pumping": false}'
+        self.assertIn("sensor.mia_nursing_today", self.nursing_day(settings=off))
+        out = self.build([], datetime(2026, 12, 2, 9, 0), settings=off)[0]
+        self.assertFalse({"sensor.mia_nursing_today", "sensor.mia_pumped_today"} & set(out))
+        self.assertIn("sensor.mia_nursing_today", self.build([], datetime(2026, 12, 2, 9, 0))[0])
+
+    def test_two_sides_left_open_by_two_phones_are_not_counted_twice(self):
+        turns = {"turns": [{"side": "right", "start": 1000 + T0}, {"side": "left", "start": T0}, 5, {"side": "left"}]}
+        self.assertEqual(sensors.nursed_ms(T0, T0 + 5000, turns), 5000)
+        self.assertEqual(sensors.nursed_ms(T0, T0 + 5000, turns, "left"), 1000)
+        self.assertEqual(sensors.last_side(T0, T0 + 5000, turns), "right")
+
     def test_odd_stored_values_do_not_stop_the_sensors(self):
         from zoneinfo import ZoneInfo
         z = ZoneInfo("America/New_York")
@@ -1485,10 +1605,12 @@ class Sensors(unittest.TestCase):
                 dict(type="feed", start=t + 4, end=t + 4, data='{"method": "bottle", "amount": NaN}'),
                 dict(type="sleep", start=t, end=None, data='{"wakes": "often"}'),
                 dict(type="sleep", start=t - HOUR, end=t, data='{"wakes": [{"start": "x"}, 5, {"start": %d, "end": []}]}' % t),
+                dict(type="nursing", start=t, end=None, data='{"turns": [{"start": "x"}, 5, {"start": %d, "end": [], "side": {}}]}' % t),
+                dict(type="nursing", start=t, end=t, data='{"turns": 7}'), dict(type="pumping", start=t, end=t, data='{"left": "a", "amount": []}'),
                 dict(type="diaper", start=t, end=t, data='{"kind": ["wet"]}')]
         out, _ = self.build(rows, datetime(2026, 12, 2, 9, 0),
                             settings='{"bath": "25:99", "rinse_after": "soon", "rinsed_at": "never"}')
-        self.assertEqual(out["sensor.mia_feeds_today"][0], 5)
+        self.assertEqual(out["sensor.mia_feeds_today"][0], 7)
         self.assertEqual(out["sensor.mia_bottle_today"][0], 0)
         self.assertEqual(out["binary_sensor.mia_sleeping"][0], "on")
         json.dumps({k: v for k, v in out.items()}, allow_nan=False)  # everything can be sent to Home Assistant

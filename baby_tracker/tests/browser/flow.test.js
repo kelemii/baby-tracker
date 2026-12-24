@@ -46,7 +46,7 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
 
   // ---------------------------------------------------------------- Home, nothing logged yet
   let big = await page.evaluate(() => [...document.querySelectorAll('.log-big')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()));
-  check(big.length === 3 && big.every((t) => /— nothing yet$/.test(t)), 'with nothing logged, the three big Log buttons say so: ' + JSON.stringify(big));
+  check(big.length === 4 && big.every((t) => /— nothing yet$/.test(t)), 'with nothing logged, the four big Log buttons say so: ' + JSON.stringify(big));
 
   await add({ type: 'feed', start: now - 3 * H, data: { method: 'bottle', contents: 'breastmilk', amount: 135 } });
   await add({ type: 'feed', start: now - 2 * H, data: { method: 'solids', items: [{ name: 'Banana', eaten: 1 }], food: 'Banana' } });
@@ -56,15 +56,15 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
 
   // ---------------------------------------------------------------- Home: one place for logging, with "since last" on it
   big = await page.evaluate(() => [...document.querySelectorAll('.log-big')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()));
-  check(/^🍼 Bottle 3h \d+m ago · \d.* 135 ml/.test(big[0]), 'the Bottle button says how long since the last bottle (not the solids after it): ' + big[0]);
-  check(/^🧷 Diaper 50m ago · \d.*Wet/.test(big[1]) && /^😴 Sleep 1h 35m awake since \d/.test(big[2]), 'Diaper and Sleep say theirs: ' + JSON.stringify(big.slice(1)));
+  check(/^🍼 Bottle 3h \d+m ago · \d.* 135 ml/.test(big[1]), 'the Bottle button says how long since the last bottle (not the solids after it): ' + big[1]);
+  check(/^🧷 Diaper 50m ago · \d.*Wet/.test(big[2]) && /^😴 Sleep 1h 35m awake since \d/.test(big[3]), 'Diaper and Sleep say theirs: ' + JSON.stringify(big.slice(2)));
   const order = await page.evaluate(() => {
     const y = (sel) => document.querySelector(sel)?.getBoundingClientRect().top;
     return { log: y('.log-big'), more: y('.actions'), pet: y('#petFedBtn'), today: y('.today-strip'), since: [...document.querySelectorAll('#view h2')].map((h) => h.textContent) };
   });
   check(order.log < order.more && order.more < order.pet && order.pet < order.today, 'a reminder card sits under the Log buttons, so they do not move when it comes and goes');
   check(!order.since.includes('Since last') && order.since[0] === 'Log', 'there is no separate "Since last" section: ' + JSON.stringify(order.since));
-  check(await page.evaluate(() => [...document.querySelectorAll('.actions .action')].map((b) => b.dataset.add).join() === 'solids,growth,medicine,more'), 'the other kinds are one row under them');
+  check(await page.evaluate(() => [...document.querySelectorAll('.actions .action')].map((b) => b.dataset.add).join() === 'solids,pumping,growth,medicine,more'), 'the other kinds are one row under them');
   await shot(page, 'flow-1-home');
 
   // a running sleep

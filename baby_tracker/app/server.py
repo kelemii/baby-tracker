@@ -35,8 +35,8 @@ INGRESS_ONLY = os.environ.get("INGRESS_ONLY", "0") == "1"
 INGRESS_IPS = {"172.30.32.2", "127.0.0.1", "::1"}
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
-TYPES = {"feed", "diaper", "sleep", "growth", "medicine", "temp", "tummy", "bath", "note"}
-TIMER_TYPES = {"sleep", "tummy"}  # the only entries that may be running (end is null)
+TYPES = {"feed", "nursing", "pumping", "diaper", "sleep", "growth", "medicine", "temp", "tummy", "bath", "note"}
+TIMER_TYPES = {"sleep", "tummy", "nursing"}  # the only entries that may be running (end is null)
 # Times are milliseconds since 1970. Anything outside 2000..2100 is a mistake
 # (most often seconds sent as milliseconds), so it is refused.
 MIN_MS, MAX_MS = 946_684_800_000, 4_102_444_800_000
@@ -392,6 +392,21 @@ def clean_data(type_, data):
                     raise BadRequest("each wake needs a start time")
                 _number(w["start"], "wake start", MIN_MS, MAX_MS)
                 _number(w.get("end"), "wake end", MIN_MS, MAX_MS)
+    elif type_ == "nursing":
+        # turns: which side, from when to when (end is null on the side in use now)
+        turns = data.get("turns")
+        if turns is not None:
+            if not isinstance(turns, list) or len(turns) > 100:
+                raise BadRequest("turns must be a list of at most 100 turns")
+            for t in turns:
+                if not isinstance(t, dict) or t.get("start") is None:
+                    raise BadRequest("each turn needs a start time")
+                _text(t.get("side"), "side", 10)
+                _number(t["start"], "turn start", MIN_MS, MAX_MS)
+                _number(t.get("end"), "turn end", MIN_MS, MAX_MS)
+    elif type_ == "pumping":
+        for k in ("left", "right", "amount"):  # mL; amount: the total, when the sides weren't measured
+            _number(data.get(k), k, 0, 5000)
     elif type_ == "growth":
         for k in ("weight", "length", "head"):  # grams, cm, cm
             _number(data.get(k), k, 0, 1_000_000)
@@ -557,7 +572,10 @@ def clean_foods(foods):
 
 PLAN_RANGES = {"wake_window": (10, 600), "nap_min": (10, 300), "feed_interval": (60, 480),
                "naps": (0, 6), "solid_meals": (0, 4), "rinse_after": (5, 720)}
-PLAN_KEYS = {"bedtime", "bath", "rinsed_at", "wake_today", *PLAN_RANGES}
+# What can be switched off for a child (true or false; not stored means on). Off
+# hides the buttons for it; what was logged stays and still counts.
+FEATURES = {"nursing", "pumping"}
+PLAN_KEYS = {"bedtime", "bath", "rinsed_at", "wake_today", *PLAN_RANGES, *FEATURES}
 
 
 def clean_setting(k, v):
@@ -571,6 +589,10 @@ def clean_setting(k, v):
         v = as_int(v, k)
         if not lo <= v <= hi:
             raise BadRequest(f"{k} must be between {lo} and {hi}")
+        return v
+    if k in FEATURES:
+        if not isinstance(v, bool):
+            raise BadRequest(f"{k} must be true or false")
         return v
     if k == "rinsed_at":  # bottles marked as rinsed (ms)
         v = as_int(v, k)
@@ -705,7 +727,7 @@ def mirror_baby(item):
 def mirror_entry(item):
     e = clean_entry({**item, "baby_id": 0})  # the baby is found when the batch is stored
     if e.get("end") is None and e["type"] not in TIMER_TYPES:
-        e["end"] = e["start"]  # only sleep and tummy time can be running
+        e["end"] = e["start"]  # only timers can be running
     return {"baby": phone_id(item.get("baby_id")), "type": e["type"], "start": e["start"], "end": e.get("end"),
             "data": e.get("data", "{}"), "note": e.get("note"), "created_by": sent_by(item.get("created_by")),
             **mirror_times(item, "created_at", "updated_at", "deleted_at")}
@@ -1121,7 +1143,7 @@ class Handler(BaseHTTPRequestHandler):
         if baby_id is not None:
             active = [entry_dict(r) for r in q(
                 f"SELECT * FROM entries WHERE baby_id=? AND end IS NULL AND {KEPT} ORDER BY start", (baby_id,))]
-            for t in ("feed", "diaper", "sleep", "bath"):
+            for t in ("feed", "nursing", "pumping", "diaper", "sleep", "bath"):
                 last[t] = entry_dict(q(
                     f"SELECT * FROM entries WHERE baby_id=? AND type=? AND end IS NOT NULL AND {KEPT} "
                     "ORDER BY start DESC LIMIT 1", (baby_id, t), one=True))
@@ -1187,7 +1209,7 @@ class Handler(BaseHTTPRequestHandler):
         if not baby_exists(e["baby_id"]):
             raise BadRequest("unknown baby")
         if e.get("end") is None and e["type"] not in TIMER_TYPES:
-            e["end"] = e["start"]  # only sleep and tummy time can be running
+            e["end"] = e["start"]  # only timers can be running
         t = now_ms()
         new_id = x(
             "INSERT INTO entries (baby_id,type,start,end,data,note,created_by,created_at,updated_at) "
@@ -1264,7 +1286,7 @@ class Handler(BaseHTTPRequestHandler):
         start = e.get("start", cur["start"])
         end = e["end"] if "end" in e else cur["end"]
         if end is None and e.get("type", cur["type"]) not in TIMER_TYPES:
-            end = e["end"] = start  # only sleep and tummy time can be running
+            end = e["end"] = start  # only timers can be running
         if end is not None and end < start:
             raise BadRequest("end is before start")
         # always later than before, so "seen" can tell any two versions apart

@@ -52,6 +52,7 @@ When `sensors` is on (the default), each baby gets entities such as
 `sensor.<name>_last_feed`, `sensor.<name>_minutes_since_feed`,
 `sensor.<name>_last_diaper`, `binary_sensor.<name>_sleeping`,
 `sensor.<name>_feeds_today`, `sensor.<name>_bottle_today`,
+`sensor.<name>_nursing_today`, `sensor.<name>_pumped_today`,
 `sensor.<name>_diapers_today`, `sensor.<name>_sleep_today`,
 `sensor.<name>_calories_today`, `sensor.<name>_last_bath`,
 `sensor.<name>_next_appointment` and

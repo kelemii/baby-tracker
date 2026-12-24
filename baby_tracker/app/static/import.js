@@ -83,19 +83,26 @@ const TYPE_ALIASES = {
   diaper: 'diaper', diapers: 'diaper', nappy: 'diaper', wet: 'diaper', dirty: 'diaper', poop: 'diaper', pee: 'diaper',
   sleep: 'sleep', nap: 'sleep', growth: 'growth', weight: 'growth', height: 'growth', length: 'growth',
   medicine: 'medicine', medication: 'medicine', meds: 'medicine', temp: 'temp', temperature: 'temp',
+  nursing: 'nursing', nurse: 'nursing', breast: 'nursing', breastfeed: 'nursing', breastfeeding: 'nursing', 'breast feed': 'nursing', 'breast feeding': 'nursing', 'breast-feeding': 'nursing',
+  pumping: 'pumping', pump: 'pumping', pumped: 'pumping',
   tummy: 'tummy', 'tummy time': 'tummy', bath: 'bath', note: 'note', notes: 'note', other: 'note',
 };
-// breastfeeding / pumping rows are skipped (a bottle of breast milk is kept)
-const SKIP_TYPE = /^(breast\s*-?\s*(feed(ing)?)?|nurs(e|ing)|pump(ing)?|lactation)$/i;
-const SKIP_SUB = /^(breast|breastfeed(ing)?|nurs(e|ing)|left|right|both sides|l|r)$/i;
+// a "feed" row with one of these as its subtype is nursing (a bottle of breast milk is not)
+const NURSING_SUB = /^(breast|breast\s*-?\s*feed(ing)?|nurs(e|ing)|left|right|both sides|l|r)$/i;
+const SIDE_ALIASES = { left: 'left', l: 'left', right: 'right', r: 'right' };
+// "left 10 right 8" (minutes, or an amount), in either order: { left: 10, right: 8 }, or null
+function sideNumbers(text) {
+  const out = {};
+  for (const [, side, n] of text.matchAll(/\b(left|right|l|r)\b\s*[:=]?\s*(\d+(?:\.\d+)?)/gi)) out[SIDE_ALIASES[side.toLowerCase()]] = +n;
+  return Object.keys(out).length ? out : null;
+}
 const DIAPER_KINDS = { wet: 'wet', pee: 'wet', dirty: 'dirty', poop: 'dirty', bm: 'dirty', mixed: 'mixed', both: 'mixed', 'wet + dirty': 'mixed', 'wet and dirty': 'mixed', dry: 'dry', clean: 'dry' };
 const CONTENT_ALIASES = { formula: 'formula', 'breast milk': 'breastmilk', breastmilk: 'breastmilk', 'expressed milk': 'breastmilk', milk: 'breastmilk', mixed: 'mixed' };
 
 // Turn one template row (object keyed by lower-case header) into an entry
 function templateRow(r) {
   const rawType = (r.type || '').trim().toLowerCase();
-  if (SKIP_TYPE.test(rawType) || (['feed', 'feeding'].includes(rawType) && SKIP_SUB.test((r.subtype || '').trim()))) return { skip: 'breastfeeding or pumping' };
-  const type = ownKey(TYPE_ALIASES, rawType) && TYPE_ALIASES[rawType];
+  const type = ['feed', 'feeding'].includes(rawType) && NURSING_SUB.test((r.subtype || '').trim()) ? 'nursing' : ownKey(TYPE_ALIASES, rawType) && TYPE_ALIASES[rawType];
   if (!type) throw new Error(`unknown type "${r.type}"`);
   const start = parseWhen(r.start || [r.date, r.time].filter(Boolean).join(' '));
   if (start == null) throw new Error(`can't read the start time "${r.start || r.date || ''}"`);
@@ -132,6 +139,32 @@ function templateRow(r) {
       const ml = toMl(r.amount, r.unit);
       if (ml == null) throw new Error('bottle feed needs an amount');
       e.data = { method: 'bottle', amount: Math.round(ml * 10) / 10, contents: CONTENT_ALIASES[sub] || CONTENT_ALIASES[details.toLowerCase()] || 'formula' };
+      break;
+    }
+    case 'nursing': {
+      // the subtype is the side (with minutes for both in details: the side that was last)
+      const side = ownKey(SIDE_ALIASES, sub) ? SIDE_ALIASES[sub] : null, both = sideNumbers(details);
+      if (both) {
+        const turns = [];
+        let t = start;
+        for (const s of side === 'left' ? ['right', 'left'] : ['left', 'right']) if (both[s] > 0) { turns.push({ side: s, start: t, end: t + both[s] * 60e3 }); t += both[s] * 60e3; }
+        e.data = { turns }; e.end = t;
+      } else {
+        if (side) e.data = { turns: [{ side, start, end: e.end }] }; // else the sides aren't known, only the length
+        // what has no place of its own (a weighed amount, say) is kept in the note
+        e.note = [details, r.amount && `${r.amount} ${r.unit || ''}`.trim(), note].filter(Boolean).join(' · ') || null;
+      }
+      break;
+    }
+    case 'pumping': {
+      const side = ownKey(SIDE_ALIASES, sub) ? SIDE_ALIASES[sub] : null, both = sideNumbers(details);
+      const ml = (v) => { const n = toMl(v, r.unit); return n == null ? null : Math.round(n * 10) / 10; };
+      if (both) e.data = Object.fromEntries(Object.entries(both).map(([s, v]) => [s, ml(v)]));
+      else {
+        if (ml(r.amount) == null) throw new Error('pumping needs an amount');
+        e.data = { [side || 'amount']: ml(r.amount) };
+        if (details) e.note = [details, note].filter(Boolean).join(' · ');
+      }
       break;
     }
     case 'diaper': {
@@ -176,7 +209,7 @@ function exportRow(r) {
   if (!ownKey(TYPES, type)) return { skip: `type "${type}" is not used any more` };
   let data = {};
   try { data = JSON.parse(r.details || '{}'); } catch { throw new Error('details column is not valid JSON'); }
-  if (type === 'feed' && !['bottle', 'solids'].includes(data.method)) return { skip: 'breastfeeding' };
+  if (type === 'feed' && !['bottle', 'solids'].includes(data.method)) return { skip: 'a kind of feed this version doesn\'t know' };
   const start = parseWhen(r.start_utc); if (start == null) throw new Error('bad start_utc');
   const end = parseWhen(r.end_utc);
   // the export puts an apostrophe before text a spreadsheet would run as a formula

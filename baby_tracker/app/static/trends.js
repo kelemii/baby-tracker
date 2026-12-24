@@ -33,18 +33,20 @@ function averagesCard(a7, a30) {
   const rows = [
     ['Feeds', (a) => avgNum(a.feeds)],
     ['Bottles', (a) => `${avgNum(a.bottleN)}<small>${a.bottleMl ? vol(a.bottleMl) : ''}</small>`],
+    (a7.nursingN || a30.nursingN) && ['Nursing', (a) => `${avgNum(a.nursingN)}<small>${fmtDur(a.nursingMs)}</small>`],
     ['Solids', (a) => avgNum(a.solids)],
     ['Calories', (a) => `${avgNum(a.kcal, 0)}<small>kcal</small>`],
+    (a7.pumpN || a30.pumpN) && ['Pumped', (a) => `${vol(a.pumpMl) || '0'}<small>${avgNum(a.pumpN)}×</small>`],
     ['Diapers', (a) => `${avgNum(a.diapers)}<small>${avgNum(a.wet)} wet · ${avgNum(a.dirty)} dirty</small>`],
     ['Sleep', (a) => fmtDur(a.sleepMs)],
-  ];
+  ].filter(Boolean);
   const cell = (a, f) => (a.days ? f(a) : '—');
   const note = (a, n) => (a.days && a.days < n ? `<small>${a.days} day${a.days === 1 ? '' : 's'} so far</small>` : '');
   return `<div class="card"><table class="week avg">
     <tr><th scope="col">Per day</th><th scope="col">Last 7 days${note(a7, 7)}</th><th scope="col">Last 30 days${note(a30, 30)}</th></tr>
     ${rows.map(([k, f]) => `<tr><td>${k}</td><td>${cell(a7, f)}</td><td>${cell(a30, f)}</td></tr>`).join('')}
   </table>${a7.days ? '' : '<div class="hint">Averages start after the first full day of tracking.</div>'}
-  <div class="hint" style="text-align:left">Complete days only; today isn't counted yet.</div></div>`;
+  <div class="hint" style="text-align:left">Complete days only; today isn't counted yet.${a7.nursingN || a30.nursingN ? ' Calories leave out nursing.' : ''}</div></div>`;
 }
 
 // Gridline steps: 0 and up to 3 round values covering the max.
@@ -112,11 +114,11 @@ function trendsHtml(list, today, range, width, a) {
   const date = (d) => (d === today ? 'Today (so far)' : new Date(d).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' }));
   const charts = {
     feeds: days.map(({ d, s }) => ({ d, v: s.feeds, partial: d === today,
-      tip: [`${s.feeds} feed${s.feeds === 1 ? '' : 's'}`, date(d), [s.bottleN && `${s.bottleN} bottle${s.bottleN === 1 ? '' : 's'}${s.bottleMl ? ` (${vol(s.bottleMl)})` : ''}`, s.solids && `${s.solids} solids`].filter(Boolean).join(' · ')].filter(Boolean) })),
+      tip: [`${s.feeds} feed${s.feeds === 1 ? '' : 's'}`, date(d), [s.bottleN && `${s.bottleN} bottle${s.bottleN === 1 ? '' : 's'}${s.bottleMl ? ` (${vol(s.bottleMl)})` : ''}`, s.nursingN && `${s.nursingN} nursing`, s.solids && `${s.solids} solids`].filter(Boolean).join(' · ')].filter(Boolean) })),
     diapers: days.map(({ d, s }) => ({ d, v: s.diapers, partial: d === today,
       tip: [`${s.diapers} diaper${s.diapers === 1 ? '' : 's'}`, date(d), `${s.wet} wet · ${s.dirty} dirty`] })),
     kcal: days.map(({ d, s }) => ({ d, v: Math.round(s.kcal), partial: d === today,
-      tip: [kcalFmt(s.kcal), date(d)] })),
+      tip: [kcalFmt(s.kcal), date(d), s.nursingN && 'nursing not counted'].filter(Boolean) })),
   };
   // The chart in words: the range and the average, and today. Every day's number is in the table below.
   const alt = (key, name) => {

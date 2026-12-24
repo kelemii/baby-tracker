@@ -30,7 +30,7 @@ the phone's sign-in link. It shows the same tracker as in Home Assistant, plus:
 * "Can't reach the tracker" screen with Retry (e.g. VPN off).
 * CSV export opens the share sheet (save to Files, AirDrop, etc.).
 * A **widget** for the Home Screen and Lock Screen showing time since the last
-  feed and diaper change (and how long the baby has been awake or asleep).
+  feed (nursing included) and diaper change (and how long the baby has been awake or asleep).
 
 Requires iOS 17 or newer.
 
@@ -148,7 +148,8 @@ phone**:
 * **Rinse the bottle**: 1 h 15 min after each bottle (Plan settings → Rinse
   bottle after), unless you tap Done on the Home screen card first.
 * **Bath time**: every day at bath time, skipped on days a bath is logged.
-* **Next feed** (off by default): the Plan's feed interval after the last bottle.
+* **Next feed** (off by default): the Plan's feed interval after the last bottle
+  or nursing.
 
 The phone schedules them from what it last saw. Anything logged in the app is
 picked up straight away; something logged on another phone or in Home
