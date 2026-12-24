@@ -866,6 +866,46 @@ check((try? missing.query("SELECT 1")) == nil && !FileManager.default.fileExists
 
 quickLogChecks()
 
+// ---------- settings changed here while a change from iCloud is stored ----------
+do {
+    let kid = (call("POST", "babies", ["name": "Wren"]).body as! [String: Any])["id"] as! Int64
+    let store = LocalStore.shared
+    func settings() -> [String: Any] {
+        ((call("GET", "state?baby_id=\(kid)").body as! [String: Any])["babies"] as! [[String: Any]]).first { $0["id"] as? Int64 == kid }!["settings"] as! [String: Any]
+    }
+    /// Both at the same moment, many times; how often one of the two was lost.
+    func lost(_ times: Int, _ here: @escaping (Int) -> Void, _ iCloud: @escaping (Int) -> Void, _ kept: (Int) -> Bool) -> Int {
+        (0..<times).filter { i in
+            DispatchQueue.concurrentPerform(iterations: 2) { $0 == 0 ? here(i) : iCloud(i) }
+            return !kept(i)
+        }.count
+    }
+    func theirs(_ key: String, _ value: Int) { try! store.run("UPDATE babies SET settings = json_set(settings, ?, ?) WHERE id = ?", ["$.\(key)", value, kid]) }
+
+    var n = lost(300, { _ = LocalAPI.handle(method: "PUT", path: "schedule/\(kid)", body: ["med:iron": ["hours": $0 + 1, "remind": true] as [String: Any]]) },
+                 { theirs("rinsed_at", $0 + 1) },
+                 { ((settings()["med:iron"] as? [String: Any])?["hours"] as? NSNumber)?.intValue == $0 + 1 && (settings()["rinsed_at"] as? NSNumber)?.intValue == $0 + 1 })
+    check(n == 0, "a medicine limit set here and a change from iCloud are both kept (\(n) of 300 were not)")
+
+    _ = call("PUT", "prefs", ["volume": "oz"])
+    n = lost(300, { _ = LocalAPI.handle(method: "PUT", path: "prefs", body: ["formula_kcal_oz": 10 + $0 % 20]) },
+             { try! store.run("UPDATE settings SET value = json_set(value, '$.breastmilk_kcal_oz', ?) WHERE key = 'prefs'", [10 + $0 % 20]) },
+             { i in let p = try! LocalAPI.prefs(); return ["formula_kcal_oz", "breastmilk_kcal_oz"].allSatisfy { (p[$0] as? NSNumber)?.intValue == 10 + i % 20 } })
+    check(n == 0, "so are a preference and one from iCloud (\(n) of 300 were not)")
+
+    _ = call("PUT", "prefs", ["pet_name": "Rex", "pet_time": "07:00"])
+    n = lost(300, { try! LocalAPI.setPetShared($0 % 2 == 0, babyID: kid) }, { theirs("rinsed_at", $0 + 1) },
+             { (settings()["rinsed_at"] as? NSNumber)?.intValue == $0 + 1 && (settings()["pet"] != nil) == ($0 % 2 == 0) })
+    check(n == 0, "and sharing the pet reminder loses nothing (\(n) of 300 did)")
+    try! LocalAPI.setPetShared(true, babyID: kid)
+    n = lost(300, { _ = LocalAPI.handle(method: "PUT", path: "prefs", body: ["pet_fed_at": now - 1000 + Int64($0)]) }, { theirs("rinsed_at", $0 + 1) },
+             { (settings()["rinsed_at"] as? NSNumber)?.intValue == $0 + 1 && ((settings()["pet"] as? [String: Any])?["pet_fed_at"] as? NSNumber)?.int64Value == now - 1000 + Int64($0) })
+    check(n == 0, "nor does marking a shared pet fed (\(n) of 300 did)")
+    try! LocalAPI.setPetShared(false, babyID: kid)
+    _ = call("PUT", "prefs", ["pet_name": "", "pet_time": ""])
+    _ = call("DELETE", "babies/\(kid)?confirm=wren")
+}
+
 // ---------- asking for notifications ----------
 do {
     let own = UserDefaults.standard, keys = ["notify.allowed"] + Reminders.Kind.allCases.map { "notify.\($0.rawValue)" }

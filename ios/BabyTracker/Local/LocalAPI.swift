@@ -122,9 +122,17 @@ enum LocalAPI {
     /// nil: this person's own child. Otherwise what they were allowed: `writable`
     /// false is view only; `addOnly` means they may add, and change only what
     /// they added.
-    static func sharedAccess(_ babyID: Int64) throws -> (writable: Bool, addOnly: Bool)? {
-        try db.one("SELECT writable, addonly FROM sync_zones WHERE zone = ?", ["baby-\(babyID)"])
+    static func sharedAccess(_ babyID: Int64, _ tx: LocalStore.Tx? = nil) throws -> (writable: Bool, addOnly: Bool)? {
+        try rows(tx, "SELECT writable, addonly FROM sync_zones WHERE zone = ?", ["baby-\(babyID)"]).first
             .map { ($0["writable"] as? Int64 == 1, $0["addonly"] as? Int64 == 1) }
+    }
+
+    /// Reads inside a transaction if there is one. Settings are kept as one JSON text,
+    /// and iCloud changes them from a queue of its own: whatever reads that text to
+    /// change a part of it reads and writes it in one transaction, or loses the other change.
+    private static func rows(_ tx: LocalStore.Tx?, _ sql: String, _ args: [Any?] = []) throws -> [[String: Any]] {
+        if let tx { return try tx.query(sql, args) }
+        return try db.query(sql, args)
     }
 
     /// Changes a person a child was shared with may not make.
@@ -465,8 +473,8 @@ enum LocalAPI {
 
     /// Children whose log carries the pet reminder, so it's shared with their
     /// family: it lives in the child's settings as "pet".
-    static func sharedPets() throws -> [(baby: Int64, settings: [String: Any], pet: [String: Any])] {
-        try db.query("SELECT id, settings FROM babies WHERE deleted_at IS NULL ORDER BY created_at, id").compactMap {
+    static func sharedPets(_ tx: LocalStore.Tx? = nil) throws -> [(baby: Int64, settings: [String: Any], pet: [String: Any])] {
+        try rows(tx, "SELECT id, settings FROM babies WHERE deleted_at IS NULL ORDER BY created_at, id").compactMap {
             let settings = storedDict($0["settings"])
             guard let pet = settings["pet"] as? [String: Any] else { return nil }
             return ($0["id"] as! Int64, settings, pet)
@@ -479,25 +487,27 @@ enum LocalAPI {
 
     /// Adds the pet reminder to a child's shared log, or takes it out again.
     static func setPetShared(_ on: Bool, babyID: Int64) throws {
-        guard let r = try db.one("SELECT settings FROM babies WHERE id = ?", [babyID]) else { return }
-        var settings = storedDict(r["settings"])
-        let current = try prefs()
-        if on {
-            settings["pet"] = current.filter { petKeys.contains($0.key) }
-        } else {
-            // keep what the others marked
-            var mine = try householdPrefs()
-            for k in petKeys { if let v = current[k] { mine[k] = v } }
-            try db.run("INSERT OR REPLACE INTO settings (key,value) VALUES ('prefs',?)", [try jsonText(mine)])
-            settings.removeValue(forKey: "pet")
+        try db.transaction { tx in
+            guard let r = try tx.one("SELECT settings FROM babies WHERE id = ?", [babyID]) else { return }
+            var settings = storedDict(r["settings"])
+            let current = try prefs(tx)
+            if on {
+                settings["pet"] = current.filter { petKeys.contains($0.key) }
+            } else {
+                // keep what the others marked
+                var mine = try householdPrefs(tx)
+                for k in petKeys { if let v = current[k] { mine[k] = v } }
+                try tx("INSERT OR REPLACE INTO settings (key,value) VALUES ('prefs',?)", [try jsonText(mine)])
+                settings.removeValue(forKey: "pet")
+            }
+            try tx("UPDATE babies SET settings = ? WHERE id = ?", [try jsonText(settings), babyID])
         }
-        try db.run("UPDATE babies SET settings = ? WHERE id = ?", [try jsonText(settings), babyID])
     }
 
     /// This person's settings, with a shared pet reminder in place of their own.
-    static func prefs() throws -> [String: Any] {
-        var p = try householdPrefs()
-        if let shared = try sharedPets().first {
+    static func prefs(_ tx: LocalStore.Tx? = nil) throws -> [String: Any] {
+        var p = try householdPrefs(tx)
+        if let shared = try sharedPets(tx).first {
             for k in petKeys { p.removeValue(forKey: k) }
             // the pet's own fields and nothing else, each as this app would have saved it:
             // they come from a log other people can write to
@@ -510,9 +520,9 @@ enum LocalAPI {
         return p
     }
 
-    static func householdPrefs() throws -> [String: Any] {
+    static func householdPrefs(_ tx: LocalStore.Tx? = nil) throws -> [String: Any] {
         var p = defaultPrefs
-        if let r = try db.one("SELECT value FROM settings WHERE key='prefs'") {
+        if let r = try rows(tx, "SELECT value FROM settings WHERE key='prefs'").first {
             p.merge(storedDict(r["value"])) { _, new in new }
         }
         return p
@@ -814,64 +824,66 @@ enum LocalAPI {
     }
 
     static func putPrefs(_ b: [String: Any]) throws -> [String: Any] {
-        // the person's own settings, showing a shared pet so one field can change at a time
-        var p = try prefs()
-        let allowed: [String: Set<String>] = ["volume": ["oz", "ml"], "weight": ["lb", "kg"], "length": ["in", "cm"], "temp": ["F", "C"]]
-        for (k, opts) in allowed { if let v = b[k] as? String, opts.contains(v) { p[k] = v } }
-        for k in ["formula_kcal_oz", "breastmilk_kcal_oz"] where b[k] != nil {
-            guard let v = number(b[k]) ?? Double(b[k] as? String ?? "") else { throw BadRequest("\(k) must be a number") }
-            guard v >= 5, v <= 40 else { throw BadRequest("\(k) should be between 5 and 40") }
-            p[k] = v
-        }
-        if b.keys.contains("pet_time") {
-            let v = (b["pet_time"] as? String ?? "").trimmingCharacters(in: .whitespaces)
-            if !v.isEmpty, !matches(timeRE, v) { throw BadRequest("pet_time must look like 07:30") }
-            if v.isEmpty { p.removeValue(forKey: "pet_time") } else { p["pet_time"] = v }
-        }
-        if b.keys.contains("pet_name") {
-            let v = clean(b["pet_name"] as? String ?? "", max: 30)
-            if v.isEmpty { p.removeValue(forKey: "pet_name") } else { p["pet_name"] = v }
-        }
-        if b.keys.contains("pet_fed_at") {
-            let v = try asInt(b["pet_fed_at"], "pet_fed_at")
-            guard v > 0, v <= nowMS() + 60_000 else { throw BadRequest("pet_fed_at must not be in the future") }
-            p["pet_fed_at"] = v
-        }
-        // a second feeding, this many hours after the first was marked fed ("" or 0: none),
-        // and when that one was marked
-        if b.keys.contains("pet_again_hours") {
-            let raw = b["pet_again_hours"]
-            let text = (raw as? String)?.trimmingCharacters(in: .whitespaces)
-            if raw == nil || raw is NSNull || text == "" || text == "0" || number(raw) == 0 {
-                p.removeValue(forKey: "pet_again_hours")
-            } else {
-                guard let v = number(raw) ?? Double(text ?? "x"), v.isFinite else { throw BadRequest("pet_again_hours must be a number of hours") }
-                guard v >= 1, v <= 23 else { throw BadRequest("The second feeding should be 1 to 23 hours after the first") }
-                p["pet_again_hours"] = v
+        return try db.transaction { tx in
+            // the person's own settings, showing a shared pet so one field can change at a time
+            var p = try prefs(tx)
+            let allowed: [String: Set<String>] = ["volume": ["oz", "ml"], "weight": ["lb", "kg"], "length": ["in", "cm"], "temp": ["F", "C"]]
+            for (k, opts) in allowed { if let v = b[k] as? String, opts.contains(v) { p[k] = v } }
+            for k in ["formula_kcal_oz", "breastmilk_kcal_oz"] where b[k] != nil {
+                guard let v = number(b[k]) ?? Double(b[k] as? String ?? "") else { throw BadRequest("\(k) must be a number") }
+                guard v >= 5, v <= 40 else { throw BadRequest("\(k) should be between 5 and 40") }
+                p[k] = v
             }
-        }
-        if b.keys.contains("pet_fed2_at") {
-            let v = try asInt(b["pet_fed2_at"], "pet_fed2_at")
-            guard v > 0, v <= nowMS() + 60_000 else { throw BadRequest("pet_fed2_at must not be in the future") }
-            p["pet_fed2_at"] = v
-        }
-        var own = p
-        let shared = try sharedPets()
-        if !shared.isEmpty, petKeys.contains(where: { b.keys.contains($0) }) {
-            let pet = p.filter { petKeys.contains($0.key) }
-            for s in shared {
-                var settings = s.settings
-                settings["pet"] = pet
-                try db.run("UPDATE babies SET settings = ? WHERE id = ?", [try jsonText(settings), s.baby])
+            if b.keys.contains("pet_time") {
+                let v = (b["pet_time"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+                if !v.isEmpty, !matches(timeRE, v) { throw BadRequest("pet_time must look like 07:30") }
+                if v.isEmpty { p.removeValue(forKey: "pet_time") } else { p["pet_time"] = v }
             }
+            if b.keys.contains("pet_name") {
+                let v = clean(b["pet_name"] as? String ?? "", max: 30)
+                if v.isEmpty { p.removeValue(forKey: "pet_name") } else { p["pet_name"] = v }
+            }
+            if b.keys.contains("pet_fed_at") {
+                let v = try asInt(b["pet_fed_at"], "pet_fed_at")
+                guard v > 0, v <= nowMS() + 60_000 else { throw BadRequest("pet_fed_at must not be in the future") }
+                p["pet_fed_at"] = v
+            }
+            // a second feeding, this many hours after the first was marked fed ("" or 0: none),
+            // and when that one was marked
+            if b.keys.contains("pet_again_hours") {
+                let raw = b["pet_again_hours"]
+                let text = (raw as? String)?.trimmingCharacters(in: .whitespaces)
+                if raw == nil || raw is NSNull || text == "" || text == "0" || number(raw) == 0 {
+                    p.removeValue(forKey: "pet_again_hours")
+                } else {
+                    guard let v = number(raw) ?? Double(text ?? "x"), v.isFinite else { throw BadRequest("pet_again_hours must be a number of hours") }
+                    guard v >= 1, v <= 23 else { throw BadRequest("The second feeding should be 1 to 23 hours after the first") }
+                    p["pet_again_hours"] = v
+                }
+            }
+            if b.keys.contains("pet_fed2_at") {
+                let v = try asInt(b["pet_fed2_at"], "pet_fed2_at")
+                guard v > 0, v <= nowMS() + 60_000 else { throw BadRequest("pet_fed2_at must not be in the future") }
+                p["pet_fed2_at"] = v
+            }
+            var own = p
+            let shared = try sharedPets(tx)
+            if !shared.isEmpty, petKeys.contains(where: { b.keys.contains($0) }) {
+                let pet = p.filter { petKeys.contains($0.key) }
+                for s in shared {
+                    var settings = s.settings
+                    settings["pet"] = pet
+                    try tx("UPDATE babies SET settings = ? WHERE id = ?", [try jsonText(settings), s.baby])
+                }
+            }
+            // someone else's pet doesn't become part of this person's own settings
+            if try shared.contains(where: { try sharedAccess($0.baby, tx) != nil }) {
+                let before = try householdPrefs(tx)
+                for k in petKeys { own[k] = before[k] }
+            }
+            try tx("INSERT OR REPLACE INTO settings (key,value) VALUES ('prefs',?)", [try jsonText(own)])
+            return try prefs(tx)
         }
-        // someone else's pet doesn't become part of this person's own settings
-        if try shared.contains(where: { try sharedAccess($0.baby) != nil }) {
-            let before = try householdPrefs()
-            for k in petKeys { own[k] = before[k] }
-        }
-        try db.run("INSERT OR REPLACE INTO settings (key,value) VALUES ('prefs',?)", [try jsonText(own)])
-        return try prefs()
     }
 
     static func putFoods(_ b: [String: Any]) throws -> [Any] {
@@ -899,48 +911,50 @@ enum LocalAPI {
 
     static func putSchedule(_ idText: String, _ b: [String: Any]) throws -> Reply {
         let id = try asInt(idText, "id")
-        guard let r = try db.one("SELECT settings FROM babies WHERE id=? AND deleted_at IS NULL", [id]) else {
-            return Reply(status: 404, body: ["error": "not found"])
-        }
-        var cur = storedDict(r["settings"])
-        let ranges: [String: (Int64, Int64)] = ["wake_window": (10, 600), "nap_min": (10, 300), "feed_interval": (60, 480),
-                                                "naps": (0, 6), "solid_meals": (0, 4), "rinse_after": (5, 720)]
-        for (k, v) in b {
-            if v is NSNull || (v as? String) == "" {
-                // only the plan's own settings: the shared pet reminder is also kept in here
-                guard ranges[k] != nil || features.contains(k) || isMedSetting(k) || ["bedtime", "bath", "rinsed_at", "wake_today"].contains(k) else { throw BadRequest("unknown setting \(k)") }
-                cur.removeValue(forKey: k)
-            } else if k == "bedtime" || k == "bath" {
-                guard let s = v as? String, matches(timeRE, s) else { throw BadRequest("\(k) must look like 19:30") }
-                cur[k] = s
-            } else if let (lo, hi) = ranges[k] {
-                let n = try asInt(v, k)
-                guard n >= lo, n <= hi else { throw BadRequest("\(k) must be between \(lo) and \(hi)") }
-                cur[k] = n
-            } else if features.contains(k) {
-                guard isBool(v), let on = v as? Bool else { throw BadRequest("\(k) must be true or false") }
-                cur[k] = on
-            } else if isMedSetting(k) {
-                guard let d = v as? [String: Any], let h = d["hours"], !(h is NSNull) else { throw BadRequest("a medicine limit needs hours") }
-                try checkNumber(h, "hours", 0.25, 336)
-                let remind = d["remind"] ?? false
-                guard isBool(remind) else { throw BadRequest("remind must be true or false") }
-                cur[k] = ["hours": h, "remind": remind]
-            } else if k == "rinsed_at" {
-                let n = try asInt(v, k)
-                guard n > 0, n <= nowMS() + 60_000 else { throw BadRequest("rinsed_at must not be in the future") }
-                cur[k] = n
-            } else if k == "wake_today" {
-                guard let d = v as? [String: Any], let time = d["time"] as? String, let date = d["date"] as? String,
-                      matches(timeRE, time), matches(dateRE, date) else { throw BadRequest("wake_today needs a date and time") }
-                cur[k] = ["date": date, "time": time]
-            } else {
-                throw BadRequest("unknown setting \(k)")
+        return try db.transaction { tx in
+            guard let r = try tx.one("SELECT settings FROM babies WHERE id=? AND deleted_at IS NULL", [id]) else {
+                return Reply(status: 404, body: ["error": "not found"])
             }
+            var cur = storedDict(r["settings"])
+            let ranges: [String: (Int64, Int64)] = ["wake_window": (10, 600), "nap_min": (10, 300), "feed_interval": (60, 480),
+                                                    "naps": (0, 6), "solid_meals": (0, 4), "rinse_after": (5, 720)]
+            for (k, v) in b {
+                if v is NSNull || (v as? String) == "" {
+                    // only the plan's own settings: the shared pet reminder is also kept in here
+                    guard ranges[k] != nil || features.contains(k) || isMedSetting(k) || ["bedtime", "bath", "rinsed_at", "wake_today"].contains(k) else { throw BadRequest("unknown setting \(k)") }
+                    cur.removeValue(forKey: k)
+                } else if k == "bedtime" || k == "bath" {
+                    guard let s = v as? String, matches(timeRE, s) else { throw BadRequest("\(k) must look like 19:30") }
+                    cur[k] = s
+                } else if let (lo, hi) = ranges[k] {
+                    let n = try asInt(v, k)
+                    guard n >= lo, n <= hi else { throw BadRequest("\(k) must be between \(lo) and \(hi)") }
+                    cur[k] = n
+                } else if features.contains(k) {
+                    guard isBool(v), let on = v as? Bool else { throw BadRequest("\(k) must be true or false") }
+                    cur[k] = on
+                } else if isMedSetting(k) {
+                    guard let d = v as? [String: Any], let h = d["hours"], !(h is NSNull) else { throw BadRequest("a medicine limit needs hours") }
+                    try checkNumber(h, "hours", 0.25, 336)
+                    let remind = d["remind"] ?? false
+                    guard isBool(remind) else { throw BadRequest("remind must be true or false") }
+                    cur[k] = ["hours": h, "remind": remind]
+                } else if k == "rinsed_at" {
+                    let n = try asInt(v, k)
+                    guard n > 0, n <= nowMS() + 60_000 else { throw BadRequest("rinsed_at must not be in the future") }
+                    cur[k] = n
+                } else if k == "wake_today" {
+                    guard let d = v as? [String: Any], let time = d["time"] as? String, let date = d["date"] as? String,
+                          matches(timeRE, time), matches(dateRE, date) else { throw BadRequest("wake_today needs a date and time") }
+                    cur[k] = ["date": date, "time": time]
+                } else {
+                    throw BadRequest("unknown setting \(k)")
+                }
+            }
+            guard cur.keys.filter({ $0.hasPrefix(medPrefix) }).count <= maxMedLimits else { throw BadRequest("at most \(maxMedLimits) medicines can have a limit") }
+            try tx("UPDATE babies SET settings=? WHERE id=?", [try jsonText(cur), id])
+            return ok(cur)
         }
-        guard cur.keys.filter({ $0.hasPrefix(medPrefix) }).count <= maxMedLimits else { throw BadRequest("at most \(maxMedLimits) medicines can have a limit") }
-        try db.run("UPDATE babies SET settings=? WHERE id=?", [try jsonText(cur), id])
-        return ok(cur)
     }
 
     static func appointmentFields(_ b: [String: Any]) throws -> [String: Any?] {
