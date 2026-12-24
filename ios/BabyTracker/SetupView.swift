@@ -13,9 +13,11 @@ struct SetupView: View {
                     .frame(width: 72, height: 72)
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .padding(.top, 40)
+                    .accessibilityHidden(true)
 
                 Text("Connect to your own server")
                     .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
 
                 VStack(alignment: .leading, spacing: 14) {
                     step(1, "In Home Assistant, open **Baby → Settings → Phone app**.")
@@ -32,6 +34,7 @@ struct SetupView: View {
                 DisclosureGroup("Type or paste it yourself", isExpanded: $showManual) {
                     VStack(alignment: .leading, spacing: 10) {
                         TextField("babytracker://pair?…", text: $manual, axis: .vertical)
+                            .accessibilityLabel("Setup link")
                             .font(.footnote.monospaced())
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -74,5 +77,6 @@ struct SetupView: View {
                 .background(Color.accentColor.opacity(0.15), in: Circle())
             Text(text)
         }
+        .accessibilityElement(children: .combine)
     }
 }

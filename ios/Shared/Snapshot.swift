@@ -150,4 +150,16 @@ enum Since {
         if hours < 24 { return minutes % 60 == 0 ? "\(hours)h" : "\(hours)h \(minutes % 60)m" }
         return "\(hours / 24)d \(hours % 24)h"
     }
+
+    /// The same for a screen reader: "2 hours 14 minutes ago".
+    static func spoken(from date: Date?, to now: Date, ago: Bool = true) -> String {
+        guard let date else { return "none yet" }
+        let short = text(from: date, to: now)
+        if short == "just now" { return ago ? short : "less than a minute" }
+        let words = short.split(separator: " ").map { part -> String in
+            let n = part.dropLast(), unit = part.last == "d" ? "day" : part.last == "h" ? "hour" : "minute"
+            return "\(n) \(unit)\(n == "1" ? "" : "s")"
+        }
+        return words.joined(separator: " ") + (ago ? " ago" : "")
+    }
 }

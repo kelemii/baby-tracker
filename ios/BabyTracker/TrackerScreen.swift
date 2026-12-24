@@ -51,11 +51,26 @@ struct ProblemView: View {
     @State private var confirmReset = false
 
     var body: some View {
+        // scrolls when the text is set large, so the buttons can always be reached
+        GeometryReader { screen in
+            ScrollView { content.frame(maxWidth: .infinity, minHeight: screen.size.height) }
+        }
+        .background(Color(.systemBackground))
+        .confirmationDialog("Forget this server on this phone?", isPresented: $confirmReset, titleVisibility: .visible) {
+            Button("Forget and set up again", role: .destructive, action: reset)
+        } message: {
+            Text("You'll need a new setup link from Home Assistant.")
+        }
+    }
+
+    private var content: some View {
         VStack(spacing: 16) {
             Image(systemName: icon)
                 .font(.system(size: 48))
                 .foregroundStyle(.secondary)
-            Text(title).font(.title2.bold())
+                .accessibilityHidden(true)
+            Text(title).font(.title2.bold()).multilineTextAlignment(.center)
+                .accessibilityAddTraits(.isHeader)
             Text(message)
                 .multilineTextAlignment(.center)
                 .foregroundStyle(.secondary)
@@ -66,13 +81,6 @@ struct ProblemView: View {
                 .padding(.top, 4)
         }
         .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(.systemBackground))
-        .confirmationDialog("Forget this server on this phone?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Forget and set up again", role: .destructive, action: reset)
-        } message: {
-            Text("You'll need a new setup link from Home Assistant.")
-        }
     }
 
     private var icon: String {

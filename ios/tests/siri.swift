@@ -103,6 +103,10 @@ func quickLogChecks() {
     let kept = (state(q3)["babies"] as! [[String: Any]]).first { $0["id"] as? Int64 == q3 }?["settings"] as? [String: Any]
     check(kept?["med:vitamin d"] != nil && active(q3).count == 1, "Siri: and leaves the limit and the other timer alone")
 
+    let noon = Date(timeIntervalSince1970: 1_800_000_000)
+    check([0, 61, 3_600, 8_040, 90_000].map { Since.spoken(from: noon, to: noon.addingTimeInterval($0)) } == ["just now", "1 minute ago", "1 hour ago", "2 hours 14 minutes ago", "1 day 1 hour ago"]
+          && Since.spoken(from: nil, to: noon) == "none yet" && Since.spoken(from: noon, to: noon, ago: false) == "less than a minute", "the widget's times are read out in words")
+
     // what a Live Activity shows
     let t0: Int64 = 1_800_000_000_000, min: Int64 = 60_000
     func at(_ m: Int64) -> Int64 { t0 + m * min }

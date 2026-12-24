@@ -80,6 +80,13 @@ struct Provider: TimelineProvider {
 
 // MARK: views
 
+private extension Color {
+    /// The sleep colour, dark or light enough to read on its own tint.
+    static let sleep = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(red: 0.78, green: 0.66, blue: 1, alpha: 1) : UIColor(red: 0.40, green: 0.20, blue: 0.70, alpha: 1) })
+    /// Small print. The system's .secondary is too faint for it on the grey cards.
+    static let quiet = Color.primary.opacity(0.7)
+}
+
 struct SinceWidgetView: View {
     let entry: SinceEntry
     @Environment(\.widgetFamily) private var family
@@ -109,12 +116,19 @@ struct SinceWidgetView: View {
         guard let date else { return "—" }
         return Since.text(from: date, to: entry.date)
     }
+    /// "Feed 2h ago", "Feed just now", "Feed: none yet"
+    private func line(_ label: String, _ date: Date?) -> some View {
+        let text = since(date)
+        return Text(date == nil ? "\(label): none yet" : text == "just now" ? "\(label) \(text)" : "\(label) \(text) ago")
+            .accessibilityLabel("\(label) \(spoken(date))")
+    }
+    private func spoken(_ date: Date?, ago: Bool = true) -> String { Since.spoken(from: date, to: entry.date, ago: ago) }
 
     /// The running sleep, if any: icon, label and time ("Asleep 1h 5m", or "Awake 12m" during a night wake).
-    private func sleepNow(_ s: Snapshot) -> (icon: String, label: String, value: String, detail: String)? {
+    private func sleepNow(_ s: Snapshot) -> (icon: String, label: String, from: Date, detail: String)? {
         guard let start = s.sleepingSince else { return nil }
-        if let woke = s.nightWakeSince { return ("👀", "Night wake", since(woke), "asleep since \(clock(start))") }
-        return ("😴", "Asleep", since(start), "since \(clock(start))")
+        if let woke = s.nightWakeSince { return ("👀", "Night wake", woke, "asleep since \(clock(start))") }
+        return ("😴", "Asleep", start, "since \(clock(start))")
     }
 
     private func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
@@ -127,18 +141,18 @@ struct SinceWidgetView: View {
             header(s)
             Spacer(minLength: 2)
             if let sleep = sleepNow(s) {
-                tile(sleep.icon, sleep.label, sleep.value).foregroundStyle(.purple)
+                tile(sleep.icon, sleep.label, sleep.from, ago: false).foregroundStyle(Color.sleep)
                 Spacer(minLength: 2)
-                tile("🍼", "Feed", since(s.feed?.time), compact: true)
+                tile("🍼", "Feed", s.feed?.time, compact: true)
                 Spacer(minLength: 2)
-                tile("🧷", "Diaper", since(s.diaper?.time), compact: true)
+                tile("🧷", "Diaper", s.diaper?.time, compact: true)
             } else {
-                tile("🍼", "Feed", since(s.feed?.time))
+                tile("🍼", "Feed", s.feed?.time)
                 Spacer(minLength: 2)
-                tile("🧷", "Diaper", since(s.diaper?.time))
+                tile("🧷", "Diaper", s.diaper?.time)
                 if s.awakeSince != nil {
                     Spacer(minLength: 2)
-                    tile("☀️", "Awake", since(s.awakeSince), compact: true).foregroundStyle(.secondary)
+                    tile("☀️", "Awake", s.awakeSince, ago: false, compact: true).foregroundStyle(Color.quiet)
                 }
             }
         }
@@ -151,12 +165,12 @@ struct SinceWidgetView: View {
         VStack(alignment: .leading, spacing: 8) {
             header(s)
             HStack(spacing: 8) {
-                column("🍼", "Feed", since(s.feed?.time), s.feed?.detail)
-                column("🧷", "Diaper", since(s.diaper?.time), s.diaper?.detail)
+                column("🍼", "Feed", s.feed?.time, s.feed?.detail)
+                column("🧷", "Diaper", s.diaper?.time, s.diaper?.detail)
                 if let sleep = sleepNow(s) {
-                    column(sleep.icon, sleep.label, sleep.value, sleep.detail, tint: .purple)
+                    column(sleep.icon, sleep.label, sleep.from, ago: false, sleep.detail, tint: .sleep)
                 } else {
-                    column("☀️", "Awake", since(s.awakeSince), s.awakeSince == nil ? nil : "since last sleep")
+                    column("☀️", "Awake", s.awakeSince, ago: false, s.awakeSince == nil ? nil : "since last sleep")
                 }
             }
             .frame(maxHeight: .infinity)
@@ -167,62 +181,66 @@ struct SinceWidgetView: View {
     private func rectangular(_ s: Snapshot) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             if let sleep = sleepNow(s) {
-                Text("\(sleep.icon) \(sleep.label) \(sleep.value)").font(.headline).widgetAccentable()
+                Text("\(sleep.icon) \(sleep.label) \(since(sleep.from))").font(.headline).widgetAccentable()
+                    .accessibilityLabel("\(s.babyName), \(sleep.label), \(spoken(sleep.from, ago: false))")
             } else {
                 Text(s.babyName).font(.headline).widgetAccentable()
             }
-            Text("Feed \(since(s.feed?.time)) ago")
-            Text("Diaper \(since(s.diaper?.time)) ago")
+            line("Feed", s.feed?.time)
+            line("Diaper", s.diaper?.time)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func inline(_ s: Snapshot) -> some View {
         if let sleep = sleepNow(s) {
-            Text("\(sleep.icon) \(sleep.value) · 🍼 \(since(s.feed?.time))")
+            Text("\(sleep.icon) \(since(sleep.from)) · 🍼 \(since(s.feed?.time))")
+                .accessibilityLabel("\(sleep.label) \(spoken(sleep.from, ago: false)). Feed \(spoken(s.feed?.time))")
         } else {
             Text("🍼 \(since(s.feed?.time)) · 🧷 \(since(s.diaper?.time))")
+                .accessibilityLabel("Feed \(spoken(s.feed?.time)). Diaper \(spoken(s.diaper?.time))")
         }
     }
 
     private func header(_ s: Snapshot) -> some View {
         HStack(spacing: 4) {
-            Text(s.babyName).font(.caption.weight(.semibold)).foregroundStyle(.secondary).lineLimit(1)
+            Text(s.babyName).font(.caption.weight(.semibold)).foregroundStyle(Color.quiet).lineLimit(1)
             Spacer(minLength: 0)
             if entry.offline {
-                Image(systemName: "wifi.slash").font(.caption2).foregroundStyle(.secondary)
+                Image(systemName: "wifi.slash").font(.caption2).foregroundStyle(Color.quiet)
+                    .accessibilityLabel("Not connected. These are the last known times.")
             }
         }
     }
 
-    private func tile(_ icon: String, _ label: String, _ value: String, compact: Bool = false) -> some View {
+    private func tile(_ icon: String, _ label: String, _ from: Date?, ago: Bool = true, compact: Bool = false) -> some View {
         Group {
             if compact {
                 // one line, so a big tile and two of these fit in the small widget
                 HStack(spacing: 4) {
                     Text(icon).font(.caption)
-                    Text(value).font(.headline).minimumScaleFactor(0.7).lineLimit(1)
+                    Text(since(from)).font(.headline).minimumScaleFactor(0.7).lineLimit(1)
                     Spacer(minLength: 0)
                 }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(label) \(value)")
             } else {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text("\(icon) \(label)").font(.caption).opacity(0.75)
-                    Text(value).font(.title2.weight(.bold)).minimumScaleFactor(0.6).lineLimit(1)
+                    Text("\(icon) \(label)").font(.caption).opacity(0.85)
+                    Text(since(from)).font(.title2.weight(.bold)).minimumScaleFactor(0.6).lineLimit(1)
                 }
             }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(label) \(spoken(from, ago: ago))")
     }
 
-    private func column(_ icon: String, _ label: String, _ value: String, _ detail: String?, tint: Color? = nil) -> some View {
+    private func column(_ icon: String, _ label: String, _ from: Date?, ago: Bool = true, _ detail: String?, tint: Color? = nil) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("\(icon) \(label)").font(.caption).foregroundStyle(tint ?? .secondary).lineLimit(1)
+            Text("\(icon) \(label)").font(.caption).foregroundStyle(tint ?? .quiet).lineLimit(1)
             Spacer(minLength: 0)
-            Text(value).font(.title2.weight(.bold)).foregroundStyle(tint ?? .primary)
+            Text(since(from)).font(.title2.weight(.bold)).foregroundStyle(tint ?? .primary)
                 .minimumScaleFactor(0.6).lineLimit(1)
             if let detail, !detail.isEmpty {
-                Text(detail).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                Text(detail).font(.caption2).foregroundStyle(Color.quiet).lineLimit(2)
             }
             Spacer(minLength: 0)
         }
@@ -230,20 +248,22 @@ struct SinceWidgetView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background((tint ?? Color.secondary).opacity(tint == nil ? 0.12 : 0.18),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([label, spoken(from, ago: ago), detail ?? ""].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
     private var notSetUp: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Naplet").font(.headline)
-            Text("Open the app to connect it to your tracker.").font(.caption).foregroundStyle(.secondary)
+            Text("Open the app to connect it to your tracker.").font(.caption).foregroundStyle(Color.quiet)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var unavailable: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Image(systemName: "wifi.slash")
-            Text("Can't reach the tracker").font(.caption).foregroundStyle(.secondary)
+            Image(systemName: "wifi.slash").accessibilityHidden(true)
+            Text("Can't reach the tracker").font(.caption).foregroundStyle(Color.quiet)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

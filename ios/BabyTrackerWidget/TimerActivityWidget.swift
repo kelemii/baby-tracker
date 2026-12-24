@@ -89,7 +89,8 @@ private struct TimerButtons: View {
                 side("right", "Right")
             }
             Button(intent: StopTimerIntent(entry: attributes.entry)) { Label("Stop", systemImage: "stop.fill").modifier(Wide()) }
-                .tint(.purple)
+                .accessibilityLabel(attributes.type == "nursing" ? "Stop nursing" : "Stop sleep")
+                .tint(Color(red: 0.45, green: 0.22, blue: 0.78))
         }
         .buttonStyle(.borderedProminent)
     }
@@ -100,7 +101,7 @@ private struct TimerButtons: View {
         return Button(intent: NursingSideIntent(entry: attributes.entry, side: on ? "pause" : side)) {
             Label(name, systemImage: on ? "pause.fill" : "play.fill").modifier(Wide())
         }
-        .tint(on ? .pink : .gray)
+        .tint(on ? Color(red: 0.78, green: 0.12, blue: 0.38) : Color(red: 0.34, green: 0.34, blue: 0.37)) // white text needs these dark
         .accessibilityLabel(on ? "Pause, \(name) side" : "Nurse on the \(side)")
     }
 }
