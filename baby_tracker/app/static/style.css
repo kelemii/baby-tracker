@@ -665,3 +665,40 @@ html.keys .field .i-pct:focus-visible, html.keys .i-pct:focus-visible { outline:
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* ---------- doctor summary (doctor.js) ---------- */
+.doc-parts { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)); gap: 0 12px; }
+.doc-part { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.doc-part input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--accent); }
+.doc-hint { font-size: 13px; margin: 10px 2px 0; }
+/* paper: the same black on white in both themes */
+.report { background: #fff; color: #1b1a1f; color-scheme: light; font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
+#report { padding: 16px; border-radius: 12px; border: 1px solid var(--line); }
+.report h4 { font-size: 20px; margin: 0 0 2px; }
+.report h5 { font-size: 15px; margin: 18px 0 6px; padding-bottom: 3px; border-bottom: 1.5px solid #1b1a1f; }
+.report p { margin: 0 0 4px; }
+.report .r-small { font-size: 11.5px; color: #5a5663; margin-top: 6px; }
+.report .r-end { margin-top: 20px; }
+.report dl { margin: 0; display: flex; flex-wrap: wrap; gap: 6px 24px; }
+.report dt { font-size: 11.5px; color: #5a5663; }
+.report dd { margin: 0; font-weight: 600; }
+.report .r-scroll { overflow-x: auto; }
+.report table { width: 100%; border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+.report th { text-align: left; font-size: 11.5px; font-weight: 600; color: #5a5663; }
+.report th, .report td { padding: 4px 8px 4px 0; vertical-align: top; border-bottom: 1px solid #dcd8e0; overflow-wrap: break-word; }
+.report .r-num th:not(:first-child), .report .r-num td:not(:first-child) { text-align: right; padding: 4px 0 4px 6px; }
+.report .r-num td:not(:first-child), .report .r-dose { white-space: nowrap; }
+#printout { display: none; }
+@media print {
+  body:has(#printout) > *:not(#printout) { display: none !important; }
+  html:has(#printout), body:has(#printout) { background: #fff !important; position: static !important; overflow: visible !important; height: auto !important; min-height: 0 !important; padding: 0 !important; margin: 0 !important; }
+  #printout { display: block; font-size: 11pt; }
+  #printout table { font-size: 9.5pt; }
+  #printout .r-scroll { overflow: visible; }
+  #printout .r-dose { white-space: normal; }
+  /* in one piece where it fits, so a heading isn't left alone at the foot of a page
+     (WebKit doesn't follow break-after: avoid) */
+  #printout section { break-inside: avoid; }
+  #printout tr { break-inside: avoid; }
+  #printout thead { display: table-header-group; }
+}

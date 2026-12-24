@@ -470,7 +470,10 @@ final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
                 replyHandler(ServerMirror.state, nil)
             case "caps":
                 // what this build can do, so the page can offer it (older builds answer "unknown message")
-                replyHandler(["camera": true], nil)
+                replyHandler(["camera": true, "pdf": true], nil)
+            case "pdf":
+                guard let web = message.webView else { return replyHandler(false, nil) }
+                replyHandler(PagePDF.share(web, name: body["name"] as? String ?? ""), nil)
             default:
                 replyHandler(nil, "unknown message")
             }
@@ -481,6 +484,79 @@ final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
         var out: [String: Any] = ["permission": await Reminders.permission()]
         for kind in Reminders.Kind.allCases { out[kind.rawValue] = Reminders.isOn(kind) }
         return out
+    }
+}
+
+/// The doctor summary: the page as it prints (the print rules in style.css leave
+/// only the summary), made into a PDF and offered in the share sheet.
+@MainActor
+enum PagePDF {
+    /// False if there was nothing to share.
+    static func share(_ web: WKWebView, name: String) -> Bool {
+        guard var top = web.window?.rootViewController else { return false }
+        while let next = top.presentedViewController { top = next }
+        let title = fileName(name)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let file = dir.appendingPathComponent(title + ".pdf")
+        do {
+            guard let data = render(web, title: title) else { return false }
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try data.write(to: file, options: .completeFileProtection)
+        } catch { return false }
+        let sheet = UIActivityViewController(activityItems: [file], applicationActivities: nil)
+        sheet.popoverPresentationController?.sourceView = web
+        sheet.popoverPresentationController?.sourceRect = CGRect(x: web.bounds.midX, y: web.bounds.maxY - 60, width: 1, height: 1)
+        // a health summary shouldn't stay behind in a temporary folder
+        sheet.completionWithItemsHandler = { activity, completed, _, _ in
+            if completed || activity == nil { try? FileManager.default.removeItem(at: dir) }
+        }
+        top.present(sheet, animated: true)
+        return true
+    }
+
+    /// The baby's name is in it, which can hold anything someone typed.
+    private static func fileName(_ name: String) -> String {
+        let clean = name.components(separatedBy: CharacterSet(charactersIn: "/\\:").union(.controlCharacters).union(.newlines)).joined(separator: " ")
+            .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        return clean.isEmpty ? "Summary" : String(clean.prefix(80))
+    }
+
+    private static func render(_ web: WKWebView, title: String) -> Data? {
+        let renderer = Pages(title: title)
+        renderer.addPrintFormatter(web.viewPrintFormatter(), startingAtPageAt: 0)
+        let count = renderer.numberOfPages
+        guard count > 0 else { return nil }
+        renderer.prepare(forDrawingPages: NSRange(location: 0, length: count))
+        let format = UIGraphicsPDFRendererFormat()
+        format.documentInfo = [kCGPDFContextTitle as String: title]
+        return UIGraphicsPDFRenderer(bounds: renderer.paperRect, format: format).pdfData { pdf in
+            for page in 0..<count {
+                pdf.beginPage()
+                renderer.drawPage(at: page, in: renderer.paperRect)
+            }
+        }
+    }
+
+    /// Letter where inches are used, A4 elsewhere, with the title and page number at the foot.
+    private final class Pages: UIPrintPageRenderer {
+        private let title: String
+        private let paper = Locale.current.measurementSystem == .us
+            ? CGRect(x: 0, y: 0, width: 612, height: 792) : CGRect(x: 0, y: 0, width: 595, height: 842)
+
+        init(title: String) {
+            self.title = title
+            super.init()
+            footerHeight = 20
+        }
+
+        override var paperRect: CGRect { paper }
+        override var printableRect: CGRect { paper.insetBy(dx: 40, dy: 40) }
+
+        override func drawFooterForPage(at index: Int, in footer: CGRect) {
+            let text = "\(title)  ·  \(index + 1) / \(numberOfPages)" as NSString
+            let look: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 9), .foregroundColor: UIColor.darkGray]
+            text.draw(at: CGPoint(x: footer.minX, y: footer.maxY - text.size(withAttributes: look).height), withAttributes: look)
+        }
     }
 }
 

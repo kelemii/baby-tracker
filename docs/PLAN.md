@@ -7,7 +7,9 @@ One release at a time. Each one is finished, tested and reported, and the next s
 | 1. Nursing and pumping | Built on the branch `claude/nursing-pumping-9e151d` as add-on 1.18.0, app build 13. Waiting for approval. |
 | 2. Medicine timing | Built on the branch `claude/medicine-timing`, on top of release 1, as add-on 1.19.0, app build 14. Waiting for approval. |
 | 3. Vaccines and milestones | Built on the branch `claude/vaccines-milestones`, on top of release 2, as add-on 1.20.0, app build 15. Waiting for approval. |
-| 4 to 7 | See the branches |
+| 4. Growth percentiles | On hold: it isn't clear that the WHO data may ship in an app. Jeremy decides. |
+| 5. Doctor summary | Built on the branch `claude/doctor-summary`, on top of release 3, as add-on 1.21.0, app build 16. Waiting for approval. |
+| 6 and 7 | See the branches |
 
 1. **Nursing and pumping:** nursing timer with left and right sides, past-entry logging, pumping amounts per side. Separate on/off switches per child for nursing and for pumping, on by default; off hides the buttons and keeps history. Covers Home, History, Summary, day plan, feed reminders, widgets, Home Assistant sensors, CSV import and export. The calorie target cannot count nursing, so it is hidden on days that have any. New entry types, not a new `feed` method, which older builds would show as solids.
 2. **Medicine timing:** "last given 2h ago", an optional "no sooner than every X hours" typed by the user, a warning if logged early, an optional reminder. Never suggest an interval. Show when the phone last synced.

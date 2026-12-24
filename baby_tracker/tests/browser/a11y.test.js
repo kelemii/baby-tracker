@@ -259,6 +259,12 @@ for (const from of [process.env.AXE_CORE && path.join(process.env.AXE_CORE, 'axe
   await sheet('Running nursing', click('.nurse-timer .info'), '#sheet .nurse-now');
   await page.click('.nurse-timer [data-stop]'); await page.waitForSelector('.nurse-timer', { state: 'detached' });
   await post({ type: 'pumping', start: ago(30), data: { left: 60, right: 70 } });
+  // the doctor summary: choices and preview
+  await page.click('[data-tab="summary"]'); await page.click('#docOpen');
+  await page.waitForSelector('#sheet form [name="from"]'); await page.check('#sheet [name="notes"]'); await audit('Doctor summary');
+  await page.click('#sheet .primary'); await page.waitForSelector('#report'); await audit('Doctor summary preview');
+  await page.click('#sheet .sheet-x'); await page.waitForSelector('#sheetWrap', { state: 'hidden' });
+  await page.click('[data-tab="home"]'); await page.waitForSelector('[data-add="more"]');
   // vaccines and milestones: the lists and their forms
   await post({ type: 'vaccine', start: ago(600), data: { name: 'MMR', dose: '1st', date: '2026-11-02', provider: 'Main St', lot: 'A1' } });
   await post({ type: 'milestone', start: ago(600), data: { name: 'First smile', date: '2026-11-02' } });
