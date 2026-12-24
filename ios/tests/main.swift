@@ -782,5 +782,7 @@ check(((try? widget.one("SELECT COUNT(*) AS n FROM entries"))??["n"] as? Int64) 
 let missing = LocalStore(url: URL(fileURLWithPath: LocalStore.fileURL.path + ".none"), readOnly: true)
 check((try? missing.query("SELECT 1")) == nil && !FileManager.default.fileExists(atPath: LocalStore.fileURL.path + ".none"), "and makes no database of its own when there is none")
 
+quickLogChecks()
+
 print(fails == 0 ? "ALL PASSED" : "\(fails) FAILED")
 exit(fails == 0 ? 0 : 1)

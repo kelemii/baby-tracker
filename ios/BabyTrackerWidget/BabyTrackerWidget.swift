@@ -266,5 +266,6 @@ struct SinceLastWidget: Widget {
 struct BabyTrackerWidgets: WidgetBundle {
     var body: some Widget {
         SinceLastWidget()
+        TimerActivityWidget()
     }
 }

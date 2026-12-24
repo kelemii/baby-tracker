@@ -12,11 +12,9 @@
 	<string>group.$(BT_BUNDLE_ID)</string>
 	<key>BTKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)$(BT_BUNDLE_ID).shared</string>
-	<!-- Same rules as the app: HTTPS only, certificate checked in code -->
+	<!-- Same rules as the app (see BabyTracker/Info.plist): HTTPS only, certificate checked in code -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>

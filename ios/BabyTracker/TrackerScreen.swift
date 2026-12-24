@@ -429,6 +429,7 @@ final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
             case "changed":
                 Reminders.update(from: body)
                 await Reminders.refresh()
+                await LiveTimers.refresh()
                 replyHandler(true, nil)
             case "getNotify":
                 replyHandler(await Self.status(), nil)

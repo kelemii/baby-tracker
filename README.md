@@ -395,6 +395,7 @@ node baby_tracker/tests/browser/bin.test.js      # Undo and Recently deleted
 node baby_tracker/tests/browser/backup.test.js   # the iPhone app's backup screens
 node baby_tracker/tests/browser/flow.test.js     # Home's Log buttons, the bottle and diaper forms, closing a half-filled form, Settings
 node baby_tracker/tests/browser/nursing.test.js  # nursing and pumping: the timer, past entries, the switches, Summary, plan, CSV
+node baby_tracker/tests/browser/scan.test.js     # scanning asks before a photo is sent to Anthropic
 node baby_tracker/tests/browser/dial.test.js     # the time dials: drags, flicks, a second swipe on a turning dial, taps, a mouse wheel
 node baby_tracker/tests/browser/a11y.test.js     # screen reader and keyboard use; AXE_CORE=<folder of axe-core> adds an axe run, THEME=dark the dark colours
 ```

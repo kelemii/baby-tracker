@@ -26,7 +26,10 @@ final class AppModel: ObservableObject {
         AppMode.isLocal = on
         local = on
         WidgetCenter.shared.reloadAllTimelines()
-        Task { await Reminders.refresh() }
+        Task {
+            await Reminders.refresh()
+            await LiveTimers.refresh()
+        }
     }
 
     /// A babytracker:// link was opened. Any app or web page can open one, so a
@@ -97,6 +100,7 @@ final class AppModel: ObservableObject {
         WidgetCenter.shared.reloadAllTimelines()
         Task {
             await Reminders.removeAll()
+            await LiveTimers.refresh()
             await clearWebData()
         }
     }

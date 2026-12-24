@@ -22,9 +22,16 @@
 		703988602A61414D1E2F6E8C /* AppMode.swift in Sources */ = {isa = PBXBuildFile; fileRef = 634EF96C34E85F02AB9F4283 /* AppMode.swift */; };
 		773E3A63D43607F252969CD2 /* LocalAPI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 718544D09809294FCF0742B0 /* LocalAPI.swift */; };
 		7D5B078E17B71E8F9095A867 /* Reminders.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6061FCDB0005FBD91811721 /* Reminders.swift */; };
+		D218483DAC9F74EDBACA96A3 /* SiriIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39CB8A1687F8CB59DCDFF3BF /* SiriIntents.swift */; };
+		3BBB8C9CD80F16877ADFE8C1 /* LiveTimers.swift in Sources */ = {isa = PBXBuildFile; fileRef = E9031C82136066ABC8A952E7 /* LiveTimers.swift */; };
 		8AC74C69F3A4DD2A8318E9A8 /* BabyTrackerWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3AC3C9641119BDD6D2CD1048 /* BabyTrackerWidget.swift */; };
+		CD09991632451333076BE37A /* TimerActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F48411F5D0902220845E55A /* TimerActivityWidget.swift */; };
 		8B77962A3E04CF87CAB8E03F /* Snapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D34C4794BF8702869677CF /* Snapshot.swift */; };
+		EE3B7DECFCBDDC4FAA23006A /* TimerActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 607ACD706BBB428B582D6D76 /* TimerActivity.swift */; };
+		3FFE740F4CB60A5529D03758 /* QuickLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58A97E47024B6A0941D18820 /* QuickLog.swift */; };
 		8C01E7DEDF64158828112BAB /* Snapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2D34C4794BF8702869677CF /* Snapshot.swift */; };
+		DED532E637EB9D35B2343088 /* TimerActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 607ACD706BBB428B582D6D76 /* TimerActivity.swift */; };
+		E01AC21CA3C6F5372C899E50 /* QuickLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 58A97E47024B6A0941D18820 /* QuickLog.swift */; };
 		8DA7960FE6EE711AE58A5CB6 /* BabyTrackerWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DFF2F1B4CD55940AFE74BA76 /* BabyTrackerWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		902CAF760996D559405B964D /* Sharing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 154B579C2280E9CD5E6B3085 /* Sharing.swift */; };
 		968D6442C10CF0159C45EF7D /* SyncSchema.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9788A02D59355C5EBAEBA94B /* SyncSchema.swift */; };
@@ -80,6 +87,7 @@
 		32619E06AA7413AE8F7DC140 /* ServerImport.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ServerImport.swift; sourceTree = "<group>"; };
 		5E7A11C0D3B24F6E9A0C77B1 /* ServerMirror.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ServerMirror.swift; sourceTree = "<group>"; };
 		3AC3C9641119BDD6D2CD1048 /* BabyTrackerWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BabyTrackerWidget.swift; sourceTree = "<group>"; };
+		7F48411F5D0902220845E55A /* TimerActivityWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TimerActivityWidget.swift; sourceTree = "<group>"; };
 		432021D75A3F48F88549A994 /* AppModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		5059D7DE7F581BF136621576 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		5D50336900B9906B89E84EA2 /* ServerConfig.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ServerConfig.swift; sourceTree = "<group>"; };
@@ -96,10 +104,14 @@
 		BF3F2B2E66FF3D7110A7B376 /* LocalStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LocalStore.swift; sourceTree = "<group>"; };
 		C586118AC3448F86E949CFB1 /* Base.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		D6061FCDB0005FBD91811721 /* Reminders.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Reminders.swift; sourceTree = "<group>"; };
+		39CB8A1687F8CB59DCDFF3BF /* SiriIntents.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SiriIntents.swift; sourceTree = "<group>"; };
+		E9031C82136066ABC8A952E7 /* LiveTimers.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LiveTimers.swift; sourceTree = "<group>"; };
 		D6CE9F2D44FE199E39124F31 /* CloudSync.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = CloudSync.swift; sourceTree = "<group>"; };
 		D7577EED8747593A0E3E8E36 /* BabyTracker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = BabyTracker.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DFF2F1B4CD55940AFE74BA76 /* BabyTrackerWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BabyTrackerWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		E2D34C4794BF8702869677CF /* Snapshot.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Snapshot.swift; sourceTree = "<group>"; };
+		607ACD706BBB428B582D6D76 /* TimerActivity.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TimerActivity.swift; sourceTree = "<group>"; };
+		58A97E47024B6A0941D18820 /* QuickLog.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = QuickLog.swift; sourceTree = "<group>"; };
 		B4C0FFEE0BAC4B0A7E5A11D1 /* Backup.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Backup.swift; sourceTree = "<group>"; };
 		F3585271812C33D06C486C98 /* ImportStore.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ImportStore.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -141,6 +153,7 @@
 			isa = PBXGroup;
 			children = (
 				3AC3C9641119BDD6D2CD1048 /* BabyTrackerWidget.swift */,
+				7F48411F5D0902220845E55A /* TimerActivityWidget.swift */,
 				1D1A8A7C802D1660BBAAA412 /* Info.plist */,
 				07733FA26C5EE7404F292C60 /* BabyTrackerWidget.entitlements */,
 				06D86E99603BE7E614AE716A /* PrivacyInfo.xcprivacy */,
@@ -171,6 +184,8 @@
 				432021D75A3F48F88549A994 /* AppModel.swift */,
 				7061E3AD93BF587E88800E2B /* BabyTrackerApp.swift */,
 				D6061FCDB0005FBD91811721 /* Reminders.swift */,
+				39CB8A1687F8CB59DCDFF3BF /* SiriIntents.swift */,
+				E9031C82136066ABC8A952E7 /* LiveTimers.swift */,
 				AE4E377362027FD65C812153 /* SetupView.swift */,
 				903FFE0B7DE51C06E749EE7E /* TrackerScreen.swift */,
 				6219E365F9D11F923C9B05EC /* Assets.xcassets */,
@@ -188,6 +203,8 @@
 			children = (
 				5D50336900B9906B89E84EA2 /* ServerConfig.swift */,
 				E2D34C4794BF8702869677CF /* Snapshot.swift */,
+				607ACD706BBB428B582D6D76 /* TimerActivity.swift */,
+				58A97E47024B6A0941D18820 /* QuickLog.swift */,
 				634EF96C34E85F02AB9F4283 /* AppMode.swift */,
 			);
 			name = Shared;
@@ -331,10 +348,14 @@
 				FE1808FBBE579BA580CB134C /* AppModel.swift in Sources */,
 				6E4388AEA62A03888402BCF7 /* BabyTrackerApp.swift in Sources */,
 				7D5B078E17B71E8F9095A867 /* Reminders.swift in Sources */,
+				D218483DAC9F74EDBACA96A3 /* SiriIntents.swift in Sources */,
+				3BBB8C9CD80F16877ADFE8C1 /* LiveTimers.swift in Sources */,
 				0A759756FE1887C78DD15E61 /* SetupView.swift in Sources */,
 				C279BDB50BDFDAFAE2C74101 /* TrackerScreen.swift in Sources */,
 				C2495FBF4EACC9D85CF8D39F /* ServerConfig.swift in Sources */,
 				8C01E7DEDF64158828112BAB /* Snapshot.swift in Sources */,
+				DED532E637EB9D35B2343088 /* TimerActivity.swift in Sources */,
+				E01AC21CA3C6F5372C899E50 /* QuickLog.swift in Sources */,
 				BCB6271023D3847FF90C0FF2 /* LocalStore.swift in Sources */,
 				773E3A63D43607F252969CD2 /* LocalAPI.swift in Sources */,
 				544ABE5B8507138477C7944B /* LocalScreen.swift in Sources */,
@@ -356,8 +377,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				8AC74C69F3A4DD2A8318E9A8 /* BabyTrackerWidget.swift in Sources */,
+				CD09991632451333076BE37A /* TimerActivityWidget.swift in Sources */,
 				4AB281342E18E3EBC89FED6C /* ServerConfig.swift in Sources */,
 				8B77962A3E04CF87CAB8E03F /* Snapshot.swift in Sources */,
+				EE3B7DECFCBDDC4FAA23006A /* TimerActivity.swift in Sources */,
+				3FFE740F4CB60A5529D03758 /* QuickLog.swift in Sources */,
 				328552A11AA45690BBE0A496 /* AppMode.swift in Sources */,
 				F4F6A195F40BDC7E24E55037 /* LocalStore.swift in Sources */,
 				470A65A0B578D718C80C0737 /* LocalAPI.swift in Sources */,

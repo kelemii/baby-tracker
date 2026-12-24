@@ -99,6 +99,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                      didReceiveRemoteNotification userInfo: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
         CloudSync.shared.start()
         await CloudSync.shared.fetch()
+        await LiveTimers.refresh()
         return .newData
     }
 

@@ -236,6 +236,24 @@ async function shrinkPhoto(file) {
   return c.toDataURL('image/jpeg', 0.85).split(',')[1];
 }
 
+// A photo is sent to Anthropic only after the person agreed to that, once on each
+// phone or browser, and it can be taken back on the scan screen.
+const SCAN_OK = 'scanConsent';
+function scanMay() { try { return localStorage.getItem(SCAN_OK) === 'yes'; } catch { return false; } }
+function scanConsentSheet() {
+  openSheet(`<h3>${emo('📷')}Send photos to Anthropic?</h3>
+    <p>To read handwritten notes, your photo goes to your Home Assistant server, which sends it to <b>Anthropic</b>, the company behind the Claude AI service.</p>
+    <p>These go with it: the names of foods you have logged, and common shorthand, to help with reading.</p>
+    <p class="muted">Nothing is sent until you choose a photo to scan. Photograph only the notes. You can change your mind on the scan screen.</p>
+    <div class="sheet-foot"><button type="button" class="btn" data-close>Don't allow</button><button type="button" class="btn primary" id="scanAllow">Allow</button></div>`, (el) => {
+    $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
+    $('#scanAllow', el).onclick = () => {
+      try { localStorage.setItem(SCAN_OK, 'yes'); } catch { return toast('This browser can\'t remember your choice, so scanning isn\'t possible here.'); }
+      scanSheet();
+    };
+  });
+}
+
 async function scanSheet() {
   let st;
   try { st = await api('GET', 'scan'); } catch (err) { return toast(err.message); }
@@ -252,15 +270,19 @@ async function scanSheet() {
           <div class="muted">Each scan costs about 2–3¢. Photos are sent to Anthropic only when you scan.</div></div>`}
       <div class="sheet-foot"><button class="btn primary" data-close>OK</button></div>`, (el) => $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet)));
   }
+  if (!scanMay()) return scanConsentSheet();
   openSheet(`<h3>${emo('📷')}Scan handwritten notes</h3>
     <p class="muted" style="margin-top:-6px">Photograph one day's page, flat and well lit. You'll check every entry before anything is saved.</p>
     ${noCam ? '<div class="card scan-warn">In this version of the iPhone app, choose <b>Photo Library</b>. Taking a photo here needs the next app update.</div>' : ''}
     <label class="btn primary scan-pick"><input type="file" id="scanFile" class="sr" accept="image/*">Choose or take a photo</label>
     <div id="scanBusy" class="muted" hidden><span class="spin"></span> Reading the notes… this takes about half a minute.</div>
+    <p class="muted" style="font-size:13px;margin:12px 2px 0">The photo is sent to Anthropic to be read. <button type="button" class="link" id="scanStop">Stop allowing this</button></p>
     <div class="sheet-foot"><button class="btn" data-close>Cancel</button></div>`, (el) => {
     $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
+    $('#scanStop', el).onclick = () => { localStorage.removeItem(SCAN_OK); closeSheet(); toast('Photos are no longer sent. Scanning will ask you first.'); };
     $('#scanFile', el).onchange = async (ev) => {
       const f = ev.target.files[0]; if (!f) return;
+      if (!scanMay()) return scanConsentSheet(); // taken back on another page meanwhile
       $('.scan-pick', el).hidden = true; $('#scanBusy', el).hidden = false;
       say('Reading the notes. This takes about half a minute.');
       try {
