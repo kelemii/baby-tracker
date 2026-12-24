@@ -1249,17 +1249,31 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json([entry_dict(r) for r in q(sql, args)])
 
     def api_post_entries(self, p):
-        e = clean_entry(self.body())
+        body = self.body()
+        e = clean_entry(body)
         if not baby_exists(e["baby_id"]):
             raise BadRequest("unknown baby")
         if e.get("end") is None and e["type"] not in TIMER_TYPES:
             e["end"] = e["start"]  # only timers can be running
         t = now_ms()
-        new_id = x(
-            "INSERT INTO entries (baby_id,type,start,end,data,note,created_by,created_at,updated_at) "
-            "VALUES (?,?,?,?,?,?,?,?,?)",
-            (e["baby_id"], e["type"], e["start"], e.get("end"), e.get("data", "{}"),
-             e.get("note"), self.user(), t, t))
+        row = (e["baby_id"], e["type"], e["start"], e.get("end"), e.get("data", "{}"), e.get("note"), self.user(), t, t)
+        insert = "INSERT INTO entries (baby_id,type,start,end,data,note,created_by,created_at,updated_at) "
+        if body.get("single") is True and e.get("end") is None:
+            # a timer that is only started if none of its kind is running for this
+            # baby, in one statement: two phones may both ask at the same moment
+            with _lock:
+                try:
+                    cur = _db.execute(insert + "SELECT ?,?,?,?,?,?,?,?,? WHERE NOT EXISTS (SELECT 1 FROM entries "
+                                      f"WHERE baby_id=? AND type=? AND end IS NULL AND {KEPT})", (*row, e["baby_id"], e["type"]))
+                    new_id = cur.lastrowid if cur.rowcount else None
+                    _db.commit()
+                except Exception:
+                    _db.rollback()
+                    raise
+            if new_id is None:
+                return self.send_json({"error": f"A {e['type']} timer is already running"}, 409)
+        else:
+            new_id = x(insert + "VALUES (?,?,?,?,?,?,?,?,?)", row)
         self.send_json(entry_dict(q("SELECT * FROM entries WHERE id=?", (new_id,), one=True)), 201)
 
     def api_post_import(self, p):

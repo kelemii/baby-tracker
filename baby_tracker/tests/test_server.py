@@ -466,6 +466,23 @@ class TwoPeopleOneEntry(unittest.TestCase):
         self.assertEqual((status, out["note"]), (200, "two"))
         self.assertEqual(call("PUT", f"/api/entries/{e['id']}", {"note": "x", "seen": "soon"})[0], 400)
 
+    def test_single_timer(self):
+        """A timer started with "single" is refused while one of its kind runs."""
+        baby = call("POST", "/api/babies", {"name": "Single"})[2]["id"]
+        def start(type_="sleep", **more):
+            return call("POST", "/api/entries", {"baby_id": baby, "type": type_, "start": T0, "end": None, **more})
+        got = []
+        threads = [threading.Thread(target=lambda: got.append(start(single=True)[0])) for _ in range(8)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        self.assertEqual(sorted(got), [201] + [409] * 7)
+        self.assertEqual(start("nursing", single=True)[0], 201)  # another kind
+        self.assertEqual(start()[0], 201)  # without it, as before
+        self.assertEqual(start(single=True, end=T0 + 1000)[0], 201)  # not a running one
+        for e in call("GET", f"/api/state?baby_id={baby}")[2]["active"]:
+            call("DELETE", f"/api/entries/{e['id']}")
+        self.assertEqual(start(single=True)[0], 201)  # a deleted one doesn't count
+
     def test_many_saves_at_once_from_the_same_version_let_exactly_one_through(self):
         e = self.sleep()
         results = []

@@ -70,7 +70,7 @@ func quickLogChecks() {
     check(!off.nursing && !off.pumping, "Siri: sees that the switches are off")
     check(refused(run { try await QuickLog.pumping(off, amount: 3, unit: "oz") }, "switched off for Quinn"), "Siri: no pumping when it is switched off")
     let id = QuickLog.int(active(q)[0]["id"])!
-    let changed = try? run { try await QuickLog.nurse(id, child: off, side: nil) }.get()
+    let changed = try? run { try await QuickLog.nurse(id, child: off, side: "right", pause: true) }.get()
     check(changed == true && QuickLog.timerState(active(q)[0], now: now).phase == "paused", "a nursing that runs can still be paused after that")
     let nursing = try! run { try await QuickLog.find(id) }.get()
     check(said(run { try await QuickLog.stop(nursing) }).contains("nursed") && active(q).isEmpty, "and stopped")
@@ -87,6 +87,59 @@ func quickLogChecks() {
     try! LocalStore.shared.run("UPDATE sync_zones SET writable = 0 WHERE zone = ?", ["baby-\(q)"])
     check(refused(run { try await QuickLog.diaper(kid, kind: "wet") }, "view this log"), "with view-only access Siri logs nothing")
     try! LocalStore.shared.run("DELETE FROM sync_zones WHERE zone = ?", ["baby-\(q)"])
+
+    // the page, Siri and a Live Activity button can all write at the same moment
+    let q4 = newChild("Ash"), ash = child(q4)
+    var both = 0, twice = 0
+    for i in 0..<200 {
+        let e = call("POST", "entries", ["baby_id": q4, "type": "note", "start": now, "note": "n"]).body as! [String: Any]
+        let lock = NSLock()
+        var saves = 0
+        DispatchQueue.concurrentPerform(iterations: 2) { n in
+            let r = LocalAPI.handle(method: "PUT", path: "entries/\(e["id"]!)", body: ["note": "\(i) \(n)", "seen": e["updated_at"]!])
+            if r.status == 200 { lock.lock(); saves += 1; lock.unlock() }
+        }
+        if saves != 1 { both += 1 }
+    }
+    check(both == 0, "of two saves from the same version only one is taken (\(both) of 200 were not)")
+    for i in 0..<100 {
+        let group = DispatchGroup()
+        for _ in 0..<2 {
+            group.enter()
+            Task.detached {
+                _ = i % 2 == 0 ? try? await QuickLog.startSleep(ash) : try? await QuickLog.nurse(ash, side: "left")
+                group.leave()
+            }
+        }
+        group.wait()
+        if active(q4).count != 1 { twice += 1 }
+        for e in active(q4) { _ = call("DELETE", "entries/\(e["id"]!)") }
+    }
+    // the buttons on a Live Activity that shows something old
+    var refreshed = 0
+    QuickLog.saved = { refreshed += 1 }
+    func failed(_ r: Result<Void, Error>) -> Bool { if case .failure = r { return true }; return false }
+    _ = run { try await QuickLog.nurse(ash, side: "right") }
+    let feeding = QuickLog.int(active(q4)[0]["id"])!
+    refreshed = 0
+    check(!failed(run { try await QuickLog.sideButton(feeding, side: "left", pause: true) }) && refreshed == 1
+          && QuickLog.timerState(active(q4)[0], now: QuickLog.ms(Date())).phase == "right", "Pause left does not pause the right side, and shows what is so now")
+    check(!failed(run { try await QuickLog.sideButton(feeding, side: "right", pause: false) }) && refreshed == 2, "a side that is in use already only refreshes it")
+    check(!failed(run { try await QuickLog.sideButton(feeding, side: "right", pause: true) }) && refreshed == 3
+          && QuickLog.timerState(active(q4)[0], now: QuickLog.ms(Date())).phase == "paused", "Pause right pauses, and refreshes once")
+    check(!failed(run { try await QuickLog.stopButton(feeding) }) && refreshed == 4 && active(q4).isEmpty, "Stop stops, and refreshes once")
+    check(failed(run { try await QuickLog.stopButton(feeding) }) && failed(run { try await QuickLog.sideButton(feeding, side: "left", pause: false) }) && refreshed == 6,
+          "a button for a timer that was stopped elsewhere fails, and still refreshes")
+    QuickLog.saved = nil
+    // two phones each started a sleep
+    for m in [30, 10] as [Int64] { _ = call("POST", "entries", ["baby_id": q4, "type": "sleep", "start": now - m * 60_000]) }
+    let two = try! run { try await QuickLog.running() }.get().filter { $0.child.id == q4 }
+    let end = said(run { try await QuickLog.stop(all: two) })
+    check(two.count == 2 && active(q4).isEmpty && end.contains("30 minutes") && end.contains("2 sleep timers"), "Siri: Stop sleep leaves no second one running, and says so: " + end)
+    func told(_ status: Int, _ method: String, server: Bool) -> String { do { _ = try QuickLog.answer(status, nil, method, server: server); return "" } catch { return error.localizedDescription } }
+    check(told(500, "POST", server: false).contains("Unlock") && told(502, "POST", server: true).contains("Your server answered with an error (502). Check")
+          && told(500, "GET", server: true).contains("nothing was logged"), "a server's error is not blamed on a locked iPhone")
+    check(twice == 0, "two starts at once make one timer (\(twice) of 100 did not)")
 
     // vaccines, milestones and medicine limits live in the same log and the same settings
     let q3 = newChild("Sky")

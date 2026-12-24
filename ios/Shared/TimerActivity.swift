@@ -23,7 +23,7 @@ struct StopTimerIntent: LiveActivityIntent {
     init(entry: Int64) { self.entry = String(entry) }
 
     func perform() async throws -> some IntentResult {
-        _ = try await QuickLog.stop(try await QuickLog.find(Int64(entry) ?? 0))
+        try await QuickLog.stopButton(Int64(entry) ?? 0)
         return .result()
     }
 }
@@ -32,15 +32,18 @@ struct NursingSideIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Change nursing side"
     static let isDiscoverable = false
     @Parameter(title: "Entry") var entry: String
-    /// left, right, or pause
+    /// left or right
     @Parameter(title: "Side") var side: String
+    /// The button showed this side in use: pause it, but not the other one if
+    /// someone has changed sides since.
+    @Parameter(title: "Pause", default: false) var pause: Bool
 
     init() {}
-    init(entry: Int64, side: String) { self.entry = String(entry); self.side = side }
+    init(entry: Int64, side: String, pause: Bool) { self.entry = String(entry); self.side = side; self.pause = pause }
 
     func perform() async throws -> some IntentResult {
-        let timer = try await QuickLog.find(Int64(entry) ?? 0)
-        try await QuickLog.nurse(timer.id, child: timer.child, side: ["left", "right"].contains(side) ? side : nil)
+        guard ["left", "right"].contains(side) else { return .result() }
+        try await QuickLog.sideButton(Int64(entry) ?? 0, side: side, pause: pause)
         return .result()
     }
 }

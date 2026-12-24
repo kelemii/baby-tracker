@@ -171,6 +171,7 @@ function nursingSheet(entry) {
     if (entry && fd.left === shown.left && fd.right === shown.right && (!two || fd.last === shown.last)) {
       // only the time (or the note) changed: the turns move along with it
       const by = start - entry.start, data = { ...entry.data };
+      if (by > 0 && entry.end + by > Date.now() + MIN) throw new Error('That would end in the future. Check the start time.');
       if (st.turns.length) data.turns = st.turns.map((t) => ({ side: t.side, start: t.start + by, end: t.end + by }));
       return { type: 'nursing', start, end: entry.end + by, data, note: fd.note };
     }
@@ -192,9 +193,9 @@ function nursingSheet(entry) {
     $$('[data-go]', el).forEach((x) => (x.disabled = true)); // one timer, however many taps
     const now = Date.now();
     try {
-      await save({ type: 'nursing', start: now, end: null, data: { turns: [{ side: b.dataset.go, start: now, end: null }] } });
+      await save({ type: 'nursing', start: now, end: null, data: { turns: [{ side: b.dataset.go, start: now, end: null }] }, single: true });
       closeSheet(); toast(`Nursing started on the ${b.dataset.go}`);
-    } catch (err) { $$('[data-go]', el).forEach((x) => (x.disabled = false)); toast(err.message); }
+    } catch (err) { if (err.status === 409) closeSheet(); $$('[data-go]', el).forEach((x) => (x.disabled = false)); toast(err.message); }
   }));
 }
 

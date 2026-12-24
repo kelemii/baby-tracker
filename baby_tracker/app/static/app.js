@@ -252,7 +252,9 @@ async function save(entry, basis) {
     catch (err) { if (err.status === 409) await refresh(); throw err; }
     if (basis && res && typeof res === 'object') Object.assign(basis, res); // what the page holds is now this version
   } else {
-    res = await api('POST', 'entries', { baby_id: S.babyId, ...entry });
+    // (409: a timer of this kind is running already, started somewhere else)
+    try { res = await api('POST', 'entries', { baby_id: S.babyId, ...entry }); }
+    catch (err) { if (err.status === 409) await refresh(); throw err; }
   }
   await refresh();
   return res;
@@ -1014,6 +1016,7 @@ function timerSheet(type, entry) {
     ${F.note(entry?.note)}${F.foot(entry)}`, entry, (fd) => {
     const start = needTime(fd.start, 'start time'), end = needTime(fd.end, 'end time');
     if (end < start) throw new Error('End must be after start');
+    if (end > Date.now() + MIN && end !== entry?.end) throw new Error('That would end in the future. Check the times.');
     const data = { ...(entry?.data || {}) };
     if (type === 'sleep') data.wakes = readWakes(fd, start, end);
     return { type, start, end, data, note: fd.note };
@@ -1025,8 +1028,8 @@ function timerSheet(type, entry) {
   if (go) go.onclick = async () => {
     if (go.disabled) return;
     go.disabled = true; // one timer, however many taps
-    try { await save({ type, start: Date.now(), end: null, data: {} }); closeSheet(); toast(`${TYPES[type].label} timer started`); }
-    catch (err) { go.disabled = false; toast(err.message); }
+    try { await save({ type, start: Date.now(), end: null, data: {}, single: true }); closeSheet(); toast(`${TYPES[type].label} timer started`); }
+    catch (err) { if (err.status === 409) closeSheet(); go.disabled = false; toast(err.message); }
   };
 }
 async function stopTimer(e) {

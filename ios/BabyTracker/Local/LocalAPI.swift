@@ -74,7 +74,7 @@ enum LocalAPI {
             switch (method.uppercased(), name, args.count) {
             case ("GET", "health", 0): return ok(["ok": true])
             case ("GET", "state", 0): return ok(try state(p))
-            case ("POST", "entries", 0): return Reply(status: 201, body: try addEntry(b))
+            case ("POST", "entries", 0): return try addEntry(b)
             case ("PUT", "entries", 1): return try updateEntry(args[0], b)
             case ("GET", "entries", 0): return ok(try entries(p))
             case ("DELETE", "entries", 1): return ok(try deleteEntry(args[0]))
@@ -641,47 +641,60 @@ enum LocalAPI {
         return try db.query(sql, args).map(entryDict)
     }
 
-    static func addEntry(_ b: [String: Any]) throws -> Any {
+    /// `single`: a timer that is only started if none of its kind is running for this
+    /// child, looked up and added as one (the page and Siri may both be asked at once).
+    static func addEntry(_ b: [String: Any]) throws -> Reply {
         var e = try cleanEntry(b)
         let babyID = e["baby_id"] as! Int64
         guard try babyExists(babyID) else { throw BadRequest("unknown baby") }
         let type = e["type"] as! String
         if (e["end"] ?? nil) == nil, !timerTypes.contains(type) { e["end"] = e["start"] }
-        let id = try newID("entries"), t = nowMS()
-        try db.run("INSERT INTO entries (id,baby_id,type,start,end,data,note,created_by,created_at,updated_at,author) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        let id = try newID("entries"), t = nowMS(), kept = self.kept
+        let single = b["single"] as? Bool == true && (e["end"] ?? nil) == nil
+        return try db.transaction { tx in
+            if single, try tx.one("SELECT 1 FROM entries WHERE baby_id=? AND type=? AND end IS NULL AND \(kept)", [babyID, type]) != nil {
+                return Reply(status: 409, body: ["error": "A \(type) timer is already running"])
+            }
+            try tx("INSERT INTO entries (id,baby_id,type,start,end,data,note,created_by,created_at,updated_at,author) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                    [id, babyID, type, e["start"]!, e["end"] ?? nil, (e["data"] ?? nil) ?? "{}", e["note"] ?? nil, user, t, t, AppMode.userID])
-        return entryDict(try db.one("SELECT * FROM entries WHERE id=?", [id]))
+            return Reply(status: 201, body: entryDict(try tx.one("SELECT * FROM entries WHERE id=?", [id])))
+        }
     }
 
+    /// Checked and written as one: Siri, a Live Activity button and iCloud change
+    /// entries too, each from a queue of its own.
     static func updateEntry(_ idText: String, _ body: [String: Any]) throws -> Reply {
-        let id = try asInt(idText, "id")
-        guard let cur = try db.one("SELECT * FROM entries WHERE id=? AND \(live) AND \(kept)", [id]) else {
-            return Reply(status: 404, body: ["error": "not found"])
-        }
-        var b = body
-        // `seen`: the entry's updated_at as the screen had it. If someone changed
-        // the entry since, saving would silently undo their change.
-        if let seen = b.removeValue(forKey: "seen"), !(seen is NSNull),
-           let at = cur["updated_at"] as? Int64, at != (try asInt(seen, "seen")) {
-            return Reply(status: 409, body: ["error": changedMessage])
-        }
-        if b["data"] != nil, b["type"] == nil { b["type"] = cur["type"] }
-        var e = try cleanEntry(b, partial: true)
-        if let bid = e.removeValue(forKey: "baby_id") as? Int64, bid != cur["baby_id"] as? Int64 {
-            throw BadRequest(try babyExists(bid) ? "an entry can't be moved to another child" : "unknown baby")
-        }
-        guard !e.isEmpty else { throw BadRequest("nothing to update") }
-        let start = e["start"] as? Int64 ?? cur["start"] as! Int64
-        var end: Int64? = e.keys.contains("end") ? (e["end"] ?? nil) as? Int64 : cur["end"] as? Int64
-        let type = e["type"] as? String ?? cur["type"] as! String
-        if end == nil, !timerTypes.contains(type) { end = start; e["end"] = start }
-        if let end, end < start { throw BadRequest("end is before start") }
-        // always later than before, so `seen` can tell any two versions apart
-        e["updated_at"] = max(nowMS(), (cur["updated_at"] as? Int64 ?? 0) + 1)
-        let keys = Array(e.keys)
-        try db.run("UPDATE entries SET \(keys.map { "\($0)=?" }.joined(separator: ", ")) WHERE id=?",
+        let id = try asInt(idText, "id"), shown = "\(live) AND \(kept)"
+        return try db.transaction { tx in
+            guard let cur = try tx.one("SELECT * FROM entries WHERE id=? AND \(shown)", [id]) else {
+                return Reply(status: 404, body: ["error": "not found"])
+            }
+            var b = body
+            // `seen`: the entry's updated_at as the screen had it. If someone changed
+            // the entry since, saving would silently undo their change.
+            if let seen = b.removeValue(forKey: "seen"), !(seen is NSNull),
+               let at = cur["updated_at"] as? Int64, at != (try asInt(seen, "seen")) {
+                return Reply(status: 409, body: ["error": changedMessage])
+            }
+            if b["data"] != nil, b["type"] == nil { b["type"] = cur["type"] }
+            var e = try cleanEntry(b, partial: true)
+            if let bid = e.removeValue(forKey: "baby_id") as? Int64, bid != cur["baby_id"] as? Int64 {
+                let there = try tx.one("SELECT 1 FROM babies WHERE id=? AND deleted_at IS NULL", [bid]) != nil
+                throw BadRequest(there ? "an entry can't be moved to another child" : "unknown baby")
+            }
+            guard !e.isEmpty else { throw BadRequest("nothing to update") }
+            let start = e["start"] as? Int64 ?? cur["start"] as! Int64
+            var end: Int64? = e.keys.contains("end") ? (e["end"] ?? nil) as? Int64 : cur["end"] as? Int64
+            let type = e["type"] as? String ?? cur["type"] as! String
+            if end == nil, !timerTypes.contains(type) { end = start; e["end"] = start }
+            if let end, end < start { throw BadRequest("end is before start") }
+            // always later than before, so `seen` can tell any two versions apart
+            e["updated_at"] = max(nowMS(), (cur["updated_at"] as? Int64 ?? 0) + 1)
+            let keys = Array(e.keys)
+            try tx("UPDATE entries SET \(keys.map { "\($0)=?" }.joined(separator: ", ")) WHERE id=?",
                    keys.map { e[$0] ?? nil } + [id])
-        return ok(entryDict(try db.one("SELECT * FROM entries WHERE id=?", [id])))
+            return ok(entryDict(try tx.one("SELECT * FROM entries WHERE id=?", [id])))
+        }
     }
 
     /// Hidden at once, kept for 30 days: see "Recently deleted" in History.

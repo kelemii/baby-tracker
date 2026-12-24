@@ -98,7 +98,7 @@ private struct TimerButtons: View {
     /// The side in use pauses; the other one switches to it.
     private func side(_ side: String, _ name: String) -> some View {
         let on = state.phase == side
-        return Button(intent: NursingSideIntent(entry: attributes.entry, side: on ? "pause" : side)) {
+        return Button(intent: NursingSideIntent(entry: attributes.entry, side: side, pause: on)) {
             Label(name, systemImage: on ? "pause.fill" : "play.fill").modifier(Wide())
         }
         .tint(on ? Color(red: 0.78, green: 0.12, blue: 0.38) : Color(red: 0.34, green: 0.34, blue: 0.37)) // white text needs these dark

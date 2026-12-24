@@ -90,8 +90,9 @@ enum QuickLog {
 
     private static func add(_ child: Child, _ type: String, _ data: [String: Any], running: Bool = false) async throws {
         let now = ms(Date())
+        // `single`: refused (409) if one is running, also one started this very moment
         _ = try await send("POST", "entries", ["baby_id": child.id, "type": type, "start": now,
-                                               "end": running ? NSNull() : now as Any, "data": data])
+                                               "end": running ? NSNull() : now as Any, "data": data, "single": running])
         await saved?()
     }
 
@@ -139,26 +140,37 @@ enum QuickLog {
         if let on = running(in: try await state(child.id), child).first(where: { $0.type == "sleep" }) {
             throw Problem("\(child.name) is already asleep in the log, since \(clock(on.entry["start"])).")
         }
-        try await add(child, "sleep", ["wakes": [Any]()], running: true)
+        do {
+            try await add(child, "sleep", ["wakes": [Any]()], running: true)
+        } catch let e as Refused where e.status == 409 {
+            throw Problem("\(child.name) is already asleep in the log.")
+        }
         return "Started sleep for \(child.name)."
     }
 
     /// Starts nursing on a side, or goes on with that side if a nursing is running.
     static func nurse(_ child: Child, side: String) async throws -> String {
-        if let on = running(in: try await state(child.id), child).first(where: { $0.type == "nursing" }) {
-            let changed = try await nurse(on.id, child: child, side: side)
-            return changed ? "\(child.name) is now on the \(side)." : "\(child.name) is already nursing on the \(side)."
+        for attempt in 1...2 {
+            if let on = running(in: try await state(child.id), child).first(where: { $0.type == "nursing" }) {
+                let changed = try await nurse(on.id, child: child, side: side)
+                return changed ? "\(child.name) is now on the \(side)." : "\(child.name) is already nursing on the \(side)."
+            }
+            guard child.nursing else { throw off("Nursing", child) }
+            do {
+                try await add(child, "nursing", ["turns": [["side": side, "start": ms(Date()), "end": NSNull()] as [String: Any]]], running: true)
+                return "Started nursing on the \(side) for \(child.name)."
+            } catch let e as Refused where e.status == 409 && attempt == 1 {
+                continue // someone else started one just now: go on with that
+            }
         }
-        guard child.nursing else { throw off("Nursing", child) }
-        try await add(child, "nursing", ["turns": [["side": side, "start": ms(Date()), "end": NSNull()] as [String: Any]]], running: true)
-        return "Started nursing on the \(side) for \(child.name)."
+        throw Problem("Someone else just changed this. Open Naplet to check.")
     }
 
-    /// Changes the side of a running nursing, or pauses it (`side` nil). False if
-    /// it was that way already, so a second tap does nothing.
+    /// Changes the side of a running nursing, or pauses it if `pause` and that side
+    /// is the one in use. False if it was that way already, so a second tap does nothing.
     @discardableResult
-    static func nurse(_ id: Int64, child: Child, side: String?) async throws -> Bool {
-        try await change(id, child) { nurseChange($0, side: side, now: ms(Date())) } != nil
+    static func nurse(_ id: Int64, child: Child, side: String, pause: Bool = false) async throws -> Bool {
+        try await change(id, child) { pause ? pauseChange($0, side: side, now: ms(Date())) : nurseChange($0, side: side, now: ms(Date())) } != nil
     }
 
     /// Stops a sleep or a nursing, and says what was logged.
@@ -168,6 +180,41 @@ enum QuickLog {
         guard timer.type == "nursing" else { return "Stopped. \(timer.child.name) slept \(length(asleep(done, now: end)))." }
         let turns = self.turns(done, now: end)
         return "Stopped. \(timer.child.name) nursed \(length(turns.isEmpty ? end - start : turns.reduce(0) { $0 + $1.end - $1.start }))."
+    }
+
+    /// Stops every one of them (two phones may each have started a sleep), so that
+    /// none is left running unnoticed.
+    static func stop(all timers: [Running]) async throws -> String {
+        var said: [String] = [], failed: Error?
+        for timer in timers {
+            do { said.append(try await stop(timer)) } catch { failed = error }
+        }
+        guard let first = said.first else { throw failed ?? Problem("That timer was already stopped.") }
+        let what = timers[0].type
+        if failed != nil { throw Problem("One \(what) timer was stopped, but another may still be running. Open Naplet to check.") }
+        return said.count == 1 ? first : first + " There were \(said.count) \(what) timers running, and all of them are stopped now. Check them in History."
+    }
+
+    /// The Stop button on a Live Activity.
+    static func stopButton(_ id: Int64) async throws {
+        try await button { _ = try await stop(try await find(id)); return true }
+    }
+
+    /// A side's button on a Live Activity. `pause`: the button showed that side in use.
+    static func sideButton(_ id: Int64, side: String, pause: Bool) async throws {
+        try await button { try await nurse(id, child: try await find(id).child, side: side, pause: pause) }
+    }
+
+    /// What is on the Lock Screen may be old. When a button there finds nothing to
+    /// do, or fails, nothing is saved: then it still has to show what is so now.
+    private static func button(_ work: () async throws -> Bool) async throws {
+        do {
+            if try await work() { return } // saving has refreshed it
+        } catch {
+            await saved?()
+            throw error
+        }
+        await saved?()
     }
 
     /// For the buttons on a Live Activity, which know only the entry's number.
@@ -237,6 +284,11 @@ enum QuickLog {
             list.append(Turn(side: side, start: now, end: now, open: true))
         }
         return ["data": data(entry, "turns", stored(list))]
+    }
+
+    /// Pauses `side`. nil if that side isn't the one in use (any more).
+    static func pauseChange(_ entry: [String: Any], side: String, now: Int64) -> [String: Any]? {
+        turns(entry, now: now).first { $0.open }?.side == side ? nurseChange(entry, side: nil, now: now) : nil
     }
 
     /// Stopping while awake, or while paused, ends it when the sleep or the last side ended.
@@ -337,7 +389,7 @@ enum QuickLog {
     private static func send(_ method: String, _ path: String, _ body: [String: Any]?) async throws -> Any {
         if AppMode.isLocal {
             let reply = LocalAPI.handle(method: method, path: path, body: body)
-            return try answer(reply.status, reply.body)
+            return try answer(reply.status, reply.body, method)
         }
         guard let config = ConfigStore.load(), let url = URL(string: config.url.absoluteString + "/api/" + path) else {
             throw Problem("Open Naplet and set it up first.")
@@ -353,7 +405,7 @@ enum QuickLog {
         }
         do {
             let (data, response) = try await session.data(for: request)
-            return try answer((response as? HTTPURLResponse)?.statusCode ?? 0, try? JSONSerialization.jsonObject(with: data))
+            return try answer((response as? HTTPURLResponse)?.statusCode ?? 0, try? JSONSerialization.jsonObject(with: data), method, server: true)
         } catch is URLError {
             // a change may have arrived although its answer did not
             throw Problem(method == "GET" ? "Naplet couldn't reach your server, so nothing was logged."
@@ -361,11 +413,14 @@ enum QuickLog {
         }
     }
 
-    private static func answer(_ status: Int, _ body: Any?) throws -> Any {
+    static func answer(_ status: Int, _ body: Any?, _ method: String, server: Bool = false) throws -> Any {
         if (200..<300).contains(status), let body { return body }
         let said = (body as? [String: Any])?["error"] as? String
         switch status {
         case 401: throw Refused(status: status, message: "Your server no longer accepts this iPhone. Pair it again in Home Assistant.")
+        case 500... where server:
+            throw Refused(status: status, message: "Your server answered with an error (\(status))" + (method == "GET" ? ", so nothing was logged."
+                : ". Check in Naplet whether this was logged before trying again."))
         case 500...: throw Refused(status: status, message: "Naplet couldn't open the log. Unlock your iPhone and try again.")
         default: throw Refused(status: status, message: said.map { $0.prefix(1).uppercased() + $0.dropFirst() + ($0.hasSuffix(".") ? "" : ".") } ?? "Naplet couldn't log that.")
         }

@@ -223,6 +223,33 @@ const zone = (() => { let off = 14 - new Date().getUTCHours(); if (off < -12) of
   const back = await parse(csv);
   const all2 = (await api('POST', 'import', { baby_id: baby, entries: back.entries })).body;
   check(back.errors.length === 0 && !Object.keys(back.skipped).length && all2.added === 0 && all2.duplicates === back.entries.length, 'an export with nursing and pumping reads back as the same entries');
+  // ---------------------------------------------------------------- not into the future, and one timer
+  const late = await page.evaluate(async () => {
+    const toastText = () => document.querySelector('#toast').innerText, out = [], now = Date.now();
+    const go = async (start) => {
+      const i = document.querySelector('#sheet input[name="start"]'); i.value = toInput(start);
+      document.querySelector('#sheet form').requestSubmit(); await new Promise((r) => setTimeout(r, 400));
+      out.push(toastText(), document.querySelector('#sheetWrap').hidden);
+    };
+    const n = await api('POST', 'entries', { baby_id: S.babyId, type: 'nursing', start: now - 60 * MIN, end: now - 30 * MIN, data: { turns: [{ side: 'left', start: now - 60 * MIN, end: now - 30 * MIN }] } });
+    nursingSheet(n); await go(now - 10 * MIN); await go(now - 50 * MIN);
+    const z = await api('POST', 'entries', { baby_id: S.babyId, type: 'sleep', start: now - 60 * MIN, end: now - 30 * MIN, data: {} });
+    timerSheet('sleep', z);
+    document.querySelector('#sheet input[name="end"]').value = toInput(now + 30 * MIN); await go(now - 5 * MIN);
+    closeSheet();
+    for (const e of [n, z]) await api('DELETE', `entries/${e.id}`);
+    // started on another phone while this form was open
+    await refresh(); nursingSheet();
+    const other = await api('POST', 'entries', { baby_id: S.babyId, type: 'nursing', start: Date.now(), end: null, data: { turns: [] } });
+    document.querySelector('[data-go="left"]').click(); await new Promise((r) => setTimeout(r, 600));
+    out.push(S.active.filter((e) => e.type === 'nursing').length, toastText());
+    await api('DELETE', `entries/${other.id}`); await refresh();
+    return out;
+  });
+  check(/end in the future/.test(late[0]) && !late[1] && late[3], 'a past nursing can be moved, but not so that it ends in the future: ' + JSON.stringify(late.slice(0, 4)));
+  check(/end in the future/.test(late[4]) && !late[5], 'nor can a past sleep');
+  check(late[6] === 1 && /already running/.test(late[7]), 'a nursing started on another phone meanwhile is not started twice: ' + late[7]);
+
   const words = await parse(`type,start,amount,unit,subtype,details,note
 nursing,2026-12-01 10:00,,,right,left 10 right 8 left 5,
 nursing,2026-12-01 12:00,,,,"left 10 min, right 8 min, good latch",sleepy

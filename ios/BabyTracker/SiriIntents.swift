@@ -152,15 +152,15 @@ struct StartNursingIntent: LiveActivityIntent {
     }
 }
 
-/// Stops the one timer of this kind that is running; asks if there are several.
+/// Stops what is running of this kind; asks which child if several have one.
 private func stop(_ type: String, _ parameter: IntentParameter<ChildEntity?>, _ named: ChildEntity?) async throws -> String {
     let what = type == "sleep" ? "sleep" : "nursing"
     let on = try await QuickLog.running().filter { $0.type == type && (named == nil || String($0.child.id) == named?.id) }
-    guard let first = on.first else { throw QuickLog.Problem("No \(what) timer is running\(named.map { " for \($0.name)" } ?? "").") }
+    guard !on.isEmpty else { throw QuickLog.Problem("No \(what) timer is running\(named.map { " for \($0.name)" } ?? "").") }
     if Set(on.map(\.child.id)).count > 1 {
         throw parameter.needsDisambiguationError(among: on.map { ChildEntity($0.child) }, dialog: "Which child?")
     }
-    return try await QuickLog.stop(first)
+    return try await QuickLog.stop(all: on)
 }
 
 struct StopSleepIntent: LiveActivityIntent {
