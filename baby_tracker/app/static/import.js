@@ -91,12 +91,16 @@ const TYPE_ALIASES = {
 // a "feed" row with one of these as its subtype is nursing (a bottle of breast milk is not)
 const NURSING_SUB = /^(breast|breast\s*-?\s*feed(ing)?|nurs(e|ing)|left|right|both sides|l|r)$/i;
 const SIDE_ALIASES = { left: 'left', l: 'left', right: 'right', r: 'right' };
-// "left 10 right 8" (minutes, or an amount), in either order: { left: 10, right: 8 }, or null
+// "left 10 right 8" (minutes, or an amount), in either order: { left: 10, right: 8 }, or null.
+// A side named twice counts both times.
+const SIDE_NUMBER = /\b(left|right|l|r)\b\s*[:=]?\s*(\d+(?:\.\d+)?)(?:\s*(?:minutes?|mins?|m|ml|oz)\b)?/gi;
 function sideNumbers(text) {
   const out = {};
-  for (const [, side, n] of text.matchAll(/\b(left|right|l|r)\b\s*[:=]?\s*(\d+(?:\.\d+)?)/gi)) out[SIDE_ALIASES[side.toLowerCase()]] = +n;
+  for (const [, side, n] of text.matchAll(SIDE_NUMBER)) { const s = SIDE_ALIASES[side.toLowerCase()]; out[s] = (out[s] || 0) + +n; }
   return Object.keys(out).length ? out : null;
 }
+// what else such a text says, for the note
+const besidesSides = (text) => text.replace(SIDE_NUMBER, ' ').replace(/\s+/g, ' ').replace(/^[\s,;.&+/]+|[\s,;&+/]+$/g, '').replace(/^and$/i, '');
 const DIAPER_KINDS = { wet: 'wet', pee: 'wet', dirty: 'dirty', poop: 'dirty', bm: 'dirty', mixed: 'mixed', both: 'mixed', 'wet + dirty': 'mixed', 'wet and dirty': 'mixed', dry: 'dry', clean: 'dry' };
 const CONTENT_ALIASES = { formula: 'formula', 'breast milk': 'breastmilk', breastmilk: 'breastmilk', 'expressed milk': 'breastmilk', milk: 'breastmilk', mixed: 'mixed' };
 
@@ -150,6 +154,7 @@ function templateRow(r) {
         let t = start;
         for (const s of side === 'left' ? ['right', 'left'] : ['left', 'right']) if (both[s] > 0) { turns.push({ side: s, start: t, end: t + both[s] * 60e3 }); t += both[s] * 60e3; }
         e.data = { turns }; e.end = t;
+        e.note = [besidesSides(details), note].filter(Boolean).join(' · ') || null;
       } else {
         if (side) e.data = { turns: [{ side, start, end: e.end }] }; // else the sides aren't known, only the length
         // what has no place of its own (a weighed amount, say) is kept in the note
@@ -160,8 +165,10 @@ function templateRow(r) {
     case 'pumping': {
       const side = ownKey(SIDE_ALIASES, sub) ? SIDE_ALIASES[sub] : null, both = sideNumbers(details);
       const ml = (v) => { const n = toMl(v, r.unit); return n == null ? null : Math.round(n * 10) / 10; };
-      if (both) e.data = Object.fromEntries(Object.entries(both).map(([s, v]) => [s, ml(v)]));
-      else {
+      if (both) {
+        e.data = Object.fromEntries(Object.entries(both).map(([s, v]) => [s, ml(v)]));
+        e.note = [besidesSides(details), note].filter(Boolean).join(' · ') || null;
+      } else {
         if (ml(r.amount) == null) throw new Error('pumping needs an amount');
         e.data = { [side || 'amount']: ml(r.amount) };
         if (details) e.note = [details, note].filter(Boolean).join(' · ');

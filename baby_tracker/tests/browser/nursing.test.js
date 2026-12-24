@@ -223,6 +223,13 @@ const zone = (() => { let off = 14 - new Date().getUTCHours(); if (off < -12) of
   const back = await parse(csv);
   const all2 = (await api('POST', 'import', { baby_id: baby, entries: back.entries })).body;
   check(back.errors.length === 0 && !Object.keys(back.skipped).length && all2.added === 0 && all2.duplicates === back.entries.length, 'an export with nursing and pumping reads back as the same entries');
+  const words = await parse(`type,start,amount,unit,subtype,details,note
+nursing,2026-12-01 10:00,,,right,left 10 right 8 left 5,
+nursing,2026-12-01 12:00,,,,"left 10 min, right 8 min, good latch",sleepy
+pumping,2026-12-01 14:00,,ml,,left 60 ml right 70 ml new flange,`);
+  const mins = (v, side) => v.data.turns.filter((t) => t.side === side).reduce((a, t) => a + t.end - t.start, 0) / 60000;
+  check(mins(words.entries[0], 'left') === 15 && mins(words.entries[0], 'right') === 8 && !words.entries[0].note, 'a side named twice counts both times');
+  check(words.entries[1].note === 'good latch · sleepy' && words.entries[2].note === 'new flange' && words.entries[2].data.right === 70, 'what else the details say is kept in the note: ' + JSON.stringify(words.entries.map((v) => v.note)));
   const tpl = await parse(fs.readFileSync(path.join(__dirname, '..', '..', 'app', 'static', 'import-template.csv'), 'utf8'));
   check(tpl.errors.length === 0 && tpl.entries.filter((v) => v.type === 'nursing').length === 2 && tpl.entries.filter((v) => v.type === 'pumping').length === 1, 'the import template reads: ' + JSON.stringify(tpl.errors));
   const rows = await parse(['type,start,end,duration_min,amount,unit,subtype,details,note',
