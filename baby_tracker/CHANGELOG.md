@@ -10,6 +10,9 @@ iPhone app: build 16.
 - **Scanning handwritten notes asks first**, once on each phone or browser, before a photo is sent to Anthropic. You can take that back on the scan screen.
 - **iPhone: notifications are asked for when you first switch a reminder on**, set a pet feeding time or tap Allow under Settings > Reminders, no longer when the app opens. Until then no reminders are sent, and Settings says so.
 - iPhone: the widget's times are read out in words, its small text has more contrast, and the screen for a server that can't be reached scrolls when text is set large.
+- iPhone fix: the rinse, next feed, medicine and second pet feeding reminders count hours, so they no longer come early or late after a flight or when the clocks change.
+- Fix: averages count from the first day with a feed, diaper, sleep or pumping. A milestone, vaccine or weight entered for an earlier day made them too low.
+- Fix: a medicine limit set on another phone while the form is open is used; History shows vaccines and milestones under their own day in any time zone; CSV import adds up a side that is named twice.
 - The iPhone app calls itself Naplet throughout, and the sleep screens no longer say "he".
 - iPhone: the app and the widget no longer ask iOS for an exception that allows any connection, only for ones on the local network. Which servers can be paired does not change: one with a self-signed certificate works by its IP address or a .local name, not by a full domain name.
 
