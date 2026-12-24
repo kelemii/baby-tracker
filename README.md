@@ -197,6 +197,20 @@ the gap or woke, in which case the gap is logged as a night wake.
   switch for each. Off hides the button on Home for that baby, for everyone who uses the log. What
   was logged stays in History and in the totals.
 
+## Medicine
+
+- Home shows each medicine given in the last day: how long ago, the dose and who logged it.
+  The form shows the same for the medicine you name. The dose is never filled in for you.
+- **No sooner than every … hours** is optional and yours to type, from the label or your doctor.
+  The app never suggests a number. It is kept per baby and medicine, for everyone who uses the log.
+  When a dose is logged sooner than that, before or after another one, the app asks first; you can
+  still log it.
+- **Remind when that time has passed** sends a notification from the iPhone app. It says how long
+  it has been, not that a dose is due.
+- Next to the times it says how fresh they are: when the iPhone last heard from iCloud, or when
+  the screen last reached the server. A dose logged on another phone after that isn't there yet,
+  so the app can't warn about it.
+
 ## Calories
 
 - **Bottles** use the calories per fl oz under **Settings → Calories**. The default is 20 kcal
@@ -395,6 +409,7 @@ node baby_tracker/tests/browser/bin.test.js      # Undo and Recently deleted
 node baby_tracker/tests/browser/backup.test.js   # the iPhone app's backup screens
 node baby_tracker/tests/browser/flow.test.js     # Home's Log buttons, the bottle and diaper forms, closing a half-filled form, Settings
 node baby_tracker/tests/browser/nursing.test.js  # nursing and pumping: the timer, past entries, the switches, Summary, plan, CSV
+node baby_tracker/tests/browser/medicine.test.js # last given, the limit someone typed, the question when a dose is sooner
 node baby_tracker/tests/browser/dial.test.js     # the time dials: drags, flicks, a second swipe on a turning dial, taps, a mouse wheel
 node baby_tracker/tests/browser/a11y.test.js     # screen reader and keyboard use; AXE_CORE=<folder of axe-core> adds an axe run, THEME=dark the dark colours
 ```

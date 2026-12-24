@@ -389,6 +389,54 @@ enum LocalAPI {
 
     // MARK: settings
 
+    // MARK: medicine
+
+    /// "med:<name>" in a child's settings: no sooner than every `hours` for that
+    /// medicine, as someone in the family typed it, and whether phones remind when
+    /// it has passed. One key per medicine, so changes to two of them on two
+    /// phones are both kept.
+    static let medPrefix = "med:"
+    static let maxMedLimits = 100
+
+    /// What makes two names the same medicine. The same rule is in medicine.js and server.py.
+    static func medKey(_ name: Any?) -> String {
+        (name as? String ?? "").precomposedStringWithCanonicalMapping.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+    }
+
+    static func isMedSetting(_ k: String) -> Bool {
+        let name = String(k.dropFirst(medPrefix.count))
+        return k.hasPrefix(medPrefix) && !name.isEmpty && name.count <= 200 && medKey(name) == name
+    }
+
+    /// The last dose of each medicine given in the last 30 days, the latest first.
+    static func recentMedicines(_ baby: Int64) throws -> [[String: Any]] {
+        var seen = Set<String>(), out: [[String: Any]] = []
+        for r in try db.query("SELECT * FROM entries WHERE baby_id=? AND type='medicine' AND start>=? AND \(kept) ORDER BY start DESC, id DESC LIMIT 2000",
+                              [baby, nowMS() - 30 * 86_400_000]) {
+            let d = storedDict(r["data"]), key = medKey(d["name"])
+            guard !key.isEmpty, out.count < 50, seen.insert(key).inserted else { continue }
+            out.append(["key": key, "id": r["id"]!, "name": (d["name"] as! String).trimmingCharacters(in: .whitespacesAndNewlines),
+                        "start": r["start"]!, "dose": d["dose"] as? String ?? NSNull() as Any, "created_by": r["created_by"] ?? NSNull()])
+        }
+        return out
+    }
+
+    /// When the limits with a reminder run out, soonest first. Takes the
+    /// GET /api/state answer, from this phone or from a server.
+    static func medicineReminders(_ state: [String: Any], after now: Date) -> [(key: String, name: String, last: Date, hours: Double, at: Date)] {
+        let babies = state["babies"] as? [[String: Any]] ?? []
+        let id = number(state["baby_id"])
+        let settings = babies.first { id != nil && number($0["id"]) == id }?["settings"] as? [String: Any] ?? [:]
+        return (state["medicines"] as? [[String: Any]] ?? []).compactMap { m in
+            guard let key = m["key"] as? String, let name = m["name"] as? String,
+                  let start = number(m["start"]), start >= Double(minMS), start < Double(maxMS),
+                  let limit = settings[medPrefix + key] as? [String: Any], limit["remind"] as? Bool == true,
+                  let hours = number(limit["hours"]), hours >= 0.25, hours <= 336 else { return nil }
+            let last = Date(timeIntervalSince1970: start / 1000), at = last.addingTimeInterval(hours * 3600)
+            return at > now ? (key, name, last, hours, at) : nil
+        }.sorted { $0.at < $1.at }
+    }
+
     static let petKeys = ["pet_time", "pet_name", "pet_fed_at", "pet_again_hours", "pet_fed2_at"]
 
     /// When the pet's second feeding is due: a set number of hours after the first was
@@ -521,7 +569,7 @@ enum LocalAPI {
         if let s = p["baby_id"], !s.isEmpty { babyID = try asInt(s, "baby_id") }
         let ids = babies.compactMap { $0["id"] as? Int64 }
         if babyID == nil || !ids.contains(babyID!) { babyID = ids.first }
-        var active: [Any] = [], last: [String: Any] = [:], appts: [Any] = [], binned: Int64 = 0
+        var active: [Any] = [], last: [String: Any] = [:], medicines: [Any] = [], appts: [Any] = [], binned: Int64 = 0
         if let id = babyID {
             let kept = self.kept
             active = try db.query("SELECT * FROM entries WHERE baby_id=? AND end IS NULL AND \(kept) ORDER BY start", [id]).map(entryDict)
@@ -533,12 +581,13 @@ enum LocalAPI {
             }
             last["bottle"] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL AND \(kept) AND CASE WHEN json_valid(data) THEN json_extract(data,'$.method') END='bottle' ORDER BY start DESC LIMIT 1", [id]))
             last["weight"] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type='growth' AND \(kept) AND CASE WHEN json_valid(data) THEN json_extract(data,'$.weight') END IS NOT NULL ORDER BY start DESC LIMIT 1", [id]))
+            medicines = try recentMedicines(id)
             appts = try db.query("SELECT * FROM appointments WHERE baby_id=? AND start>=? ORDER BY start LIMIT 50", [id, nowMS() - 3_600_000])
         }
         return ["babies": babies, "deleted_babies": deleted, "baby_id": babyID.map { $0 as Any } ?? NSNull(),
-                "prefs": try prefs(), "foods": try foods(), "appointments": appts, "active": active, "last": last, "deleted_entries": binned,
+                "prefs": try prefs(), "foods": try foods(), "appointments": appts, "active": active, "last": last, "medicines": medicines, "deleted_entries": binned,
                 // "direct" hides what only makes sense inside Home Assistant (pairing phones, Remove now)
-                "user": user, "direct": true, "local": true, "sync": AppMode.syncStatus,
+                "user": user, "direct": true, "local": true, "sync": AppMode.syncStatus, "synced_at": Int64((AppMode.syncedAt?.timeIntervalSince1970 ?? 0) * 1000),
                 "server": ["host": AppMode.serverHost, "on": AppMode.mirrorOn, "status": AppMode.mirrorStatus], "my_name": AppMode.userName, "now": nowMS()]
     }
 
@@ -840,7 +889,7 @@ enum LocalAPI {
         for (k, v) in b {
             if v is NSNull || (v as? String) == "" {
                 // only the plan's own settings: the shared pet reminder is also kept in here
-                guard ranges[k] != nil || features.contains(k) || ["bedtime", "bath", "rinsed_at", "wake_today"].contains(k) else { throw BadRequest("unknown setting \(k)") }
+                guard ranges[k] != nil || features.contains(k) || isMedSetting(k) || ["bedtime", "bath", "rinsed_at", "wake_today"].contains(k) else { throw BadRequest("unknown setting \(k)") }
                 cur.removeValue(forKey: k)
             } else if k == "bedtime" || k == "bath" {
                 guard let s = v as? String, matches(timeRE, s) else { throw BadRequest("\(k) must look like 19:30") }
@@ -852,6 +901,12 @@ enum LocalAPI {
             } else if features.contains(k) {
                 guard isBool(v), let on = v as? Bool else { throw BadRequest("\(k) must be true or false") }
                 cur[k] = on
+            } else if isMedSetting(k) {
+                guard let d = v as? [String: Any], let h = d["hours"], !(h is NSNull) else { throw BadRequest("a medicine limit needs hours") }
+                try checkNumber(h, "hours", 0.25, 336)
+                let remind = d["remind"] ?? false
+                guard isBool(remind) else { throw BadRequest("remind must be true or false") }
+                cur[k] = ["hours": h, "remind": remind]
             } else if k == "rinsed_at" {
                 let n = try asInt(v, k)
                 guard n > 0, n <= nowMS() + 60_000 else { throw BadRequest("rinsed_at must not be in the future") }
@@ -864,6 +919,7 @@ enum LocalAPI {
                 throw BadRequest("unknown setting \(k)")
             }
         }
+        guard cur.keys.filter({ $0.hasPrefix(medPrefix) }).count <= maxMedLimits else { throw BadRequest("at most \(maxMedLimits) medicines can have a limit") }
         try db.run("UPDATE babies SET settings=? WHERE id=?", [try jsonText(cur), id])
         return ok(cur)
     }

@@ -118,6 +118,7 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
             try? FileManager.default.removeItem(at: stateURL(shared: false))
             try? FileManager.default.removeItem(at: stateURL(shared: true))
             AppMode.userID = ""
+            AppMode.syncedAt = nil
         }
         AppMode.cloudEnvironment = Self.environment
     }
@@ -243,6 +244,7 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         for engine in all {
             do { try await engine.fetchChanges() } catch { ok = false }
         }
+        if ok, !AppMode.syncRefetch { AppMode.syncedAt = Date() }
         return ok
     }
 
@@ -493,6 +495,7 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
                 case .switchAccounts:
                     try store.otherAccount()
                     AppMode.userID = ""
+                    AppMode.syncedAt = nil
                     applied()
                 @unknown default:
                     break

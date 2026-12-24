@@ -5,7 +5,8 @@ One release at a time. Each one is finished, tested and reported, and the next s
 | Release | Status |
 |---|---|
 | 1. Nursing and pumping | Built on the branch `claude/nursing-pumping-9e151d` as add-on 1.18.0, app build 13. Waiting for approval. |
-| 2 to 7 | Not started |
+| 2. Medicine timing | Built on the branch `claude/medicine-timing`, on top of release 1, as add-on 1.19.0, app build 14. Waiting for approval. |
+| 3 to 7 | See the branches |
 
 1. **Nursing and pumping:** nursing timer with left and right sides, past-entry logging, pumping amounts per side. Separate on/off switches per child for nursing and for pumping, on by default; off hides the buttons and keeps history. Covers Home, History, Summary, day plan, feed reminders, widgets, Home Assistant sensors, CSV import and export. The calorie target cannot count nursing, so it is hidden on days that have any. New entry types, not a new `feed` method, which older builds would show as solids.
 2. **Medicine timing:** "last given 2h ago", an optional "no sooner than every X hours" typed by the user, a warning if logged early, an optional reminder. Never suggest an interval. Show when the phone last synced.
@@ -21,6 +22,10 @@ One release at a time. Each one is finished, tested and reported, and the next s
 - Routes the screens use must be in both `ios/BabyTracker/Local/LocalAPI.swift` and `baby_tracker/app/server.py`.
 - An older add-on skips entry types it does not know, and the phone does not send skipped rows again (switching "Keep my server up to date" off and on sends everything). So each release note says: update the Pi before the phones.
 - User-facing changes get a `baby_tracker/CHANGELOG.md` entry. A release raises `version` in `baby_tracker/config.yaml` and `CURRENT_PROJECT_VERSION` in `ios/Config/Base.xcconfig`.
+
+## How medicine limits are stored
+
+In the child's `settings`, one key per medicine: `"med:<name>": {"hours": 6, "remind": true}`. The name is in lower case with single spaces (`medKey` in `medicine.js` and `LocalAPI.swift`, `med_key` in `server.py`). One key each, so that limits for two medicines set on two phones are both kept when iCloud merges them.
 
 ## How nursing and pumping are stored
 

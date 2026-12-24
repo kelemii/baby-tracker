@@ -1,3 +1,15 @@
+## 1.19.0
+iPhone app: build 14.
+
+**Update the add-on before the phones** (see 1.18.0).
+
+- **When a medicine was last given.** Home lists each medicine given in the last day with how long ago, the dose and who logged it. The medicine form shows the same for the medicine you name, and has a button for each one given in the last 30 days. The dose is left for you to type.
+- **"No sooner than every X hours", if you want it.** You type the number, from the label or your doctor; the app never suggests one. It is kept per baby and medicine and applies for everyone who uses the log. When a dose is logged sooner than that, the app says when the other one was and asks first. You can still log it. This also covers a dose that is added late.
+- **An optional reminder when that time has passed**, per medicine, from the iPhone app. Each phone can turn medicine reminders off under Settings > Reminders. The notification says how long it has been since the last dose that phone knows of. It does not say that a dose is due.
+- **How fresh the times are.** The medicine list and form say when the iPhone last heard from iCloud, or when the screen last reached the server, and point it out when that is more than 30 minutes ago or there is no connection. A dose logged on another phone since then is not there yet, so the app cannot warn about it.
+- Someone who may only add entries is warned by a limit but can't change it.
+- iCloud needs no new field. A phone on an older build ignores the limits and does not warn: update every phone in the family.
+
 ## 1.18.0
 iPhone app: build 13.
 

@@ -616,6 +616,20 @@ html.keys .field .i-pct:focus-visible, html.keys .i-pct:focus-visible { outline:
 .nurse-now { text-align: center; margin-bottom: 12px; border-top: 4px solid var(--nursing); }
 .nurse-now .clock { font-size: 40px; font-weight: 800; font-variant-numeric: tabular-nums; }
 
+/* ---------- medicine (medicine.js) ---------- */
+.med-row { width: 100%; }
+.med-row .main { display: flex; flex-direction: column; }
+.med-row .det { white-space: normal; }
+.med-limit { font-size: 13px; color: var(--muted); }
+.med-limit.early { color: var(--warn-ink); font-weight: 600; }
+.med-info { margin: -4px 2px 14px; font-size: 14px; line-height: 1.45; }
+.med-sync { font-size: 12.5px; margin: 8px 0; }
+.med-sync.old { color: var(--warn-ink); font-weight: 600; }
+.med-set .muted { font-size: 13px; }
+.med-set > p { margin: -6px 2px 6px; }
+.med-set .settings-row { margin: 0 2px 10px; }
+.med-set .settings-row[hidden] { display: none; }
+
 /* import list: select all / none, retype button, deleted babies */
 .rv-bar { display: flex; justify-content: space-between; margin: 2px 2px 0; }
 .scan-re { flex: none; min-width: 44px; border: 0; border-left: 1px solid var(--line); background: none; color: var(--accent); font: inherit; font-weight: 700; padding: 0 12px; }

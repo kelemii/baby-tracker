@@ -122,7 +122,7 @@ function weight(g) {
 // ---------------------------------------------------------------- state
 const S = {
   babies: [], babyId: +localStorage.getItem('babyId') || null, prefs: { volume: 'oz', weight: 'lb', length: 'in', temp: 'F' },
-  active: [], last: {}, user: '', today: [], foods: [], appointments: [],
+  active: [], last: {}, medicines: [], syncedAt: 0, user: '', today: [], foods: [], appointments: [],
   tab: 'home', histDays: 7, histFilter: 'all', sumDay: startOfDay(Date.now()), trendRange: +localStorage.getItem('trendRange') === 30 ? 30 : 7,
 };
 const baby = () => S.babies.find((b) => b.id === S.babyId);
@@ -189,7 +189,7 @@ const solidItems = (d) => (Array.isArray(d?.items) ? d.items.filter((i) => i && 
 // ---------------------------------------------------------------- data loading
 async function loadState() {
   const st = await api('GET', `state${S.babyId ? `?baby_id=${S.babyId}` : ''}`);
-  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: cleanPrefs(st.prefs), foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, binned: +st.deleted_entries || 0, user: st.user, direct: !!st.direct, local: !!st.local, sync: st.sync || '', server: st.server || null, myName: st.my_name || '' });
+  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: cleanPrefs(st.prefs), foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, medicines: st.medicines || [], syncedAt: +st.synced_at || 0, binned: +st.deleted_entries || 0, user: st.user, direct: !!st.direct, local: !!st.local, sync: st.sync || '', server: st.server || null, myName: st.my_name || '' });
   if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
   if (S.babyId) S.today = await entries(startOfDay(Date.now()));
   if (S.nativeBaby !== S.babyId) { S.nativeBaby = S.babyId; nativeChanged(); } // the app times reminders for this baby
@@ -433,6 +433,7 @@ function renderHome() {
     ${rinseCard()}
     ${petCard()}
     ${nextApptCard()}
+    ${medicineCard()}
     <h2>Today</h2>
     <div class="card today-strip">
       <div><b>${day.feeds}</b><span>feeds</span></div>
@@ -876,7 +877,7 @@ function formSheet(html, entry, build) {
       if (entry) for (const i of $$('input[type="hidden"][data-exact]', form)) if (i.name && i.value === toInput(+i.dataset.exact)) fd[i.name] = `@${i.dataset.exact}`;
       form.dataset.busy = '1';
       try {
-        const out = build(fd);
+        const out = await build(fd); // (a medicine asks first when it is sooner than its limit)
         if (!out) return;
         if (d) return d.done(out);
         const before = entry?.id != null ? editable(entry) : null;
@@ -1074,13 +1075,11 @@ function growthSheet(entry) {
 function otherSheet(type, entry) {
   const d = entry?.data || {};
   let body = '';
-  if (type === 'medicine') body = F.text('name', 'Medicine', d.name, 'e.g. Vitamin D', true) + F.text('dose', 'Dose', d.dose, 'e.g. 1 drop');
   if (type === 'temp') body = F.num('value', 'Temperature', tempOut(d.value), '°' + P().temp, 'any', true);
   formSheet(title(type, (entry ? 'Edit ' : '') + typeOf(type).label) + F.time('start', 'Time', entry?.start ?? Date.now()) + body +
     F.note(entry?.note) + F.foot(entry), entry, (fd) => {
     const start = needTime(fd.start);
     let data = { ...d };
-    if (type === 'medicine') { if (!fd.name) throw bad('name', 'Enter the medicine name'); data = { ...d, name: fd.name, dose: fd.dose }; }
     if (type === 'temp') { if (!fd.value) throw bad('value', 'Enter a temperature'); data = { ...d, value: d.value != null && fd.value === tempOut(d.value) ? d.value : tempIn(fd.value) }; }
     if (type === 'note' && !fd.note) throw bad('note', 'Write a note');
     return { type, start, end: start, data, note: fd.note };
@@ -1154,6 +1153,7 @@ function openAdd(type) {
   if (type === 'diaper') return diaperSheet();
   if (TIMER_TYPES.has(type)) return timerSheet(type);
   if (type === 'growth') return growthSheet();
+  if (type === 'medicine') return medicineSheet();
   if (type === 'more') return moreSheet();
   return otherSheet(type);
 }
@@ -1164,6 +1164,7 @@ function openEdit(e) {
   if (e.type === 'diaper') return diaperSheet(e);
   if (TIMER_TYPES.has(e.type)) return timerSheet(e.type, e);
   if (e.type === 'growth') return growthSheet(e);
+  if (e.type === 'medicine') return medicineSheet(e);
   return otherSheet(e.type, e);
 }
 
@@ -1186,7 +1187,7 @@ function toast(msg, action, fn) {
 
 // ---------------------------------------------------------------- events
 document.addEventListener('click', async (ev) => {
-  const el = ev.target.closest('[data-add],[data-edit],[data-open],[data-stop],[data-wake],[data-resume],[data-nurse],[data-filter],[data-tab]');
+  const el = ev.target.closest('[data-add],[data-edit],[data-open],[data-stop],[data-wake],[data-resume],[data-nurse],[data-med],[data-filter],[data-tab]');
   if (!el || el.closest('#sheet')) return;
   if (el.dataset.wake || el.dataset.resume) {
     const e = S.active.find((x) => x.id === +(el.dataset.wake || el.dataset.resume));
@@ -1199,6 +1200,7 @@ document.addEventListener('click', async (ev) => {
     S.tab = el.dataset.tab; S.setPage = null; window.scrollTo(0, 0); return render();
   }
   if (el.dataset.add) return openAdd(el.dataset.add);
+  if (el.dataset.med) return medicineSheet(null, S.medicines.find((m) => m.key === el.dataset.med)?.name);
   if (el.dataset.filter) { S.histFilter = el.dataset.filter; return renderHistory(); }
   if (el.dataset.stop) { const e = S.active.find((x) => x.id === +el.dataset.stop); if (e) return stopTimer(e); }
   const id = +(el.dataset.edit || el.dataset.open);

@@ -19,6 +19,13 @@ enum AppMode {
         set { defaults.set(newValue, forKey: "syncStatus") }
     }
 
+    /// When iCloud last answered in full with what is new, and it was stored: the log
+    /// on this iPhone holds what other phones had uploaded by then.
+    static var syncedAt: Date? {
+        get { defaults.object(forKey: "syncedAt") as? Date }
+        set { defaults.set(newValue, forKey: "syncedAt") }
+    }
+
     /// Which iCloud this phone's sync bookkeeping belongs to: Apple's test one
     /// (builds installed from Xcode) or the real one (TestFlight, App Store).
     static var cloudEnvironment: String? {

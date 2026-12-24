@@ -342,6 +342,48 @@ class NursingAndPumping(unittest.TestCase):
         self.assertEqual((out["added"], out["duplicates"]), (0, 2))
 
 
+class MedicineTiming(unittest.TestCase):
+    def setUp(self):
+        self.baby = new_baby()
+
+    def dose(self, name, start, **data):
+        return call("POST", "/api/entries", {"baby_id": self.baby, "type": "medicine", "start": start, "data": {"name": name, **data}})[2]
+
+    def state(self):
+        return call("GET", f"/api/state?baby_id={self.baby}")[2]
+
+    def put(self, body):
+        return call("PUT", f"/api/schedule/{self.baby}", body)
+
+    def test_the_last_dose_of_each_medicine(self):
+        now = server.now_ms()
+        self.dose("Tylenol", now - 5 * HOUR, dose="2 ml")
+        last = self.dose(" TYLENOL  ", now - 2 * HOUR, dose="2.5 ml")
+        gone = self.dose("Tylenol", now - HOUR)
+        call("DELETE", f"/api/entries/{gone['id']}")
+        self.dose("Vitamin  D", now - 3 * HOUR)
+        self.dose("Old one", now - 31 * 24 * HOUR)
+        call("POST", "/api/entries", {"baby_id": self.baby, "type": "medicine", "start": now, "data": {}})  # no name
+        got = self.state()["medicines"]
+        self.assertEqual([(m["key"], m["name"], m["dose"]) for m in got], [("tylenol", "TYLENOL", "2.5 ml"), ("vitamin d", "Vitamin  D", None)])
+        self.assertEqual((got[0]["id"], got[0]["start"]), (last["id"], now - 2 * HOUR))
+
+    def test_a_limit_is_kept_per_medicine(self):
+        self.assertEqual(self.put({"med:tylenol": {"hours": 6, "remind": True}, "naps": 3})[0], 200)
+        self.assertEqual(self.put({"med:vitamin d": {"hours": 0.5}})[2],
+                         {"med:tylenol": {"hours": 6, "remind": True}, "naps": 3, "med:vitamin d": {"hours": 0.5, "remind": False}})
+        self.assertEqual(self.put({"med:tylenol": None})[2], {"naps": 3, "med:vitamin d": {"hours": 0.5, "remind": False}})
+
+    def test_bad_limits_are_refused(self):
+        for k, v in (("med:", {"hours": 6}), ("med:Tylenol", {"hours": 6}), ("med: a", {"hours": 6}), ("med:" + "x" * 201, {"hours": 6}),
+                     ("med:a", 6), ("med:a", {}), ("med:a", {"hours": "6"}), ("med:a", {"hours": 0}), ("med:a", {"hours": 337}),
+                     ("med:a", {"hours": True}), ("med:a", {"hours": 6, "remind": "yes"})):
+            with self.subTest(k=k[:20], v=v):
+                self.assertEqual(self.put({k: v})[0], 400)
+        self.assertEqual(self.put({f"med:m{i}": {"hours": 6} for i in range(101)})[0], 400)
+        self.assertEqual(self.state()["babies"][-1]["settings"] if self.state()["babies"][-1]["id"] == self.baby else {}, {})
+
+
 class TwoPeopleOneEntry(unittest.TestCase):
     """A save says which version of the entry the screen had ("seen"). One made
     from a screen that is behind is refused, not allowed to undo the other."""
@@ -937,6 +979,11 @@ class Mirror(unittest.TestCase):
         self.assertEqual(self.counts(self.send(babies=[b], entries=[running, pumped])), (1, 2, 0, 0, []))
         self.assertIsNone(self.row("entries", running["id"])["end"])
         self.assertEqual(json.loads(self.row("babies", b["id"])["settings"]), {"nursing": False})
+
+    def test_medicine_limits_arrive_and_bad_ones_are_left_out(self):
+        b = self.baby(settings={"med:tylenol": {"hours": 6, "remind": True}, "med:x": {"hours": "soon"}, "med:Y": {"hours": 6}})
+        self.send(babies=[b])
+        self.assertEqual(json.loads(self.row("babies", b["id"])["settings"]), {"med:tylenol": {"hours": 6, "remind": True}})
 
     def test_rows_copied_from_here_are_found_by_the_time_they_were_made(self):
         one, two = new_baby("Mirror copied A"), new_baby("Mirror copied B")

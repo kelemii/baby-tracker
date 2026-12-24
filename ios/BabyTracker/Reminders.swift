@@ -11,13 +11,15 @@ import UserNotifications
 /// on, a next-feed reminder `feed_interval` minutes after the last bottle or nursing, and
 /// the morning pet-feeding reminder (at `pet_time` and an hour later, skipped
 /// once the pet is marked fed that day), and its second feeding a set number
-/// of hours after the first was marked.
+/// of hours after the first was marked. A medicine with a limit ("no sooner than
+/// every X hours", typed by the family) and its reminder on gets one when the
+/// limit has passed.
 /// The schedule is rebuilt whenever the app opens or goes to the background,
 /// whenever something is logged in the app, and when iOS gives the app a
 /// background refresh.
 enum Reminders {
     /// `others` is not timed: someone sharing the log added something.
-    enum Kind: String, CaseIterable { case rinse, bath, feed, pet, others }
+    enum Kind: String, CaseIterable { case rinse, bath, feed, pet, medicine, others }
 
     /// Plan values the page sends (resolved to the baby's age defaults).
     struct Plan: Codable {
@@ -147,6 +149,15 @@ enum Reminders {
         if isOn(.feed), let fed = Snapshot.lastMilkFeed(state) {
             add("feed", "Feed due", "It's been \(duration(p.feedInterval)) since \(name)'s last \(fed == bottle ? "bottle" : "feed").",
                 at: fed.addingTimeInterval(Double(p.feedInterval) * 60))
+        }
+        // medicine: when a limit someone typed has passed. It says what is known, not that a dose is due.
+        if isOn(.medicine) {
+            for m in LocalAPI.medicineReminders(state, after: now).prefix(10) {
+                let given = Calendar.current.isDate(m.last, inSameDayAs: m.at) ? m.last.formatted(date: .omitted, time: .shortened)
+                    : m.last.formatted(.dateTime.weekday(.abbreviated).hour().minute())
+                add("med-" + m.key, "\(m.name): \(duration(Int((m.hours * 60).rounded()))) passed",
+                    "Since the last dose for \(name) this iPhone knows of, at \(given). Open Naplet to check for a newer one.", at: m.at)
+            }
         }
         // pet: each morning at pet_time, again an hour later, unless marked fed that day
         let prefs = state["prefs"] as? [String: Any] ?? [:]

@@ -259,6 +259,14 @@ for (const from of [process.env.AXE_CORE && path.join(process.env.AXE_CORE, 'axe
   await sheet('Running nursing', click('.nurse-timer .info'), '#sheet .nurse-now');
   await page.click('.nurse-timer [data-stop]'); await page.waitForSelector('.nurse-timer', { state: 'detached' });
   await post({ type: 'pumping', start: ago(30), data: { left: 60, right: 70 } });
+  // a medicine still within its limit: the warning in the form, and the question
+  await page.click('[data-add="medicine"]'); await page.fill('#sheet [name="name"]', 'Vitamin D'); await page.fill('#sheet [name="hours"]', '24');
+  await page.waitForSelector('#medInfo .early');
+  await audit('Medicine, too soon');
+  await page.click('#sheet button[type="submit"]'); await page.waitForSelector('#dialogWrap:not([hidden])');
+  await audit('Medicine, the question');
+  await page.click('#dialog [data-yes]'); await page.waitForSelector('#sheetWrap', { state: 'hidden' });
+  await audit('Home with a medicine limit');
 
   await tab('plan', '.plan .prow, #startNow');
   if (await page.locator('#startNow').count()) { await page.click('#startNow'); await page.waitForSelector('.plan .prow'); }

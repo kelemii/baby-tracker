@@ -150,6 +150,8 @@ phone**:
 * **Bath time**: every day at bath time, skipped on days a bath is logged.
 * **Next feed** (off by default): the Plan's feed interval after the last bottle
   or nursing.
+* **Medicine**: when a limit someone typed ("no sooner than every X hours") has
+  passed since the last dose, for medicines with the reminder on.
 
 The phone schedules them from what it last saw. Anything logged in the app is
 picked up straight away; something logged on another phone or in Home

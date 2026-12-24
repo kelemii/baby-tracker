@@ -20,6 +20,7 @@ import sqlite3
 import threading
 import time
 import traceback
+import unicodedata
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
@@ -575,7 +576,34 @@ PLAN_RANGES = {"wake_window": (10, 600), "nap_min": (10, 300), "feed_interval": 
 # What can be switched off for a child (true or false; not stored means on). Off
 # hides the buttons for it; what was logged stays and still counts.
 FEATURES = {"nursing", "pumping"}
+# "med:<name>": no sooner than every `hours` for that medicine, as someone in the
+# family typed it, and whether their phones remind when it has passed. One key per
+# medicine, so two phones changing two medicines don't undo each other.
+MED_PREFIX, MAX_MED_LIMITS = "med:", 100
 PLAN_KEYS = {"bedtime", "bath", "rinsed_at", "wake_today", *PLAN_RANGES, *FEATURES}
+
+
+def med_key(name):
+    """What makes two names the same medicine. The same rule is in medicine.js and LocalAPI.swift."""
+    return " ".join(unicodedata.normalize("NFC", name).split()).lower() if isinstance(name, str) else ""
+
+
+def is_med_setting(k):
+    name = k[len(MED_PREFIX):]
+    return k.startswith(MED_PREFIX) and 0 < len(name) <= 200 and med_key(name) == name
+
+
+def recent_medicines(baby_id):
+    """The last dose of each medicine given in the last 30 days, the latest first."""
+    out = {}
+    for r in q(f"SELECT * FROM entries WHERE baby_id=? AND type='medicine' AND start>=? AND {KEPT} "
+               "ORDER BY start DESC, id DESC LIMIT 2000", (baby_id, now_ms() - 30 * 86_400_000)):
+        d = stored_json(r["data"], {})
+        key = med_key(d.get("name"))
+        if key and key not in out and len(out) < 50:
+            out[key] = {"key": key, "id": r["id"], "name": d["name"].strip(), "start": r["start"],
+                        "dose": d["dose"] if isinstance(d.get("dose"), str) else None, "created_by": r["created_by"]}
+    return list(out.values())
 
 
 def clean_setting(k, v):
@@ -594,6 +622,15 @@ def clean_setting(k, v):
         if not isinstance(v, bool):
             raise BadRequest(f"{k} must be true or false")
         return v
+    if is_med_setting(k):
+        if not isinstance(v, dict):
+            raise BadRequest("a medicine limit needs hours")
+        if v.get("hours") is None:
+            raise BadRequest("a medicine limit needs hours")
+        _number(v["hours"], "hours", 0.25, 336)
+        if not isinstance(v.get("remind", False), bool):
+            raise BadRequest("remind must be true or false")
+        return {"hours": v["hours"], "remind": v.get("remind", False)}
     if k == "rinsed_at":  # bottles marked as rinsed (ms)
         v = as_int(v, k)
         if not 0 < v <= now_ms() + 60000:
@@ -693,7 +730,7 @@ def mirror_settings(settings):
     for k, v in settings.items():
         if v is None or v == "":
             continue
-        if k in PLAN_KEYS:
+        if k in PLAN_KEYS or k.startswith(MED_PREFIX):
             try:
                 out[k] = clean_setting(k, v)
             except BadRequest:
@@ -1162,7 +1199,8 @@ class Handler(BaseHTTPRequestHandler):
             "appointments": [dict(r) for r in q(
                 "SELECT * FROM appointments WHERE baby_id=? AND start>=? ORDER BY start LIMIT 50",
                 (baby_id, now_ms() - 3600000))] if baby_id is not None else [],
-            "active": active, "last": last, "deleted_entries": binned,
+            "active": active, "last": last, "medicines": recent_medicines(baby_id) if baby_id is not None else [],
+            "deleted_entries": binned,
             "user": self.user(), "direct": self.direct, "now": now_ms(),
         })
 
@@ -1403,6 +1441,8 @@ class Handler(BaseHTTPRequestHandler):
                 cur.pop(k, None)
             else:
                 cur[k] = clean_setting(k, v)
+        if sum(k.startswith(MED_PREFIX) for k in cur) > MAX_MED_LIMITS:
+            raise BadRequest(f"at most {MAX_MED_LIMITS} medicines can have a limit")
         x("UPDATE babies SET settings=? WHERE id=?", (json.dumps(cur), baby_id))
         self.send_json(cur)
 

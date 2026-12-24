@@ -405,6 +405,16 @@ let plan = LocalAPI.storedDict(row(xdb, "babies", 5)!["settings"])
 check((plan["rinsed_at"] as? NSNumber)?.intValue == 123 && (plan["naps"] as? NSNumber)?.intValue == 2 && plan["bedtime"] as? String == "19:00"
       && (LocalAPI.storedDict(row(ydb, "babies", 5)!["settings"]) as NSDictionary).isEqual(plan), "plan settings changed on two phones are merged setting by setting")
 
+// a limit for one medicine on each phone: both are kept
+try! xdb.run("UPDATE babies SET settings = json_set(settings, '$.\"med:tylenol\"', json('{\"hours\":6,\"remind\":true}')) WHERE id = 5")
+try! ydb.run("UPDATE babies SET settings = json_set(settings, '$.\"med:vitamin d\"', json('{\"hours\":24,\"remind\":false}')) WHERE id = 5")
+try! y.apply(push(x), deletions: [])
+try! x.apply(push(y), deletions: [])
+for db in [xdb, ydb] {
+    let s = LocalAPI.storedDict(row(db, "babies", 5)!["settings"])
+    check((s["med:tylenol"] as? [String: Any])?["remind"] as? Bool == true && s["med:vitamin d"] != nil, "limits set for two medicines on two phones are both kept")
+}
+
 // each logs a wake in the same night
 let wake1 = began + 600_000, wake2 = began + 1_200_000
 try! xdb.run("UPDATE entries SET data = ? WHERE id = 50", ["{\"wakes\":[{\"start\":\(wake1),\"end\":\(wake1 + 60_000)}]}"])
@@ -774,6 +784,42 @@ check(nSettings()["nursing"] == nil && call("PUT", "schedule/\(nBaby)", ["nursin
 check(call("PUT", "schedule/\(nBaby)", ["pumping": 0]).status == 400 && call("PUT", "schedule/\(nBaby)", ["pumping": "no"]).status == 400, "only true or false is taken")
 check(call("PUT", "schedule/\(nBaby)", ["nursing": NSNull()]).status == 200 && nSettings()["nursing"] == nil, "and null puts it back to on")
 _ = call("DELETE", "babies/\(nBaby)?confirm=nia")
+
+// ---------- medicine timing ----------
+let dBaby = (call("POST", "babies", ["name": "Dot"]).body as! [String: Any])["id"] as! Int64
+func dose(_ name: String, _ start: Int64, _ amount: String = "1 ml") -> Int64 {
+    (call("POST", "entries", ["baby_id": dBaby, "type": "medicine", "start": start, "data": ["name": name, "dose": amount]]).body as! [String: Any])["id"] as! Int64
+}
+func dState() -> [String: Any] { call("GET", "state?baby_id=\(dBaby)").body as! [String: Any] }
+let h: Int64 = 3_600_000
+_ = dose("Tylenol", now - 5 * h); _ = dose(" TYLENOL ", now - 2 * h, "2.5 ml"); _ = dose("Vitamin  D", now - 3 * h); _ = dose("Old", now - 31 * 24 * h)
+let binnedDose = dose("tylenol", now - h)
+_ = call("DELETE", "entries/\(binnedDose)")
+let meds = dState()["medicines"] as! [[String: Any]]
+check(meds.map { $0["key"] as! String } == ["tylenol", "vitamin d"] && meds[0]["dose"] as? String == "2.5 ml" && meds[0]["name"] as? String == "TYLENOL", "the last dose of each medicine, however its name is written")
+check(call("PUT", "schedule/\(dBaby)", ["med:tylenol": ["hours": 6, "remind": true], "med:vitamin d": ["hours": 24]]).status == 200, "a limit is kept per medicine")
+for (k, v) in [("med:", ["hours": 6]), ("med:Tylenol", ["hours": 6]), ("med:a", 6), ("med:a", [:] as [String: Any]), ("med:a", ["hours": "6"]), ("med:a", ["hours": 0]),
+               ("med:a", ["hours": 337]), ("med:a", ["hours": 6, "remind": 1])] as [(String, Any)] {
+    check(call("PUT", "schedule/\(dBaby)", [k: v]).status == 400, "a limit that makes no sense is refused")
+}
+check(call("PUT", "schedule/\(dBaby)", Dictionary(uniqueKeysWithValues: (0..<101).map { ("med:m\($0)", ["hours": 6]) })).status == 400, "and so are far too many")
+let nowDate = Date(timeIntervalSince1970: Double(now) / 1000)
+var due = LocalAPI.medicineReminders(dState(), after: nowDate)
+check(due.count == 1 && due[0].name == "TYLENOL" && abs(due[0].at.timeIntervalSince(nowDate) - 4 * 3600) < 1, "a reminder is timed from the last dose, only for a medicine that has it on")
+_ = dose("Tylenol", now - 60_000)
+due = LocalAPI.medicineReminders(dState(), after: nowDate)
+check(due.count == 1 && abs(due[0].at.timeIntervalSince(nowDate) - (6 * 3600 - 60)) < 1, "a newer dose moves it")
+check(LocalAPI.medicineReminders(dState(), after: nowDate.addingTimeInterval(7 * 3600)).isEmpty, "none once it has passed")
+check(LocalAPI.medicineReminders(["babies": 5, "medicines": [["key": 1]]], after: nowDate).isEmpty && LocalAPI.medicineReminders([:], after: nowDate).isEmpty, "nor from an older server's answer")
+try! a.setShared("baby-\(dBaby)", owner: "someone", writable: true, addOnly: true)
+check(call("PUT", "schedule/\(dBaby)", ["med:tylenol": NSNull()]).status == 403, "add only can't change a limit")
+try! LocalStore.shared.run("DELETE FROM sync_zones WHERE zone = ?", ["baby-\(dBaby)"])
+check(call("PUT", "schedule/\(dBaby)", ["med:tylenol": NSNull()]).status == 200 && LocalAPI.medicineReminders(dState(), after: nowDate).isEmpty, "a limit that is removed reminds no more")
+AppMode.syncedAt = nowDate
+check((dState()["synced_at"] as? Int64).map { abs($0 - now) < 2 } == true, "the screens are told when iCloud last answered")
+AppMode.syncedAt = nil
+check(dState()["synced_at"] as? Int64 == 0, "or that it never has")
+_ = call("DELETE", "babies/\(dBaby)?confirm=dot")
 
 // ---------- the widget's view of the database ----------
 let widget = LocalStore(url: URL(fileURLWithPath: LocalStore.fileURL.path + ".x"), readOnly: true)
