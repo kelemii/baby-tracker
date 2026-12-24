@@ -22,6 +22,11 @@ struct BabyTrackerApp: App {
         CloudSync.shared.start()
         AppMode.serverHost = ConfigStore.load()?.url.host ?? ""
         ServerMirror.shared.start()
+        // Siri, Shortcuts and Live Activity buttons, which may run without the screens
+        QuickLog.saved = { await LiveTimers.afterQuickLog() }
+        NotificationCenter.default.addObserver(forName: CloudSync.changed, object: nil, queue: .main) { _ in
+            Task { await LiveTimers.refresh() }
+        }
     }
 
     var body: some Scene {
@@ -37,6 +42,8 @@ struct BabyTrackerApp: App {
                 Task {
                     if model.config != nil || model.local { await Reminders.requestPermissionIfNeeded() }
                     await Reminders.refresh()
+                    await LiveTimers.refresh()
+                    NapletShortcuts.updateAppShortcutParameters() // the children's names, for Siri
                 }
             case .background:
                 // Anything logged in the app shows on the widget once you leave it.
@@ -60,6 +67,7 @@ struct BabyTrackerApp: App {
         .backgroundTask(.appRefresh(Self.refreshTask)) {
             Self.scheduleRefresh()
             await Reminders.refresh()
+            await LiveTimers.refresh()
             WidgetCenter.shared.reloadAllTimelines()
         }
     }

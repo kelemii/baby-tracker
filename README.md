@@ -423,6 +423,7 @@ node baby_tracker/tests/browser/flow.test.js     # Home's Log buttons, the bottl
 node baby_tracker/tests/browser/nursing.test.js  # nursing and pumping: the timer, past entries, the switches, Summary, plan, CSV
 node baby_tracker/tests/browser/medicine.test.js # last given, the limit someone typed, the question when a dose is sooner
 node baby_tracker/tests/browser/records.test.js  # vaccine records and milestones
+node baby_tracker/tests/browser/scan.test.js     # scanning asks before a photo is sent to Anthropic
 node baby_tracker/tests/browser/dial.test.js     # the time dials: drags, flicks, a second swipe on a turning dial, taps, a mouse wheel
 node baby_tracker/tests/browser/a11y.test.js     # screen reader and keyboard use; AXE_CORE=<folder of axe-core> adds an axe run, THEME=dark the dark colours
 ```

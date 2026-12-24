@@ -1,0 +1,148 @@
+import Foundation
+#if canImport(JavaScriptCore)
+import JavaScriptCore
+#endif
+
+/// Siri, Shortcuts and the Live Activity (Shared/QuickLog.swift): what they log,
+/// what they refuse, and that they stop and switch timers as the screens do.
+func quickLogChecks() {
+    AppMode.isLocal = true
+    AppMode.userID = "me"
+
+    /// Runs one of QuickLog's async calls here and now.
+    func run<T>(_ body: @escaping () async throws -> T) -> Result<T, Error> {
+        let done = DispatchSemaphore(value: 0)
+        var out: Result<T, Error>!
+        Task.detached {
+            do { out = .success(try await body()) } catch { out = .failure(error) }
+            done.signal()
+        }
+        done.wait()
+        return out
+    }
+    func said(_ r: Result<String, Error>) -> String { (try? r.get()) ?? "" }
+    func refused(_ r: Result<String, Error>, _ part: String) -> Bool {
+        if case .failure(let e) = r { return e.localizedDescription.contains(part) }
+        return false
+    }
+    func newChild(_ name: String) -> Int64 { (call("POST", "babies", ["name": name]).body as! [String: Any])["id"] as! Int64 }
+    func child(_ id: Int64) -> QuickLog.Child { try! run { try await QuickLog.children() }.get().first { $0.id == id }! }
+    func state(_ id: Int64) -> [String: Any] { call("GET", "state?baby_id=\(id)").body as! [String: Any] }
+    func active(_ id: Int64) -> [[String: Any]] { state(id)["active"] as! [[String: Any]] }
+    func last(_ id: Int64, _ type: String) -> [String: Any] { (state(id)["last"] as! [String: Any])[type] as? [String: Any] ?? [:] }
+
+    let q = newChild("Quinn"), q2 = newChild("Remy")
+    let kid = child(q)
+    check(kid.nursing && kid.pumping, "Siri: a child's switches are on when nothing is stored")
+
+    var r = run { try await QuickLog.bottle(kid, amount: 4, unit: "oz", contents: "formula") }
+    let bottle = last(q, "bottle")["data"] as? [String: Any]
+    check(said(r) == "Logged 4 oz of formula for Quinn." && abs((bottle?["amount"] as? Double ?? 0) - 118.294) < 0.001
+          && QuickLog.lastContents(state(q)) == "formula", "Siri: a bottle in ounces is stored in mL")
+    r = run { try await QuickLog.bottle(kid, amount: 90.5, unit: "ml", contents: "breastmilk") }
+    check(said(r).contains("90.5 ml of milk") && (last(q, "bottle")["data"] as? [String: Any])?["amount"] as? Double == 90.5, "Siri: and in mL")
+    for bad in [0, -1, 500, Double.infinity, .nan] {
+        check(refused(run { try await QuickLog.bottle(kid, amount: bad, unit: "oz", contents: "formula") }, "doesn't look right"), "Siri: an amount of \(bad) is refused")
+    }
+    r = run { try await QuickLog.diaper(kid, kind: "mixed") }
+    check(said(r).contains("wet and dirty") && (last(q, "diaper")["data"] as? [String: Any])?["kind"] as? String == "mixed", "Siri: a diaper")
+    r = run { try await QuickLog.pumping(kid, amount: 3, unit: "oz") }
+    check(said(r).contains("3 oz pumped") && !last(q, "pumping").isEmpty, "Siri: pumping")
+
+    // sleep
+    r = run { try await QuickLog.startSleep(kid) }
+    check(said(r).hasPrefix("Started sleep") && active(q).count == 1, "Siri: starts a sleep")
+    check(refused(run { try await QuickLog.startSleep(kid) }, "already asleep") && active(q).count == 1, "Siri: but not a second one")
+    _ = run { try await QuickLog.startSleep(child(q2)) }
+    check((try? run { try await QuickLog.running() }.get().map(\.child.name).sorted()) == ["Quinn", "Remy"], "Siri: finds the timers of every child")
+    let sleeping = try! run { try await QuickLog.running() }.get().first { $0.child.id == q }!
+    r = run { try await QuickLog.stop(sleeping) }
+    check(said(r).contains("Quinn slept") && active(q).isEmpty && active(q2).count == 1, "Siri: stops the sleep of that child only")
+    check(refused(run { try await QuickLog.stop(sleeping) }, "already stopped"), "a Stop button left on the Lock Screen does nothing twice")
+
+    // nursing, and the switches
+    r = run { try await QuickLog.nurse(kid, side: "left") }
+    check(said(r).hasPrefix("Started nursing on the left") && active(q).count == 1, "Siri: starts nursing")
+    check(said(run { try await QuickLog.nurse(kid, side: "left") }).contains("already nursing") && active(q).count == 1, "Siri: asking again changes nothing")
+    check(said(run { try await QuickLog.nurse(kid, side: "right") }).contains("now on the right") && active(q).count == 1, "Siri: the other side goes on in the same entry")
+    _ = call("PUT", "schedule/\(q)", ["nursing": false, "pumping": false])
+    let off = child(q)
+    check(!off.nursing && !off.pumping, "Siri: sees that the switches are off")
+    check(refused(run { try await QuickLog.pumping(off, amount: 3, unit: "oz") }, "switched off for Quinn"), "Siri: no pumping when it is switched off")
+    let id = QuickLog.int(active(q)[0]["id"])!
+    let changed = try? run { try await QuickLog.nurse(id, child: off, side: nil) }.get()
+    check(changed == true && QuickLog.timerState(active(q)[0], now: now).phase == "paused", "a nursing that runs can still be paused after that")
+    let nursing = try! run { try await QuickLog.find(id) }.get()
+    check(said(run { try await QuickLog.stop(nursing) }).contains("nursed") && active(q).isEmpty, "and stopped")
+    check(refused(run { try await QuickLog.nurse(off, side: "left") }, "switched off for Quinn") && active(q).isEmpty, "Siri: but no new one is started")
+
+    // someone changes the entry while a button is being answered
+    _ = call("PUT", "schedule/\(q)", ["nursing": NSNull()])
+    _ = run { try await QuickLog.startSleep(kid) }
+    let shared = QuickLog.int(active(q)[0]["id"])!
+    try! LocalStore.shared.run("INSERT OR REPLACE INTO sync_zones (zone, owner, writable, addonly) VALUES (?, 'mum', 1, 1)", ["baby-\(q)"])
+    try! LocalStore.shared.run("UPDATE entries SET author = 'mum' WHERE id = ?", [shared])
+    let theirs = try! run { try await QuickLog.find(shared) }.get()
+    check(said(run { try await QuickLog.stop(theirs) }).hasPrefix("Stopped"), "with add-only access a sleep someone else started can be stopped")
+    try! LocalStore.shared.run("UPDATE sync_zones SET writable = 0 WHERE zone = ?", ["baby-\(q)"])
+    check(refused(run { try await QuickLog.diaper(kid, kind: "wet") }, "view this log"), "with view-only access Siri logs nothing")
+    try! LocalStore.shared.run("DELETE FROM sync_zones WHERE zone = ?", ["baby-\(q)"])
+
+    // what a Live Activity shows
+    let t0: Int64 = 1_800_000_000_000, min: Int64 = 60_000
+    func at(_ m: Int64) -> Int64 { t0 + m * min }
+    func turn(_ side: Any, _ a: Int64, _ b: Int64?) -> [String: Any] { ["side": side, "start": at(a), "end": b.map(at) ?? NSNull() as Any] }
+    func entry(_ type: String, _ key: String, _ list: [Any]) -> [String: Any] {
+        ["id": Int64(7), "type": type, "start": t0, "end": NSNull(), "data": [key: list, "kept": "yes"]]
+    }
+    var s = QuickLog.timerState(entry("nursing", "turns", [turn("left", 0, 5), turn("right", 8, nil)]), now: at(10))
+    check(s.phase == "right" && s.since == Date(timeIntervalSince1970: Double(at(3)) / 1000) && s.paused == nil, "Live Activity: the clock leaves pauses out")
+    s = QuickLog.timerState(entry("nursing", "turns", [turn("left", 0, 5)]), now: at(10))
+    check(s.phase == "paused" && s.paused == 300, "Live Activity: and stands still while paused")
+    let night = entry("sleep", "wakes", [["start": at(20), "end": at(30)], ["start": at(60), "end": NSNull()]])
+    s = QuickLog.timerState(night, now: at(70))
+    check(s.phase == "awake" && s.since == Date(timeIntervalSince1970: Double(at(60)) / 1000), "Live Activity: a night wake counts from the wake")
+    check(QuickLog.asleep(night, now: at(70)) == 50 * min && QuickLog.length(65 * min) == "1 hour 5 minutes", "the time asleep leaves wakes out")
+
+    #if canImport(JavaScriptCore)
+    // the same entries through the screens' own code
+    let js = JSContext()!
+    var broken: String?
+    js.exceptionHandler = { _, e in broken = e?.toString() }
+    let web = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../baby_tracker/app/static")
+    js.evaluateScript("""
+        var sent, NOW; Date.now = () => NOW;
+        const MIN = 60000, toast = () => {}, say = () => {}, fmtDur = () => '', cap1 = (s) => s;
+        const ownKey = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+        const onLatest = (e, f) => f(e), save = async (b) => { sent = b; return b; };
+        """)
+    for file in ["sleep.js", "nursing.js"] { js.evaluateScript(try! String(contentsOf: web.appendingPathComponent(file), encoding: .utf8)) }
+    func same(_ e: [String: Any], _ script: String, _ mine: [String: Any]?) -> Bool {
+        func text(_ o: [String: Any]) -> String { String(decoding: try! JSONSerialization.data(withJSONObject: o, options: [.sortedKeys]), as: UTF8.self) }
+        js.evaluateScript("sent = null; nurseTap = 0; NOW = \(at(70)); \(script.replacingOccurrences(of: "E", with: text(e)));")
+        guard var theirs = js.evaluateScript("sent")?.toDictionary() as? [String: Any] else { return mine == nil && broken == nil }
+        theirs.removeValue(forKey: "id")
+        let a = text(theirs), b = mine.map(text) ?? "nothing"
+        if a != b { print("     screens:", a, "\n     here:   ", b) }
+        return a == b
+    }
+    let nursings: [[String: Any]] = [
+        entry("nursing", "turns", [turn("left", 0, nil)]), entry("nursing", "turns", [turn("left", 0, 5), turn("right", 8, nil)]),
+        entry("nursing", "turns", [turn("left", 0, 5)]), entry("nursing", "turns", []),
+        entry("nursing", "turns", [turn("right", 6, nil), turn("left", 0, nil)]), // two phones each left one open
+        entry("nursing", "turns", [turn(NSNull(), 0, 5), "junk", ["side": "left"], turn("up", 6, nil)]),
+        entry("nursing", "turns", [["side": "left", "start": at(70) - 1000, "end": NSNull()]]), // a slip
+    ]
+    var ok = nursings.allSatisfy { same($0, "stopNursing(E)", QuickLog.stopChange($0, now: at(70))) }
+    check(ok && broken == nil, "stopping a nursing stores what the screens store" + (broken.map { " (\($0))" } ?? ""))
+    ok = nursings.allSatisfy { same($0, "nurseSide(E, 'right')", QuickLog.timerState($0, now: at(70)).phase == "right"
+        ? QuickLog.nurseChange($0, side: nil, now: at(70)) : QuickLog.nurseChange($0, side: "right", now: at(70))) }
+    check(ok && broken == nil, "and so do changing sides and pausing")
+    let sleeps = [entry("sleep", "wakes", []), night, entry("sleep", "wakes", [["start": at(60), "end": NSNull()], ["start": at(20), "end": at(30)], ["end": at(3)]])]
+    check(sleeps.allSatisfy { same($0, "stopSleep(E)", QuickLog.stopChange($0, now: at(70))) } && broken == nil, "and stopping a sleep")
+    check(sleeps.allSatisfy { e in
+        js.setObject(e, forKeyedSubscript: "e0" as NSString)
+        return js.evaluateScript("NOW = \(at(70)); sleepStats(e0).asleep")?.toInt32() == Int32(QuickLog.asleep(e, now: at(70)))
+    }, "and the time asleep is the same")
+    #endif
+}

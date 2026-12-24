@@ -35,6 +35,9 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<!-- the running sleep or nursing on the Lock Screen (see LiveTimers.swift) -->
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<!-- background refresh keeps reminder notifications in step with entries
 	     logged on other phones (see BabyTracker/Reminders.swift) -->
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
