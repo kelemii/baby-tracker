@@ -6,7 +6,7 @@
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 const fs = require('fs'), os = require('os'), path = require('path');
-const PORT = 18090, BASE = `http://127.0.0.1:${PORT}/`;
+const PORT = 18087, BASE = `http://127.0.0.1:${PORT}/`;
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'bt-notify-'));
 let fails = 0, n = 0;
 const check = (ok, what) => { n++; console.log(ok ? 'ok  ' : 'FAIL', what); if (!ok) fails++; };

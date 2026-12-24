@@ -39,7 +39,7 @@ struct PeopleView: View {
                     }
                     Section {
                     } footer: {
-                        Text("Full access: add, edit and delete anything (only you can delete \(childName)).\nAdd only: log new things, and change or delete only what they logged. They can also end a running sleep.\nView only: see the log.\nSet this after someone has joined; until then an invitation that allows changes gives full access.")
+                        Text("Full access: add, edit and delete anything (only you can delete \(childName)).\nAdd only: log new things, and change or delete only what they logged. They can also end a running sleep or nursing.\nView only: see the log.\nSet this after someone has joined; until then an invitation that allows changes gives full access.")
                     }
                 } else if problem == nil {
                     ProgressView()

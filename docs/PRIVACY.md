@@ -21,15 +21,18 @@ widget, and the optional Home Assistant add-on that you can run yourself.
 Naplet stores what you type or tap in:
 
 * each child's name and date of birth;
-* the entries you log: feeds, solid foods, diapers, sleep, growth, medicine,
-  temperature, notes and the rest;
+* the entries you log: feeds, nursing, pumping, solid foods, diapers, sleep,
+  growth, medicine, vaccines, milestones, temperature, notes and the rest;
 * appointments, with the place and notes you add;
 * your settings, such as units, saved foods, reminders and a pet's name and
   feeding times;
 * the name you want others to see on entries you log. If you share a log, the
   app may fill in your first name from iCloud sharing, and you can change it.
 
-It is used only to show you the log, its summaries, reminders and the widget.
+It is used only to show you the log, its summaries, reminders, the widget and the
+Live Activity. A running sleep or nursing shows on the Lock Screen with the
+child's name, where anyone who picks up the phone can see it. You can turn Live
+Activities off for Naplet in the iPhone's Settings.
 
 ## Where it is kept
 
@@ -60,9 +63,14 @@ child's entries and appointments and the names of the people who logged them. Th
 app asks whether to include the pet reminder. You can stop sharing at any time.
 Copies that someone exported, or sent to their own server, stay with them.
 
+**Apple, if you use Siri or Shortcuts.** The app gives iOS your children's names, so
+that you can say them. What you say to Siri is handled by Apple under its privacy
+policy. Siri requests are saved in your log like any other entry.
+
 **Anthropic, only if you scan handwritten notes.** This is available only when the
 app shows a log on your own server, and only after the person who runs the server
-has added their own Anthropic key. When you take or choose a photo to scan, the
+has added their own Anthropic key. The app asks for your agreement before the first
+photo on each phone or browser, and you can take it back. When you take or choose a photo to scan, the
 app sends it to your server, and the server sends it to Anthropic, whose AI model
 reads it. The photo is sent with a list of foods your family has logged and
 common shorthand, to help with reading it. Naplet does not keep the photo. Anthropic handles it under its
