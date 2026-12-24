@@ -88,6 +88,21 @@ func quickLogChecks() {
     check(refused(run { try await QuickLog.diaper(kid, kind: "wet") }, "view this log"), "with view-only access Siri logs nothing")
     try! LocalStore.shared.run("DELETE FROM sync_zones WHERE zone = ?", ["baby-\(q)"])
 
+    // vaccines, milestones and medicine limits live in the same log and the same settings
+    let q3 = newChild("Sky")
+    for (type, data) in [("vaccine", ["name": "MMR", "date": "2026-12-01"]), ("milestone", ["name": "First step", "date": "2026-12-02"]), ("medicine", ["name": "Vitamin D", "dose": "1 drop"])] {
+        check(call("POST", "entries", ["baby_id": q3, "type": type, "start": now - 60_000, "end": now - 60_000, "data": data]).status == 201, "a \(type) is logged")
+    }
+    _ = call("POST", "entries", ["baby_id": q3, "type": "tummy", "start": now - 60_000])
+    check(active(q3).count == 1 && (try? run { try await QuickLog.running() }.get().contains { $0.child.id == q3 }) == false, "Live Activity: only sleep and nursing count as its timers")
+    _ = call("PUT", "schedule/\(q3)", ["med:vitamin d": ["hours": 24, "remind": true] as [String: Any], "pumping": false])
+    let sky = child(q3)
+    check(sky.nursing && !sky.pumping, "Siri: reads the switches next to a medicine limit")
+    check(said(run { try await QuickLog.startSleep(sky) }).hasPrefix("Started sleep") && active(q3).count == 2, "Siri: starts a sleep next to them")
+    _ = run { try await QuickLog.stop(try await QuickLog.running().first { $0.child.id == q3 }!) }
+    let kept = (state(q3)["babies"] as! [[String: Any]]).first { $0["id"] as? Int64 == q3 }?["settings"] as? [String: Any]
+    check(kept?["med:vitamin d"] != nil && active(q3).count == 1, "Siri: and leaves the limit and the other timer alone")
+
     // what a Live Activity shows
     let t0: Int64 = 1_800_000_000_000, min: Int64 = 60_000
     func at(_ m: Int64) -> Int64 { t0 + m * min }
