@@ -502,8 +502,8 @@ async function renderHistory(older = false) {
   else if (S.histFilter === 'feed') list = list.filter(isFeed);
   else if (S.histFilter !== 'all') list = list.filter((e) => e.type === S.histFilter);
   const days = new Map();
-  for (const e of list) { const k = startOfDay(e.start); if (!days.has(k)) days.set(k, []); days.get(k).push(e); }
-  const html = [...days].map(([k, es]) => `<div class="day"><div class="day-h" role="heading" aria-level="2"><b>${dayLabel(k)}</b><span>${es.length} entr${es.length === 1 ? 'y' : 'ies'}</span></div>
+  for (const e of list) { const k = listedDay(e); if (!days.has(k)) days.set(k, []); days.get(k).push(e); }
+  const html = [...days].sort((a, b) => b[0] - a[0]).map(([k, es]) => `<div class="day"><div class="day-h" role="heading" aria-level="2"><b>${dayLabel(k)}</b><span>${es.length} entr${es.length === 1 ? 'y' : 'ies'}</span></div>
     <div class="card">${es.map(row).join('')}</div></div>`).join('');
   $('#hist').innerHTML = (html || `<div class="empty">No entries in the last ${S.histDays} days.</div>`) +
     `<div style="text-align:center;margin-top:14px"><button class="btn small" id="more">Show older</button></div>` +

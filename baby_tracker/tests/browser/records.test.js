@@ -120,6 +120,20 @@ const zone = (() => { let off = 14 - new Date().getUTCHours(); if (off < -12) of
   check(/May 14, 2026/.test(await text(p2, '#sheet')), 'the day is the same on a phone on the other side of the world');
   await far.close();
 
+  // ---------------------------------------------------------------- a day kept in another time zone, and averages
+  const trip = await browser.newContext({ timezoneId: 'Pacific/Kiritimati' }), p3 = await trip.newPage();
+  await p3.goto(BASE); await p3.waitForSelector('.log-big');
+  const under = await p3.evaluate(async () => {
+    const date = dayOf(addDays(startOfDay(Date.now()), -2)); // entered at noon in Hawaii, which is noon of the next day here
+    const made = await api('POST', 'entries', { baby_id: S.babyId, type: 'vaccine', start: Date.parse(`${date}T12:00:00-10:00`), data: { name: 'Far away', date } });
+    S.tab = 'history'; S.histFilter = 'all'; await renderHistory();
+    const day = [...document.querySelectorAll('#hist .day')].find((d) => d.innerText.includes('Far away'));
+    await api('DELETE', `entries/${made.id}`);
+    return [day.querySelector('.day-h b').textContent, dayLabel(startOfDay(noonOf(date)))];
+  });
+  check(under[0] === under[1], 'History puts it under its own day in another time zone: ' + JSON.stringify(under));
+  await trip.close();
+
   // ---------------------------------------------------------------- CSV
   const parse = (t) => page.evaluate((s) => parseImport(s), t);
   const back = await parse(await (await fetch(`${BASE}api/export.csv?baby_id=${baby}`)).text());

@@ -11,6 +11,8 @@ const isDate = (v) => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[
 const noonOf = (date) => new Date(`${date}T12:00:00`).getTime();
 const dayOf = (ms) => toInput(ms).slice(0, 10);
 const recordDate = (e) => (isDate(e.data?.date) ? e.data.date : dayOf(e.start));
+// the day it is listed under in History, whatever time zone the phone is in now
+const listedDay = (e) => (DATED.has(e.type) && startOfDay(noonOf(recordDate(e)))) || startOfDay(e.start);
 const dateText = (date) => new Date(`${date}T12:00:00`).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
 
 // Things families like to note down: no ages and no order that says what comes first.
