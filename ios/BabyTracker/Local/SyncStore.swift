@@ -460,7 +460,11 @@ struct SyncStore {
                 case "babies":
                     if Self.baby(of: zone) == key as? Int64 { try tx("DELETE FROM babies WHERE id = ?", [key]) }
                 default:
-                    if let child = Self.baby(of: zone) { try tx("DELETE FROM \(t.name) WHERE id = ? AND baby_id = ?", [key, child]) }
+                    if let child = Self.baby(of: zone) {
+                        let had = try tx.one("SELECT 1 FROM \(t.name) WHERE id = ? AND baby_id = ?", [key, child]) != nil
+                        try tx("DELETE FROM \(t.name) WHERE id = ? AND baby_id = ?", [key, child])
+                        if had, t.name == "appointments", let id = key as? Int64 { try SyncSchema.mirrorGone(tx, appointment: id) }
+                    }
                 }
                 try tx("DELETE FROM sync_outbox WHERE name = ? AND zone = ?", [name, zone])
                 try tx("DELETE FROM sync_meta WHERE name = ? AND zone = ?", [name, zone])

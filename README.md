@@ -344,6 +344,10 @@ Data lives in a SQLite file at `/data/baby_tracker.db` inside the add-on. Home A
 backups include it. The add-on is set to `backup: cold`, so it stops for a moment during a
 backup to keep the database consistent. You can also export a CSV from **Settings** in the app.
 
+If the family logs in the iPhone app on its own (the log on the phones and in iCloud), a
+paired phone can keep this database up to date with what the phones log: see "Keeping the
+server up to date" in [ios/README.md](ios/README.md).
+
 A deleted entry is kept for 30 days and can be brought back from **History > Recently
 deleted**. The iPhone app used on its own (without this add-on) also saves a copy of its
 log on the phone every day: **Settings > Data and backups > Backups on this iPhone**.

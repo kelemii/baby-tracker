@@ -1,3 +1,15 @@
+## 1.17.0
+iPhone app: build 12.
+
+- **The iPhone app can keep your own server up to date.** A phone that uses Naplet on its own (the log on the iPhone and in iCloud) and is paired with your Home Assistant server has a new switch: **Settings > Data and backups > Keep my server up to date**. With it on, the phone sends the server every change: what is logged on that phone, and what arrives from the family's other phones through iCloud. The Home Assistant sensors and the screens inside Home Assistant then follow what the phones log.
+- It sends while the app is open and as you leave it, whenever the phone can reach the server (at home, or away with the VPN on). When it can't, the changes wait on the phone, and the line under the switch says how many. One phone with the switch on is enough; more than one does no harm.
+- The first time, the whole log is sent. Entries the phone once copied from the server are recognised and not added a second time, and so are identical entries logged in both places.
+- It goes one way: the server gets a copy of the phones' log. What is logged inside Home Assistant does not travel to the phones by itself; **Copy my server's log** still brings it over, and no longer brings back as new what the server got from a phone.
+- A deleted entry or child arrives as deleted, and can be restored for 30 days on either side. The phone never tells the server to remove an entry or a child for good. If a log that was shared with a phone is taken away from it, the server keeps what it has.
+- Not covered: entries that were removed for good on the phones before the switch was first turned on stay on the server.
+- A phone that is not paired can be paired for this without leaving its own log: open a setup link from Home Assistant on it and choose **Keep the log here and update** the server.
+- The add-on needs this version (1.17.0) for the switch to work; with an older add-on the line under the switch says so.
+
 ## 1.16.1
 iPhone app: build 11.
 

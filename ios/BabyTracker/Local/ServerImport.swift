@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import WidgetKit
 
@@ -45,12 +44,10 @@ enum ServerImport {
                 }
                 appointments += try await get("api/appointments", ["baby_id": String(id)]) as? [[String: Any]] ?? []
             }
-            // the same server gives the same salt on every phone and every run
-            let digest = SHA256.hash(data: Data((config.pin ?? config.url.absoluteString).utf8))
-            let salt = digest.prefix(4).reduce(Int64(0)) { ($0 << 8) | Int64($1) } % ((1 << 20) - 1) + 1
-            let r = try ImportStore.apply(to: .shared, salt: salt, babies: babies, entries: entries, appointments: appointments,
+            let r = try ImportStore.apply(to: .shared, salt: config.salt, babies: babies, entries: entries, appointments: appointments,
                                           prefs: state["prefs"] as? [String: Any], foods: state["foods"] as? [Any])
             CloudSync.shared.push()
+            ServerMirror.shared.kick()
             WidgetCenter.shared.reloadAllTimelines()
             if r == ImportStore.Result() { return ["ok": true, "message": "Nothing new on the server"] }
             return ["ok": true, "message": "Copied \(r.babies) child\(r.babies == 1 ? "" : "ren"), \(r.entries) entries, \(r.appointments) appointments"]

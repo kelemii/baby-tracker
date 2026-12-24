@@ -359,7 +359,7 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
   let syncLine = 'Waiting to upload 2 changes to iCloud';
   await phone.route('**/api/state*', async (route) => {
     const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), local: true, direct: true, sync: syncLine, my_name: 'Dad' } });
+    await route.fulfill({ response: res, json: { ...(await res.json()), local: true, direct: true, sync: syncLine, my_name: 'Dad', server: { host: '192.168.20.10', on: true, status: 'Waiting to reach your server (3 changes)' } } });
   });
   await phone.goto(BASE); await phone.waitForSelector('.log-big');
   check(await phone.evaluate(() => document.querySelector('#sync').classList.contains('wait') && document.querySelector('#sync').getAttribute('aria-label') === 'Waiting to upload 2 changes to iCloud'), 'on the iPhone app the dot is amber, and named, while changes wait for iCloud');
@@ -386,6 +386,8 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
   await phone.click('#setBack'); await phone.click('[data-set="data"]'); await phone.waitForSelector('#backupBtn');
   const dat = await phone.evaluate(() => ['#backupBtn', '#leaveLocal', '#importServer', '#importBtn'].every((x) => document.querySelector(x)) && !document.querySelector('#myName'));
   check(fam && dat, 'sharing is on the "Family and sharing" page; where the log is kept, and its copies, on "Data and backups"');
+  const mir = await phone.evaluate(() => { const i = document.querySelector('#mirrorOn'); return i && i.checked && i.closest('.settings-row').innerText; });
+  check(/Keep my server up to date/.test(mir) && /Waiting to reach your server \(3 changes\)/.test(mir), 'and the switch that keeps the paired server up to date says how that stands');
   await phone.waitForSelector('#toast', { state: 'hidden' });
   await shot(phone, 'flow-11-settings-iphone-data');
   await phone.click('#setBack'); await phone.click('[data-set="reminders"]'); await phone.waitForSelector('#pet');

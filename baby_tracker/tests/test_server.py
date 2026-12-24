@@ -682,6 +682,450 @@ class ImportExport(unittest.TestCase):
         self.assertEqual([r["note"][:2] for r in rows], ["'=", "pl"])
 
 
+class Mirror(unittest.TestCase):
+    """A phone sends its log (POST /api/mirror) and the add-on keeps a copy. Rows
+    carry the phone's own ids, which are stored as `uid`."""
+
+    SALT = 77
+    next_id = 5_000_000_000_000_000  # like a phone's random ids; never looks like a copied row's
+
+    def pid(self):
+        Mirror.next_id += 1
+        return Mirror.next_id
+
+    def copied(self, server_id):
+        """The id a phone gives a row it copied from this server."""
+        return (self.SALT << 32) | server_id
+
+    def send(self, **batch):
+        status, _, out = call("POST", "/api/mirror", batch)
+        self.assertEqual(status, 200, out)
+        return out
+
+    def counts(self, out):
+        return (out["babies"], out["entries"], out["appointments"], out["kept"], out["skipped"])
+
+    def row(self, table, uid):
+        r = server.q(f"SELECT * FROM {table} WHERE uid=?", (uid,), one=True)
+        return dict(r) if r else None
+
+    def everything(self):
+        return [[tuple(r) for r in server.q(f"SELECT * FROM {t} ORDER BY 1")]
+                for t in ("babies", "entries", "appointments", "settings")]
+
+    def baby(self, **extra):
+        """A baby as a phone sends it, with a name no other test uses."""
+        p = self.pid()
+        return {"id": p, "name": f"Mirror {p}", "birth": None, "created_at": T0, "settings": {},
+                "deleted_at": None, "changed": True, **extra}
+
+    def entry(self, baby, **extra):
+        return {"id": self.pid(), "baby_id": baby["id"], "type": "note", "start": T0, "end": T0, "data": {},
+                "note": None, "created_by": "Mum", "created_at": T0, "updated_at": T0, "deleted_at": None, **extra}
+
+    def appt(self, baby, **extra):
+        return {"id": self.pid(), "baby_id": baby["id"], "start": T0 + 24 * HOUR, "title": "Checkup", "location": None,
+                "notes": None, "created_by": "Mum", "created_at": T0, "updated_at": T0, **extra}
+
+    def test_a_new_baby_arrives_with_its_entries_and_an_appointment(self):
+        b = self.baby(birth="2026-03-14", settings={"bath": "18:45", "naps": 3})
+        bottle = self.entry(b, type="feed", data={"method": "bottle", "amount": 120}, created_at=T0 + 5, updated_at=T0 + 9)
+        diaper = self.entry(b, type="diaper", start=T0 + 1, end=None, data={"kind": "wet"}, created_by="Dad\n")
+        sleep = self.entry(b, type="sleep", start=T0 + 2, end=None, data={"wakes": []}, created_by=None)
+        a = self.appt(b, location=" Clinic ", notes="bring the red book")
+        out = self.send(babies=[b], entries=[bottle, diaper, sleep], appointments=[a])
+        self.assertEqual(out, {"ok": True, "babies": 1, "entries": 3, "appointments": 1, "kept": 0, "skipped": []})
+        # the screens get the rows, each with the phone's id for it
+        state = call("GET", "/api/state")[2]
+        mine = [x for x in state["babies"] if x["uid"] == b["id"]][0]
+        self.assertEqual((mine["name"], mine["birth"], mine["created_at"], mine["settings"]),
+                         (b["name"], "2026-03-14", T0, {"bath": "18:45", "naps": 3}))
+        rows = {r["uid"]: r for r in call("GET", f"/api/entries?baby_id={mine['id']}")[2]}
+        self.assertEqual(set(rows), {bottle["id"], diaper["id"], sleep["id"]})
+        got = rows[bottle["id"]]
+        self.assertEqual((got["data"], got["created_by"], got["created_at"], got["updated_at"], got["end"]),
+                         ({"method": "bottle", "amount": 120}, "Mum", T0 + 5, T0 + 9, T0))
+        self.assertEqual((rows[diaper["id"]]["end"], rows[diaper["id"]]["created_by"]), (T0 + 1, "Dad"))  # not a timer
+        self.assertEqual((rows[sleep["id"]]["end"], rows[sleep["id"]]["created_by"]), (None, None))       # still running
+        appts = call("GET", f"/api/appointments?baby_id={mine['id']}")[2]
+        self.assertEqual([(x["uid"], x["title"], x["location"], x["notes"], x["created_by"]) for x in appts],
+                         [(a["id"], "Checkup", "Clinic", "bring the red book", "Mum")])
+        self.assertEqual([x["uid"] for x in call("GET", f"/api/state?baby_id={mine['id']}")[2]["active"]], [sleep["id"]])
+
+    def test_sending_the_same_batch_again_changes_nothing(self):
+        b = self.baby(settings={"bedtime": "19:00"})
+        batch = dict(salt=self.SALT, babies=[b], appointments=[self.appt(b)], entries=[
+            self.entry(b, type="feed", data={"method": "bottle", "amount": 90}),
+            self.entry(b, start=T0 + 1, end=T0 + 1, note="first smile", deleted_at=server.now_ms())])
+        self.assertEqual(self.counts(self.send(**batch)), (1, 2, 1, 0, []))
+        before = self.everything()
+        for _ in range(2):
+            self.assertEqual(self.counts(self.send(**batch)), (0, 0, 0, 0, []))
+        self.assertEqual(self.everything(), before)
+        # and from several phones at the same moment
+        b2 = self.baby()
+        batch = dict(babies=[b2], entries=[self.entry(b2, start=T0 + i, end=T0 + i) for i in range(20)],
+                     appointments=[self.appt(b2)])
+        threads = [threading.Thread(target=lambda: self.send(**batch)) for _ in range(6)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        here = self.row("babies", b2["id"])["id"]
+        self.assertEqual(server.q("SELECT COUNT(*) AS n FROM babies WHERE name=?", (b2["name"],), one=True)["n"], 1)
+        self.assertEqual(server.q("SELECT COUNT(*) AS n FROM entries WHERE baby_id=?", (here,), one=True)["n"], 20)
+        self.assertEqual(server.q("SELECT COUNT(*) AS n FROM appointments WHERE baby_id=?", (here,), one=True)["n"], 1)
+
+    def test_the_newer_version_of_an_entry_or_appointment_wins(self):
+        b = self.baby()
+        e = self.entry(b, note="a", updated_at=T0 + 10)
+        a = self.appt(b, title="Checkup", updated_at=T0 + 10)
+        self.send(babies=[b], entries=[e], appointments=[a])
+        # a phone that is behind sends what it still has
+        out = self.send(entries=[dict(e, note="old", updated_at=T0 + 5)], appointments=[dict(a, title="Old", updated_at=T0 + 5)])
+        self.assertEqual(self.counts(out), (0, 0, 0, 2, []))
+        self.assertEqual((self.row("entries", e["id"])["note"], self.row("appointments", a["id"])["title"]), ("a", "Checkup"))
+        # one without a time of its last change counts as never changed since it was made
+        self.assertEqual(self.send(entries=[dict(e, note="older", updated_at=None)])["kept"], 1)
+        out = self.send(entries=[dict(e, type="diaper", start=T0 + 7, end=T0 + 7, data={"kind": "wet"}, note="new",
+                                      created_by="Dad", updated_at=T0 + 20, created_at=T0 + 3)],
+                        appointments=[dict(a, title="Vaccines", start=T0 + 48 * HOUR, location="Clinic", updated_at=T0 + 20)])
+        self.assertEqual(self.counts(out), (0, 1, 1, 0, []))
+        got = self.row("entries", e["id"])
+        self.assertEqual((got["type"], got["start"], got["end"], got["data"], got["note"], got["created_by"], got["updated_at"]),
+                         ("diaper", T0 + 7, T0 + 7, '{"kind": "wet"}', "new", "Dad", T0 + 20))
+        self.assertEqual(got["created_at"], T0)  # when it was made never changes
+        got = self.row("appointments", a["id"])
+        self.assertEqual((got["title"], got["start"], got["location"], got["updated_at"]),
+                         ("Vaccines", T0 + 48 * HOUR, "Clinic", T0 + 20))
+        # a phone keeps 0 for a time it never had: that is no time, not a mistake
+        z = self.entry(b, start=T0 + 30, end=T0 + 30, created_at=0, updated_at=0)
+        self.assertEqual(self.counts(self.send(babies=[dict(b, created_at=0, changed=False)], entries=[z])), (0, 1, 0, 0, []))
+        self.assertEqual(self.row("entries", z["id"])["created_at"], self.row("entries", z["id"])["updated_at"])
+        self.assertGreater(self.row("entries", z["id"])["created_at"], 0)
+        self.assertEqual(self.counts(self.send(entries=[z])), (0, 0, 0, 1, []))
+        # the same moment: the phone's version is taken
+        self.assertEqual(self.send(entries=[dict(e, note="same moment", updated_at=T0 + 20)])["entries"], 1)
+        self.assertEqual(self.row("entries", e["id"])["note"], "same moment")
+        # changed here since (in Home Assistant): the phone's copy no longer replaces it
+        here = self.row("entries", e["id"])["id"]
+        self.assertEqual(call("PUT", f"/api/entries/{here}", {"note": "edited here"})[0], 200)
+        self.assertEqual(self.send(entries=[dict(e, note="same moment", updated_at=T0 + 20)])["kept"], 1)
+        self.assertEqual(self.row("entries", e["id"])["note"], "edited here")
+
+    def test_a_delete_arrives_and_a_restore_brings_the_entry_back(self):
+        b = self.baby()
+        e = self.entry(b, type="feed", data={"method": "bottle", "amount": 60})
+        self.send(babies=[b], entries=[e])
+        here = self.row("babies", b["id"])["id"]
+        listed = lambda extra="": [r["uid"] for r in call("GET", f"/api/entries?baby_id={here}{extra}")[2]]  # noqa: E731
+        self.assertEqual(listed(), [e["id"]])
+        gone_at = server.now_ms()
+        self.assertEqual(self.send(entries=[dict(e, deleted_at=gone_at, updated_at=T0 + 1)])["entries"], 1)
+        self.assertEqual((listed(), listed("&deleted=1")), ([], [e["id"]]))
+        self.assertIsNone(call("GET", f"/api/state?baby_id={here}")[2]["last"]["bottle"])
+        self.assertEqual(self.send(entries=[dict(e, updated_at=T0 + 2)])["entries"], 1)
+        self.assertEqual((listed(), listed("&deleted=1")), ([e["id"]], []))
+        self.assertEqual(server.q("SELECT COUNT(*) AS n FROM entries WHERE baby_id=?", (here,), one=True)["n"], 1)
+
+    def test_a_baby_is_only_changed_when_the_phone_says_it_changed(self):
+        b = self.baby(birth="2026-03-14", settings={"naps": 2})
+        self.send(babies=[b])
+        here = self.row("babies", b["id"])["id"]
+        call("PUT", f"/api/schedule/{here}", {"bath": "18:00"})
+        later = dict(b, name=b["name"] + " Jr", birth=None, settings={"naps": 4}, deleted_at=server.now_ms())
+        # sent along so that its entries can be placed: nothing about it is touched
+        out = self.send(babies=[dict(later, changed=False)], entries=[self.entry(b)])
+        self.assertEqual(self.counts(out), (0, 1, 0, 0, []))
+        got = self.row("babies", b["id"])
+        self.assertEqual((got["name"], got["birth"], got["settings"], got["deleted_at"]),
+                         (b["name"], "2026-03-14", '{"naps": 2, "bath": "18:00"}', None))
+        # changed: renamed, and deleted on the phone
+        self.assertEqual(self.send(babies=[later])["babies"], 1)
+        got = self.row("babies", b["id"])
+        self.assertEqual((got["name"], got["birth"], got["settings"], got["deleted_at"], got["created_at"]),
+                         (later["name"], None, '{"naps": 4}', later["deleted_at"], T0))
+        self.assertIn(here, [d["id"] for d in call("GET", "/api/state")[2]["deleted_babies"]])
+        # entries for a deleted baby are still stored, for when it is brought back
+        self.assertEqual(self.send(entries=[self.entry(b, start=T0 + 1, end=T0 + 1)])["entries"], 1)
+        self.assertEqual(self.send(babies=[dict(later, deleted_at=None)])["babies"], 1)
+        self.assertEqual(len(call("GET", f"/api/entries?baby_id={here}")[2]), 2)
+        # a baby sent without settings keeps the ones it has
+        self.send(babies=[dict(later, deleted_at=None, name="Mirror plain %d" % b["id"], settings=None)])
+        self.assertEqual(self.row("babies", b["id"])["settings"], '{"naps": 4}')
+
+    def test_plan_settings_of_the_wrong_shape_are_left_out(self):
+        b = self.baby(settings={"bath": "25:99", "bedtime": ["19:30"], "rinse_after": "soon", "rinsed_at": "never",
+                                "wake_today": "early", "naps": 3, "feed_interval": "180", "solid_meals": None,
+                                "nap_min": 100000, "from_a_newer_app": {"a": [1]}})
+        self.assertEqual(self.counts(self.send(babies=[b])), (1, 0, 0, 0, []))
+        mine = [x for x in call("GET", "/api/state")[2]["babies"] if x["uid"] == b["id"]][0]
+        self.assertEqual(mine["settings"], {"naps": 3, "feed_interval": 180, "from_a_newer_app": {"a": [1]}})
+        s = sensors.Sensors(server.q, server.get_prefs, enabled=False)
+        json.dumps(s.build(), allow_nan=False)
+        # settings that are no object at all, or far too large: the baby is not stored
+        for bad in ("naps=3", [1], {"blob": "x" * 30_000}):
+            b2 = self.baby(settings=bad)
+            out = self.send(babies=[b2], entries=[self.entry(b2)])
+            self.assertEqual([(k["kind"], k["id"]) for k in out["skipped"]], [("babies", b2["id"]), ("entries", out["skipped"][1]["id"])])
+            self.assertIsNone(self.row("babies", b2["id"]))
+
+    def test_rows_copied_from_here_are_found_by_the_time_they_were_made(self):
+        one, two = new_baby("Mirror copied A"), new_baby("Mirror copied B")
+        made = lambda table, i: server.q(f"SELECT created_at FROM {table} WHERE id=?", (i,), one=True)["created_at"]  # noqa: E731
+        add = lambda **e: call("POST", "/api/entries", {"baby_id": one, "type": "note", "start": T0, **e})[2]  # noqa: E731
+        e1, e2, e3 = add(note="one"), add(note="two"), add(note="three")
+        appt = lambda title: call("POST", "/api/appointments", {"baby_id": one, "title": title, "start": T0})[2]  # noqa: E731
+        a1, a2, a3, a4 = appt("A1"), appt("A2"), appt("A3"), appt("A4")
+        count = lambda table: server.q(f"SELECT COUNT(*) AS n FROM {table}", one=True)["n"]  # noqa: E731
+        before = (count("babies"), count("entries"), count("appointments"))
+        b = {"id": self.copied(one), "name": "Mirror copied A2", "created_at": made("babies", one), "changed": True}
+        entry = lambda e, **extra: {"id": self.copied(e["id"]), "baby_id": b["id"], "type": "note", "start": T0, "end": T0,  # noqa: E731
+                                    "data": {}, "created_at": e["created_at"], "updated_at": e["updated_at"] + 1, **extra}
+        out = self.send(salt=self.SALT, babies=[
+            b,
+            # this id here now belongs to another baby than the one the phone copied
+            {"id": self.copied(two), "name": "Mirror copied C", "created_at": made("babies", two) + 1, "changed": True},
+        ], entries=[
+            entry(e1, note="one, edited on the phone"),
+            entry(e2, note="not the same row", created_at=e2["created_at"] + 1),
+        ], appointments=[
+            {"id": self.copied(a1["id"]), "baby_id": b["id"], "title": "A1 moved", "start": T0 + HOUR,
+             "created_at": a1["created_at"], "updated_at": a1["updated_at"] + 1},
+        ], gone_appointments=[
+            {"id": self.copied(a2["id"]), "created_at": a2["created_at"]},
+            {"id": self.copied(a3["id"]), "created_at": a3["created_at"] + 1},
+            self.copied(a4["id"]),  # no time it was made: not enough to remove a row
+        ])
+        self.assertEqual(self.counts(out), (2, 2, 1, 0, []))
+        self.assertEqual((count("babies"), count("entries"), count("appointments")),
+                         (before[0] + 1, before[1] + 1, before[2] - 1))
+        row = lambda table, i: dict(server.q(f"SELECT * FROM {table} WHERE id=?", (i,), one=True))  # noqa: E731
+        self.assertEqual((row("babies", one)["name"], row("babies", one)["uid"]), ("Mirror copied A2", b["id"]))
+        self.assertEqual((row("babies", two)["name"], row("babies", two)["uid"]), ("Mirror copied B", None))
+        self.assertEqual((row("entries", e1["id"])["note"], row("entries", e1["id"])["uid"]),
+                         ("one, edited on the phone", self.copied(e1["id"])))
+        self.assertEqual((row("entries", e2["id"])["note"], row("entries", e2["id"])["uid"]), ("two", None))
+        self.assertEqual(self.row("entries", self.copied(e2["id"]))["note"], "not the same row")
+        self.assertEqual((row("appointments", a1["id"])["title"], row("appointments", a1["id"])["start"]), ("A1 moved", T0 + HOUR))
+        left = [r["id"] for r in server.q("SELECT id FROM appointments WHERE baby_id=? ORDER BY id", (one,))]
+        self.assertEqual(left, [a1["id"], a3["id"], a4["id"]])
+        # without the salt (or with another phone's), an id that happens to fit means nothing
+        out = self.send(salt=self.SALT + 1, entries=[entry(e3, note="three, edited")])
+        self.assertEqual(self.counts(out), (0, 1, 0, 0, []))
+        self.assertEqual((row("entries", e3["id"])["note"], row("entries", e3["id"])["uid"]), ("three", None))
+        # the rows found this way are now known by their phone ids, salt or not
+        out = self.send(entries=[entry(e1, note="again", updated_at=e1["updated_at"] + 2)])
+        self.assertEqual(self.counts(out), (0, 1, 0, 0, []))
+        self.assertEqual(row("entries", e1["id"])["note"], "again")
+
+    def test_what_is_already_here_is_taken_over_not_doubled(self):
+        name = f"Mirror Twin {self.pid()}"
+        here = new_baby(name)
+        add = lambda **e: call("POST", "/api/entries", {"baby_id": here, **e})[2]  # noqa: E731
+        bottle = add(type="feed", start=T0, data={"method": "bottle", "amount": 120, "contents": "formula"})
+        note = add(type="note", start=T0, note="first smile")
+        a = call("POST", "/api/appointments", {"baby_id": here, "title": "Checkup", "start": T0 + HOUR})[2]
+        b = self.baby(name=name.upper(), changed=False)
+        newer = bottle["updated_at"] + 1
+        twin = self.entry(b, type="feed", data={"contents": "formula", "amount": 120, "method": "bottle"}, updated_at=newer)
+        again = dict(twin, id=self.pid())  # the phone really has two of these
+        other_note = self.entry(b, note="rolled over")
+        same_note = self.entry(b, note="first smile", updated_at=note["updated_at"] - 1)
+        out = self.send(babies=[b], entries=[twin, again, other_note, same_note],
+                        appointments=[self.appt(b, title="Checkup", start=T0 + HOUR, updated_at=a["updated_at"] + 1, notes="n")])
+        self.assertEqual(self.counts(out), (0, 3, 1, 1, []))
+        self.assertEqual(self.row("babies", b["id"])["id"], here)
+        self.assertEqual(self.row("babies", b["id"])["name"], name)  # looked up only
+        self.assertEqual(self.row("entries", twin["id"])["id"], bottle["id"])
+        self.assertEqual(self.row("entries", same_note["id"])["id"], note["id"])
+        rows = server.q("SELECT type, note FROM entries WHERE baby_id=? ORDER BY id", (here,))
+        self.assertEqual([(r["type"], r["note"]) for r in rows],
+                         [("feed", None), ("note", "first smile"), ("feed", None), ("note", "rolled over")])
+        self.assertEqual([(r["id"], r["notes"]) for r in call("GET", f"/api/appointments?baby_id={here}")[2]], [(a["id"], "n")])
+        # a baby deleted on the phone never takes over one in use here with the same name
+        name2 = f"Mirror Twin {self.pid()}"
+        live = new_baby(name2)
+        gone = self.baby(name=name2, deleted_at=server.now_ms())
+        self.assertEqual(self.send(babies=[gone])["babies"], 1)
+        self.assertNotEqual(self.row("babies", gone["id"])["id"], live)
+        self.assertIsNone(server.q("SELECT deleted_at FROM babies WHERE id=?", (live,), one=True)["deleted_at"])
+        # nor does a deleted entry: the second copy of a doubled entry, deleted on the
+        # phone, must not delete the copy that was kept here
+        kept = call("POST", "/api/entries", {"baby_id": live, "type": "diaper", "start": T0, "data": {"kind": "wet"}})[2]
+        b2 = self.baby(name=name2, changed=False)
+        double = self.entry(b2, type="diaper", data={"kind": "wet"}, deleted_at=server.now_ms(), updated_at=server.now_ms())
+        self.assertEqual(self.send(babies=[b2], entries=[double])["entries"], 1)
+        self.assertNotEqual(self.row("entries", double["id"])["id"], kept["id"])
+        self.assertEqual([e["id"] for e in call("GET", f"/api/entries?baby_id={live}")[2]], [kept["id"]])
+
+    def test_a_row_that_fails_its_checks_is_skipped_and_the_rest_stored(self):
+        b = self.baby()
+        good = self.entry(b, type="diaper", data={"kind": "wet"})
+        bad = [self.entry(b, type="cake"),
+               self.entry(b, type="feed", data={"method": "bottle", "amount": "lots"}),
+               self.entry(b, start=T0 // 1000),
+               self.entry(b, end=T0 - 1),
+               self.entry(b, created_by=["Mum"]),
+               self.entry(b, updated_at="yesterday"),
+               self.entry(b, deleted_at=5)]
+        stray = self.entry({"id": self.pid()})
+        odd = self.baby(name="  ")
+        bad_appt = [self.appt(b, title=""), self.appt(b, start="soon"), self.appt(odd)]
+        out = self.send(babies=[b, odd, "a baby", dict(self.baby(), id=0)],
+                        entries=[bad[0], good, *bad[1:], stray, 5, dict(good, id="7"), dict(good, id=2 ** 53), dict(good, id=1.5),
+                                 dict(self.entry(b), baby_id="x")],
+                        appointments=[self.appt(b), *bad_appt])
+        self.assertEqual(self.counts(out)[:4], (1, 1, 1, 0))
+        self.assertEqual([(k["kind"], k["id"]) for k in out["skipped"] if k["kind"] == "babies"],
+                         [("babies", None), ("babies", None), ("babies", odd["id"])])
+        errors = {k["id"]: k["error"] for k in out["skipped"] if k["id"]}
+        self.assertEqual([errors[e["id"]] for e in bad], [
+            "invalid type", "amount must be a number between 0 and 5000", "start must be a time in milliseconds",
+            "end is before start", "created_by must be text", "updated_at must be an integer",
+            "deleted_at must be a time in milliseconds"])
+        self.assertEqual((errors[stray["id"]], errors[odd["id"]]), ("unknown baby", "name is required"))
+        self.assertEqual([errors[a["id"]] for a in bad_appt],
+                         ["title is required", "start must be an integer", "unknown baby"])
+        self.assertEqual(len([k for k in out["skipped"] if k["kind"] == "entries"]), len(bad) + 6)
+        self.assertEqual(len([k for k in out["skipped"] if k["kind"] == "entries" and k["id"] is None]), 4)
+        here = self.row("babies", b["id"])["id"]
+        self.assertEqual([r["uid"] for r in call("GET", f"/api/entries?baby_id={here}")[2]], [good["id"]])
+        self.assertEqual(len(call("GET", f"/api/appointments?baby_id={here}")[2]), 1)
+
+    def test_text_the_database_cannot_hold_costs_only_its_own_row(self):
+        b = self.baby()
+        good, broken = self.entry(b, note="fine"), self.entry(b, start=T0 + 1, end=T0 + 1)
+        a = self.appt(b)
+        body = json.dumps({"babies": [b], "entries": [dict(broken, note="HALF"), good],
+                           "appointments": [dict(a, title="HALF"), self.appt(b, title="Dentist")]})
+        # half of an emoji, as a note cut off in the middle of one arrives
+        status, _, out = call("POST", "/api/mirror", raw=body.replace("HALF", "half \\ud83d").encode())
+        self.assertEqual((status, self.counts(out)[:4]), (200, (1, 1, 1, 0)))
+        self.assertEqual(out["skipped"], [{"kind": "entries", "id": broken["id"], "error": "could not be stored"},
+                                          {"kind": "appointments", "id": a["id"], "error": "could not be stored"}])
+        self.assertEqual(self.row("entries", good["id"])["note"], "fine")
+        self.assertIsNone(self.row("entries", broken["id"]))
+        # nothing of such a row stays behind, not even its tie to a row that was already here
+        here = self.row("babies", b["id"])["id"]
+        twin = call("POST", "/api/entries", {"baby_id": here, "type": "bath", "start": T0 + 2})[2]
+        body = json.dumps({"entries": [self.entry(b, type="bath", start=T0 + 2, end=T0 + 2, created_by="HALF",
+                                                  updated_at=twin["updated_at"] + 1)]})
+        status, _, out = call("POST", "/api/mirror", raw=body.replace("HALF", "half \\ud83d").encode())
+        self.assertEqual((status, self.counts(out)[:4], len(out["skipped"])), (200, (0, 0, 0, 0), 1))
+        after = server.q("SELECT uid, created_by, updated_at FROM entries WHERE id=?", (twin["id"],), one=True)
+        self.assertEqual(tuple(after), (None, twin["created_by"], twin["updated_at"]))
+
+    def test_an_appointment_deleted_on_a_phone_is_removed(self):
+        b = self.baby()
+        keep, drop = self.appt(b, title="Keep"), self.appt(b, title="Drop")
+        self.send(babies=[b], appointments=[keep, drop])
+        out = self.send(gone_appointments=[drop["id"], self.pid()])  # one never sent here is nothing to remove
+        self.assertEqual(self.counts(out), (0, 0, 0, 0, []))
+        self.assertIsNone(self.row("appointments", drop["id"]))
+        self.assertEqual(self.row("appointments", keep["id"])["title"], "Keep")
+        self.assertEqual(self.counts(self.send(gone_appointments=[drop["id"]])), (0, 0, 0, 0, []))
+        # sent and deleted in one batch: gone
+        both = self.appt(b, title="Both")
+        self.send(appointments=[both], gone_appointments=[both["id"]])
+        self.assertIsNone(self.row("appointments", both["id"]))
+
+    def test_household_settings_and_foods_arrive_and_bad_ones_are_skipped(self):
+        was = server.get_prefs()
+        self.addCleanup(server.x, "DELETE FROM settings WHERE key='foods'")
+        self.addCleanup(call, "PUT", "/api/prefs", {"volume": was["volume"], "pet_name": was.get("pet_name", ""),
+                                                   "formula_kcal_oz": was["formula_kcal_oz"]})
+        other = "ml" if was["volume"] == "oz" else "oz"
+        foods = [{"id": "m1", "name": "Mango\n", "unit": "tbsp", "kcal": "10"}]
+        out = self.send(prefs={"volume": other, "pet_name": "Rex", "formula_kcal_oz": 22}, foods=foods)
+        self.assertEqual(self.counts(out), (0, 0, 0, 0, []))
+        state = call("GET", "/api/state")[2]
+        self.assertEqual((state["prefs"]["volume"], state["prefs"]["pet_name"], state["prefs"]["formula_kcal_oz"]),
+                         (other, "Rex", 22))
+        self.assertEqual(state["prefs"]["weight"], was["weight"])  # what wasn't sent stays
+        self.assertEqual(state["foods"], [{"id": "m1", "name": "Mango", "unit": "tbsp", "kcal": 10}])
+        # the same checks as the Settings screen; one failing takes nothing else with it
+        b = self.baby()
+        out = self.send(babies=[b], prefs={"volume": was["volume"], "formula_kcal_oz": 99}, foods=[{"name": "x", "unit": "tbsp"}])
+        self.assertEqual(self.counts(out)[:4], (1, 0, 0, 0))
+        self.assertEqual(out["skipped"], [{"kind": "foods", "id": None, "error": "x: calories must be a number"},
+                                          {"kind": "prefs", "id": None, "error": "formula_kcal_oz should be between 5 and 40"}])
+        for prefs, foods in (("ml", "all of them"), ([1], {"name": "x"})):
+            self.assertEqual([k["kind"] for k in self.send(prefs=prefs, foods=foods)["skipped"]], ["foods", "prefs"])
+        state = call("GET", "/api/state")[2]
+        self.assertEqual((state["prefs"]["volume"], state["prefs"]["formula_kcal_oz"], len(state["foods"])), (other, 22, 1))
+        self.assertEqual(call("PUT", "/api/prefs", {"formula_kcal_oz": 99})[0], 400)
+        self.assertEqual(call("PUT", "/api/foods", {"foods": [{"name": "x", "unit": "tbsp"}]})[0], 400)
+
+    def test_limits_and_malformed_batches(self):
+        b = self.baby()
+        for bad in ({"entries": {}}, {"babies": "all"}, {"appointments": 5}, {"gone_appointments": {"id": 1}},
+                    {"babies": [{}] * 51}, {"entries": [{}] * 1001}, {"appointments": [{}] * 1001},
+                    {"gone_appointments": [1] * 1001},
+                    {"gone_appointments": [0]}, {"gone_appointments": [2 ** 53]}, {"gone_appointments": ["5"]},
+                    {"gone_appointments": [1.5]}, {"gone_appointments": [True]}, {"gone_appointments": [None]},
+                    {"gone_appointments": [{"id": 5, "created_at": "then"}]}, {"gone_appointments": [{"created_at": T0}]},
+                    {"salt": 0}, {"salt": 2 ** 20}, {"salt": "7"}, {"salt": 1.5}, {"salt": True}):
+            status, _, out = call("POST", "/api/mirror", {"babies": [b], **bad})
+            self.assertEqual(status, 400, bad if len(str(bad)) < 80 else list(bad))
+            self.assertIn("error", out)
+        self.assertIsNone(self.row("babies", b["id"]))  # a refused batch stores nothing
+        self.assertEqual(call("POST", "/api/mirror", raw=b"[1]")[0], 400)
+        self.assertEqual(call("POST", "/api/mirror", raw=b"{not json")[0], 400)
+        self.assertEqual(call("POST", "/api/mirror", raw=b" " * 4_000_001)[0], 413)
+        self.assertEqual(call("GET", "/api/mirror")[0], 404)
+        # as much as is allowed goes through (larger than other requests may be)
+        out = self.send(babies=[{}] * 50, entries=[{}] * 1000, appointments=[{}] * 1000,
+                        gone_appointments=[1] * 1000, salt=2 ** 20 - 1)
+        self.assertEqual((self.counts(out)[:4], len(out["skipped"])), ((0, 0, 0, 0), 2050))
+        status, _, out = call("POST", "/api/mirror", raw=b'{"entries": []' + b" " * 2_000_000 + b"}")
+        self.assertEqual((status, out["ok"]), (200, True))
+        self.assertEqual(self.counts(self.send()), (0, 0, 0, 0, []))
+        self.assertEqual(self.counts(self.send(babies=None, entries=None, prefs=None, foods=None, salt=None)), (0, 0, 0, 0, []))
+
+    def test_a_batch_is_stored_whole_or_not_at_all(self):
+        b = self.baby()
+        batch = dict(babies=[b], entries=[self.entry(b)], appointments=[self.appt(b)], prefs={"pet_name": "Rex"})
+        before = self.everything()
+        real = server.merge_prefs
+        server.merge_prefs = lambda *a: 1 / 0  # something goes wrong after the rows went in
+        try:
+            status, _, out = call("POST", "/api/mirror", batch)
+        finally:
+            server.merge_prefs = real
+        self.assertEqual((status, out), (500, {"error": "internal error"}))
+        self.assertEqual(self.everything(), before)
+        self.assertEqual(call("GET", "/api/health")[0], 200)
+        self.addCleanup(call, "PUT", "/api/prefs", {"pet_name": server.get_prefs().get("pet_name", "")})
+        self.assertEqual(self.counts(self.send(**batch)), (1, 1, 1, 0, []))  # and the phone's next try goes in
+
+    def test_an_older_database_gets_the_new_column_and_rows_are_found_by_it(self):
+        for table in ("babies", "entries", "appointments"):
+            self.assertIn("uid", [r[1] for r in server._db.execute(f"PRAGMA table_info({table})")])
+            plan = " ".join(r[3] for r in server._db.execute(f"EXPLAIN QUERY PLAN SELECT * FROM {table} WHERE uid=?", (1,)))
+            self.assertIn(f"ux_{table}_uid", plan)
+        # rows made here have none, and any number of them can be without
+        one, two = new_baby("Mirror none A"), new_baby("Mirror none B")
+        self.assertEqual([x["uid"] for x in call("GET", "/api/state")[2]["babies"] if x["id"] in (one, two)], [None, None])
+        with self.assertRaises(server.sqlite3.IntegrityError):
+            b = self.baby()
+            self.send(babies=[b])
+            server.x("UPDATE babies SET uid=? WHERE id=?", (b["id"], one))
+
+    @unittest.skipUnless(shutil.which("openssl"), "needs the openssl command for a test certificate")
+    def test_a_paired_phone_sends_its_log_under_the_names_on_the_rows(self):
+        direct.GUARD.fails.clear()
+        direct.GUARD.blocked.clear()
+        b = self.baby()
+        e = self.entry(b, created_by="Grandma")
+        self.assertEqual(call("POST", "/api/mirror", {"babies": [b], "entries": [e]}, tls=True)[0], 401)
+        direct.GUARD.fails.clear()
+        auth = {"Authorization": "Bearer " + pair("Phone for mirror test")["token"]}
+        status, _, out = call("POST", "/api/mirror", {"babies": [b], "entries": [e]}, headers=auth, tls=True)
+        self.assertEqual((status, self.counts(out)), (200, (1, 1, 0, 0, [])))
+        self.assertEqual(self.row("entries", e["id"])["created_by"], "Grandma")
+
+
 @unittest.skipUnless(shutil.which("openssl"), "needs the openssl command for a test certificate")
 class PhonePort(unittest.TestCase):
     @classmethod

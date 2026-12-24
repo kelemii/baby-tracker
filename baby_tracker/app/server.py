@@ -156,6 +156,12 @@ if "deleted_at" not in [r[1] for r in _db.execute("PRAGMA table_info(entries)")]
     _db.execute("ALTER TABLE entries ADD COLUMN deleted_at INTEGER")
 # only the deleted ones are in this index, so it stays tiny
 _db.execute("CREATE INDEX IF NOT EXISTS ix_entries_deleted ON entries(baby_id, deleted_at) WHERE deleted_at IS NOT NULL")
+for _table in ("babies", "entries", "appointments"):
+    if "uid" not in [r[1] for r in _db.execute(f"PRAGMA table_info({_table})")]:
+        # the row's id on the phones, once a phone has sent it (see POST /api/mirror)
+        _db.execute(f"ALTER TABLE {_table} ADD COLUMN uid INTEGER")
+    # no two rows are the same phone row; rows no phone has sent are not in the index
+    _db.execute(f"CREATE UNIQUE INDEX IF NOT EXISTS ux_{_table}_uid ON {_table}(uid) WHERE uid IS NOT NULL")
 _db.commit()
 
 
@@ -276,12 +282,16 @@ def get_foods():
     return foods if r and all(isinstance(f, dict) for f in foods) else DEFAULT_FOODS
 
 
-def get_prefs():
-    r = q("SELECT value FROM settings WHERE key='prefs'", one=True)
+def prefs_from(row):
+    """The household's settings from their stored row (None: nothing stored yet)."""
     prefs = dict(DEFAULT_PREFS)
-    if r:
-        prefs.update(stored_json(r["value"], {}))
+    if row:
+        prefs.update(stored_json(row["value"], {}))
     return prefs
+
+
+def get_prefs():
+    return prefs_from(q("SELECT value FROM settings WHERE key='prefs'", one=True))
 
 
 # ---------- validation ----------
@@ -428,6 +438,153 @@ def clean_entry(body, partial=False):
     return out
 
 
+def entry_key(type_, start, data, note):
+    """Two entries are the same event when type, start and details match. A note's
+    text is its whole content, so two different notes at one time are both kept."""
+    return (type_, start, json.dumps(stored_json(data, {}), sort_keys=True),
+            note if type_ == "note" else None)
+
+
+def clean_name(text):
+    """A person's or phone's name as it is stored with what they log."""
+    return CONTROL_RE.sub(" ", text).strip()[:100]
+
+
+def baby_fields(b):
+    """A baby's name and birth date from a request."""
+    name = CONTROL_RE.sub(" ", str(b.get("name") or "")).strip()[:100]
+    if not name:
+        raise BadRequest("name is required")
+    birth = str(b.get("birth") or "").strip() or None
+    if birth and not DATE_RE.fullmatch(birth):
+        raise BadRequest("birth must be a date like 2026-03-14")
+    return name, birth
+
+
+def appt_fields(b):
+    title = str(b.get("title") or "").strip()[:100]
+    if not title:
+        raise BadRequest("title is required")
+    out = {"title": title, "start": as_ms(b.get("start"), "start")}
+    for k, n in (("location", 200), ("notes", 2000)):
+        v = str(b.get(k) or "").strip()[:n]
+        out[k] = v or None
+    return out
+
+
+def merge_prefs(b, prefs):
+    """Checks the household settings in `b` and puts them into `prefs` (the ones
+    stored now), which is returned. What `b` leaves out stays as it is."""
+    allowed = {"volume": {"oz", "ml"}, "weight": {"lb", "kg"}, "length": {"in", "cm"}, "temp": {"F", "C"}}
+    for k, opts in allowed.items():
+        if isinstance(b.get(k), str) and b[k] in opts:
+            prefs[k] = b[k]
+    for k in ("formula_kcal_oz", "breastmilk_kcal_oz"):
+        if k in b:
+            try:
+                v = float(b[k])
+            except (TypeError, ValueError):
+                raise BadRequest(f"{k} must be a number")
+            if not 5 <= v <= 40:
+                raise BadRequest(f"{k} should be between 5 and 40")
+            prefs[k] = v
+    # morning pet-feeding reminder (household-wide): a time ("" turns it off), a name,
+    # and when the pet was last marked fed
+    if "pet_time" in b:
+        v = str(b["pet_time"] or "").strip()
+        if v and not TIME_RE.fullmatch(v):
+            raise BadRequest("pet_time must look like 07:30")
+        if v:
+            prefs["pet_time"] = v
+        else:
+            prefs.pop("pet_time", None)
+    if "pet_name" in b:
+        v = CONTROL_RE.sub(" ", str(b["pet_name"] or "")).strip()[:30]
+        if v:
+            prefs["pet_name"] = v
+        else:
+            prefs.pop("pet_name", None)
+    if "pet_fed_at" in b:
+        v = as_int(b["pet_fed_at"], "pet_fed_at")
+        if not 0 < v <= now_ms() + 60000:
+            raise BadRequest("pet_fed_at must not be in the future")
+        prefs["pet_fed_at"] = v
+    # a second feeding, this many hours after the first was marked fed ("" or 0: none),
+    # and when that one was marked
+    if "pet_again_hours" in b:
+        raw = b["pet_again_hours"]
+        if isinstance(raw, str):
+            raw = raw.strip()
+        if raw in (None, "", 0, "0"):
+            prefs.pop("pet_again_hours", None)
+        else:
+            try:
+                v = float(raw) if not isinstance(raw, bool) else None
+            except (TypeError, ValueError):
+                v = None
+            if v is None or v != v:
+                raise BadRequest("pet_again_hours must be a number of hours")
+            if not 1 <= v <= 23:
+                raise BadRequest("The second feeding should be 1 to 23 hours after the first")
+            prefs["pet_again_hours"] = int(v) if v == int(v) else v
+    if "pet_fed2_at" in b:
+        v = as_int(b["pet_fed2_at"], "pet_fed2_at")
+        if not 0 < v <= now_ms() + 60000:
+            raise BadRequest("pet_fed2_at must not be in the future")
+        prefs["pet_fed2_at"] = v
+    return prefs
+
+
+def clean_foods(foods):
+    """Checks the food list from a request and returns it as it is stored."""
+    if not isinstance(foods, list) or len(foods) > 500:
+        raise BadRequest("foods must be a list")
+    out = []
+    for i, f in enumerate(foods):
+        if not isinstance(f, dict):
+            raise BadRequest("each food must be an object")
+        name = CONTROL_RE.sub(" ", str(f.get("name") or "")).strip()[:60]
+        unit = f.get("unit")
+        try:
+            kcal = float(f.get("kcal"))
+        except (TypeError, ValueError):
+            raise BadRequest(f"{name or 'food'}: calories must be a number")
+        if not name or not isinstance(unit, str) or unit not in FOOD_UNITS or not 0 <= kcal <= 2000:
+            raise BadRequest(f"{name or 'food'}: needs a name, a unit and calories")
+        out.append({"id": str(f.get("id") or f"f{now_ms()}{i}")[:40], "name": name, "unit": unit, "kcal": kcal})
+    return out
+
+
+PLAN_RANGES = {"wake_window": (10, 600), "nap_min": (10, 300), "feed_interval": (60, 480),
+               "naps": (0, 6), "solid_meals": (0, 4), "rinse_after": (5, 720)}
+PLAN_KEYS = {"bedtime", "bath", "rinsed_at", "wake_today", *PLAN_RANGES}
+
+
+def clean_setting(k, v):
+    """Checks one of a baby's plan settings and returns the value to store."""
+    if k in ("bedtime", "bath"):
+        if not isinstance(v, str) or not TIME_RE.fullmatch(v):
+            raise BadRequest(f"{k} must look like 19:30")
+        return v
+    if k in PLAN_RANGES:
+        lo, hi = PLAN_RANGES[k]
+        v = as_int(v, k)
+        if not lo <= v <= hi:
+            raise BadRequest(f"{k} must be between {lo} and {hi}")
+        return v
+    if k == "rinsed_at":  # bottles marked as rinsed (ms)
+        v = as_int(v, k)
+        if not 0 < v <= now_ms() + 60000:
+            raise BadRequest("rinsed_at must not be in the future")
+        return v
+    if k == "wake_today":
+        if not (isinstance(v, dict) and TIME_RE.fullmatch(str(v.get("time")))
+                and DATE_RE.fullmatch(str(v.get("date")))):
+            raise BadRequest("wake_today needs a date and time")
+        return {"date": v["date"], "time": v["time"]}
+    raise BadRequest(f"unknown setting {k}")
+
+
 CHANGED = "Someone else just changed this. It has been updated here: check it and try again."
 
 # Everything the app can change belongs to a baby that has not been deleted.
@@ -478,6 +635,264 @@ def remove_baby(baby_id, why, before=None):
     return True
 
 
+# ---------- mirror: a phone sends its log ----------
+# The iPhone app keeps its own database. A paired phone can send what it holds,
+# so this database stays a copy of the phones'. Nothing goes the other way.
+# `uid` is a row's id on the phones.
+MAX_MIRROR_BYTES = 4_000_000
+MIRROR_LISTS = {"babies": 50, "entries": 1000, "appointments": 1000, "gone_appointments": 1000}
+PHONE_IDS = 2 ** 53  # a phone's ids are whole numbers from 1 up to (not including) this
+
+
+def phone_id(v):
+    """A row's id on the phones, or None for anything else."""
+    return v if isinstance(v, int) and not isinstance(v, bool) and 0 < v < PHONE_IDS else None
+
+
+def mirror_times(item, *names):
+    """The times of a row from a phone. A phone keeps 0 where a row it copied
+    from here had no time, so 0 is no time."""
+    return {k: as_ms(None if item.get(k) == 0 else item.get(k), k, allow_none=True) for k in names}
+
+
+def sent_by(v):
+    """Who logged a row, as the phone tells it."""
+    if v is not None and not isinstance(v, str):
+        raise BadRequest("created_by must be text")
+    return clean_name(v or "") or None
+
+
+def mirror_settings(settings):
+    """A baby's plan settings from a phone, as JSON text. A value the plan would
+    refuse is left out, so the plan and the sensors use their default for it.
+    Settings this version doesn't know are kept (a newer app may add some),
+    within the size limit."""
+    out = {}
+    for k, v in settings.items():
+        if v is None or v == "":
+            continue
+        if k in PLAN_KEYS:
+            try:
+                out[k] = clean_setting(k, v)
+            except BadRequest:
+                pass
+        else:
+            out[k] = v
+    text = json.dumps(out, allow_nan=False)
+    if len(text) > MAX_DATA_BYTES:
+        raise BadRequest("settings is too large")
+    return text
+
+
+def mirror_baby(item):
+    """A baby from a batch. What is wrong with it is kept as "error" instead of
+    raised: a baby that is already here and only looked up, so that its entries
+    can be placed, doesn't have to pass."""
+    row = {"changed": item.get("changed") is True, "created_at": None, "error": None}
+    try:
+        row.update(mirror_times(item, "created_at"))
+        name, birth = baby_fields(item)
+        settings = item.get("settings")
+        if settings is not None and not isinstance(settings, dict):
+            raise BadRequest("settings must be an object")
+        row.update(name=name, birth=birth, settings=None if settings is None else mirror_settings(settings),
+                   **mirror_times(item, "deleted_at"))
+    except BadRequest as err:
+        row["error"] = str(err)
+    return row
+
+
+def mirror_entry(item):
+    e = clean_entry({**item, "baby_id": 0})  # the baby is found when the batch is stored
+    if e.get("end") is None and e["type"] not in TIMER_TYPES:
+        e["end"] = e["start"]  # only sleep and tummy time can be running
+    return {"baby": phone_id(item.get("baby_id")), "type": e["type"], "start": e["start"], "end": e.get("end"),
+            "data": e.get("data", "{}"), "note": e.get("note"), "created_by": sent_by(item.get("created_by")),
+            **mirror_times(item, "created_at", "updated_at", "deleted_at")}
+
+
+def mirror_appt(item):
+    return {"baby": phone_id(item.get("baby_id")), **appt_fields(item), "created_by": sent_by(item.get("created_by")),
+            **mirror_times(item, "created_at", "updated_at")}
+
+
+def mirror_rows(kind, items, clean, skipped):
+    """Checks one list of a batch. Returns the rows that passed, each with the
+    phone's id for it; the others are noted in `skipped` and left out."""
+    rows = []
+    for item in items:
+        pid = phone_id(item.get("id")) if isinstance(item, dict) else None
+        try:
+            if not isinstance(item, dict):
+                raise BadRequest("each row must be an object")
+            if pid is None:
+                raise BadRequest("id must be a whole number above 0 and below 2^53")
+            rows.append(dict(clean(item), id=pid))
+        except BadRequest as err:
+            skipped.append({"kind": kind, "id": pid, "error": str(err)})
+    return rows
+
+
+def mirror_find(table, pid, salt, created_at):
+    """The row of `table` that is the phone's row `pid`: one a phone sent before,
+    or one a phone copied from here, whose phone id is then salt * 2^32 + its id
+    here. An id here can be given to a new row after its row is removed, so a
+    copied row must also have been created at the same moment; without that
+    moment it is not looked for. Called with the lock held."""
+    row = _db.execute(f"SELECT * FROM {table} WHERE uid=?", (pid,)).fetchone()
+    if row is None and salt is not None and created_at is not None and pid >> 32 == salt:
+        row = _db.execute(f"SELECT * FROM {table} WHERE id=? AND uid IS NULL AND created_at=?",
+                          (pid & 0xFFFFFFFF, created_at)).fetchone()
+        if row is not None:
+            _db.execute(f"UPDATE {table} SET uid=? WHERE id=?", (pid, row["id"]))
+    return row
+
+
+def mirror_store(batch, skipped):
+    """Stores a checked batch as one change: if the add-on stops halfway, none of
+    it is there. Rows that cannot be stored are added to `skipped`. Returns how
+    many rows were added or overwritten, and how many were left as they are
+    because the version here is newer ("kept")."""
+    salt = batch["salt"]
+    done = {"babies": 0, "entries": 0, "appointments": 0, "kept": 0}
+    baby_of = {}  # a baby's id on the phones -> its id here (None: not here)
+
+    def baby_for(pid):
+        if pid not in baby_of:  # not in this batch: one a phone sent earlier
+            r = _db.execute("SELECT id FROM babies WHERE uid=?", (pid,)).fetchone()
+            baby_of[pid] = r["id"] if r else None
+        return baby_of[pid]
+
+    def insert(table, row):
+        return _db.execute(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})",
+                           tuple(row.values())).lastrowid
+
+    def write(table, cur, new):
+        """Sets the columns of the stored row `cur` that differ. True if any did, so
+        a batch sent twice writes (and counts) nothing the second time."""
+        new = {k: v for k, v in new.items() if cur[k] != v}
+        if new:
+            _db.execute(f"UPDATE {table} SET {', '.join(f'{k}=?' for k in new)} WHERE id=?", (*new.values(), cur["id"]))
+        return bool(new)
+
+    def adopt(table, row, pid):
+        # a row that was already here turns out to be the phone's row `pid`
+        _db.execute(f"UPDATE {table} SET uid=? WHERE id=?", (pid, row["id"]))
+        return row
+
+    def baby(b):
+        cur = mirror_find("babies", b["id"], salt, b["created_at"])
+        if cur is None and not b["error"] and b["deleted_at"] is None:
+            # The same baby, added here by hand: same name, and neither deleted. A
+            # baby deleted on the phone never takes over one that is in use here.
+            for r in _db.execute("SELECT * FROM babies WHERE uid IS NULL AND deleted_at IS NULL ORDER BY id").fetchall():
+                if r["name"].strip().casefold() == b["name"].casefold():
+                    cur = adopt("babies", r, b["id"])
+                    break
+        if cur is not None:
+            baby_of[b["id"]] = cur["id"]
+            if not b["changed"]:
+                return None  # only looked up, so that its entries can be placed
+        if b["error"]:
+            return b["error"]
+        new = {"name": b["name"], "birth": b["birth"], "deleted_at": b["deleted_at"]}
+        if b["settings"] is not None:
+            new["settings"] = b["settings"]
+        if cur is None:
+            baby_of[b["id"]] = insert("babies", dict(new, settings=b["settings"] or "{}",
+                                                     created_at=b["created_at"] or now_ms(), uid=b["id"]))
+            done["babies"] += 1
+        elif write("babies", cur, new):
+            done["babies"] += 1
+        return None
+
+    def put(table, row, cur, new):
+        """Adds the phone's row, or overwrites the one here unless that is newer.
+        An existing row keeps its baby and the time it was created."""
+        baby_id = baby_for(row["baby"])
+        version = row["updated_at"] if row["updated_at"] is not None else row["created_at"]
+        if cur is None:
+            t = row["created_at"] or now_ms()
+            insert(table, dict(new, baby_id=baby_id, created_at=t, updated_at=version or t, uid=row["id"]))
+            done[table] += 1
+        elif (version or 0) < (cur["updated_at"] or 0):
+            done["kept"] += 1
+        elif write(table, cur, dict(new, updated_at=version)):
+            done[table] += 1
+
+    def entry(e):
+        baby_id = baby_for(e["baby"])
+        if baby_id is None:
+            return "unknown baby"
+        cur = mirror_find("entries", e["id"], salt, e["created_at"])
+        if cur is None and e["deleted_at"] is None:
+            # the same event, already here (logged on both, or imported on both).
+            # Not for a deleted one: someone who deleted the second copy of a
+            # doubled entry on the phone did not delete the one that was kept.
+            k = entry_key(e["type"], e["start"], e["data"], e["note"])
+            for r in _db.execute("SELECT * FROM entries WHERE baby_id=? AND type=? AND start=? AND uid IS NULL ORDER BY id",
+                                 (baby_id, e["type"], e["start"])).fetchall():
+                if entry_key(r["type"], r["start"], r["data"], r["note"]) == k:
+                    cur = adopt("entries", r, e["id"])
+                    break
+        put("entries", e, cur, {k: e[k] for k in ("type", "start", "end", "data", "note", "created_by", "deleted_at")})
+        return None
+
+    def appt(a):
+        baby_id = baby_for(a["baby"])
+        if baby_id is None:
+            return "unknown baby"
+        cur = mirror_find("appointments", a["id"], salt, a["created_at"])
+        if cur is None:
+            cur = _db.execute("SELECT * FROM appointments WHERE baby_id=? AND start=? AND title=? AND uid IS NULL "
+                              "ORDER BY id LIMIT 1", (baby_id, a["start"], a["title"])).fetchone()
+            if cur is not None:
+                adopt("appointments", cur, a["id"])
+        put("appointments", a, cur, {k: a[k] for k in ("start", "title", "location", "notes", "created_by")})
+        return None
+
+    def each(kind, rows, store):
+        for row in rows:
+            # A row the database cannot hold (text that is not valid Unicode, say)
+            # is undone on its own and reported; the rest of the batch goes in.
+            _db.execute("SAVEPOINT one_row")
+            try:
+                error = store(row)
+            except (sqlite3.IntegrityError, sqlite3.DataError, sqlite3.InterfaceError, UnicodeError, OverflowError):
+                _db.execute("ROLLBACK TO one_row")
+                error = "could not be stored"
+            _db.execute("RELEASE one_row")
+            if error:
+                skipped.append({"kind": kind, "id": row["id"], "error": error})
+
+    with _lock:
+        try:
+            _db.execute("BEGIN")
+            each("babies", batch["babies"], baby)
+            each("entries", batch["entries"], entry)
+            each("appointments", batch["appointments"], appt)
+            for pid, created_at in batch["gone_appointments"]:  # deleted on a phone
+                gone = mirror_find("appointments", pid, salt, created_at)
+                if gone is not None:
+                    _db.execute("DELETE FROM appointments WHERE id=?", (gone["id"],))
+            if batch["prefs"] is not None:
+                try:
+                    if not isinstance(batch["prefs"], dict):
+                        raise BadRequest("prefs must be an object")
+                    prefs = merge_prefs(batch["prefs"], prefs_from(
+                        _db.execute("SELECT value FROM settings WHERE key='prefs'").fetchone()))
+                    _db.execute("INSERT OR REPLACE INTO settings (key,value) VALUES ('prefs',?)", (json.dumps(prefs),))
+                except BadRequest as err:
+                    skipped.append({"kind": "prefs", "id": None, "error": str(err)})
+            if batch["foods"] is not None:
+                _db.execute("INSERT OR REPLACE INTO settings (key,value) VALUES ('foods',?)", (json.dumps(batch["foods"]),))
+            _db.commit()
+        except Exception:
+            _db.rollback()
+            raise
+    return done
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "BabyTracker"
     sys_version = ""
@@ -495,7 +910,7 @@ class Handler(BaseHTTPRequestHandler):
         """Who is logging: the Home Assistant user, as told by the ingress proxy."""
         name = (self.headers.get("X-Remote-User-Display-Name")
                 or self.headers.get("X-Remote-User-Name") or "")
-        return CONTROL_RE.sub(" ", name).strip()[:100]
+        return clean_name(name)
 
     def send_response(self, code, message=None):
         self.started = True
@@ -789,13 +1204,6 @@ class Handler(BaseHTTPRequestHandler):
         items = b.get("entries")
         if not isinstance(items, list) or len(items) > MAX_IMPORT_ENTRIES:
             raise BadRequest(f"entries must be a list of at most {MAX_IMPORT_ENTRIES}")
-
-        # Two entries are the same event when type, start and details match. A note's
-        # text is its whole content, so two different notes at one time are both kept.
-        def key(type_, start, data, note):
-            return (type_, start, json.dumps(stored_json(data, {}), sort_keys=True),
-                    note if type_ == "note" else None)
-
         rows, errors, dupes = [], [], 0
         t = now_ms()
         who = (self.user() + " (import)").strip()
@@ -819,11 +1227,11 @@ class Handler(BaseHTTPRequestHandler):
             # stored entries within the file's own span of time need to be read
             seen = set()
             if cleaned:
-                seen = {key(r["type"], r["start"], r["data"], r["note"]) for r in
+                seen = {entry_key(r["type"], r["start"], r["data"], r["note"]) for r in
                         q(f"SELECT type,start,data,note FROM entries WHERE baby_id=? AND start BETWEEN ? AND ? AND {KEPT}",
                           (baby_id, min(e["start"] for e in cleaned), max(e["start"] for e in cleaned)))}
             for e in cleaned:
-                k = key(e["type"], e["start"], e.get("data", "{}"), e.get("note"))
+                k = entry_key(e["type"], e["start"], e.get("data", "{}"), e.get("note"))
                 if k in seen:
                     dupes += 1
                     continue
@@ -896,24 +1304,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": "This entry can no longer be brought back"}, 404)
         self.send_json(entry_dict(r))
 
-    def _baby_fields(self):
-        b = self.body()
-        name = CONTROL_RE.sub(" ", str(b.get("name") or "")).strip()[:100]
-        if not name:
-            raise BadRequest("name is required")
-        birth = str(b.get("birth") or "").strip() or None
-        if birth and not DATE_RE.fullmatch(birth):
-            raise BadRequest("birth must be a date like 2026-03-14")
-        return name, birth
-
     def api_post_babies(self, p):
-        name, birth = self._baby_fields()
+        name, birth = baby_fields(self.body())
         new_id = x("INSERT INTO babies (name,birth,created_at) VALUES (?,?,?)", (name, birth, now_ms()))
         self.send_json(baby_dict(q("SELECT * FROM babies WHERE id=?", (new_id,), one=True)), 201)
 
     def api_put_babies(self, p, baby_id):
         baby_id = as_int(baby_id, "id")
-        name, birth = self._baby_fields()
+        name, birth = baby_fields(self.body())
         if not baby_exists(baby_id):
             return self.send_json({"error": "not found"}, 404)
         x("UPDATE babies SET name=?, birth=? WHERE id=?", (name, birth, baby_id))
@@ -961,84 +1359,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_put_prefs(self, p):
         b = self.body()
-        prefs = get_prefs()
-        allowed = {"volume": {"oz", "ml"}, "weight": {"lb", "kg"}, "length": {"in", "cm"}, "temp": {"F", "C"}}
-        for k, opts in allowed.items():
-            if isinstance(b.get(k), str) and b[k] in opts:
-                prefs[k] = b[k]
-        for k in ("formula_kcal_oz", "breastmilk_kcal_oz"):
-            if k in b:
-                try:
-                    v = float(b[k])
-                except (TypeError, ValueError):
-                    raise BadRequest(f"{k} must be a number")
-                if not 5 <= v <= 40:
-                    raise BadRequest(f"{k} should be between 5 and 40")
-                prefs[k] = v
-        # morning pet-feeding reminder (household-wide): a time ("" turns it off), a name,
-        # and when the pet was last marked fed
-        if "pet_time" in b:
-            v = str(b["pet_time"] or "").strip()
-            if v and not TIME_RE.fullmatch(v):
-                raise BadRequest("pet_time must look like 07:30")
-            if v:
-                prefs["pet_time"] = v
-            else:
-                prefs.pop("pet_time", None)
-        if "pet_name" in b:
-            v = CONTROL_RE.sub(" ", str(b["pet_name"] or "")).strip()[:30]
-            if v:
-                prefs["pet_name"] = v
-            else:
-                prefs.pop("pet_name", None)
-        if "pet_fed_at" in b:
-            v = as_int(b["pet_fed_at"], "pet_fed_at")
-            if not 0 < v <= now_ms() + 60000:
-                raise BadRequest("pet_fed_at must not be in the future")
-            prefs["pet_fed_at"] = v
-        # a second feeding, this many hours after the first was marked fed ("" or 0: none),
-        # and when that one was marked
-        if "pet_again_hours" in b:
-            raw = b["pet_again_hours"]
-            if isinstance(raw, str):
-                raw = raw.strip()
-            if raw in (None, "", 0, "0"):
-                prefs.pop("pet_again_hours", None)
-            else:
-                try:
-                    v = float(raw) if not isinstance(raw, bool) else None
-                except (TypeError, ValueError):
-                    v = None
-                if v is None or v != v:
-                    raise BadRequest("pet_again_hours must be a number of hours")
-                if not 1 <= v <= 23:
-                    raise BadRequest("The second feeding should be 1 to 23 hours after the first")
-                prefs["pet_again_hours"] = int(v) if v == int(v) else v
-        if "pet_fed2_at" in b:
-            v = as_int(b["pet_fed2_at"], "pet_fed2_at")
-            if not 0 < v <= now_ms() + 60000:
-                raise BadRequest("pet_fed2_at must not be in the future")
-            prefs["pet_fed2_at"] = v
+        prefs = merge_prefs(b, get_prefs())
         x("INSERT OR REPLACE INTO settings (key,value) VALUES ('prefs',?)", (json.dumps(prefs),))
         self.send_json(prefs)
 
     def api_put_foods(self, p):
-        foods = self.body().get("foods")
-        if not isinstance(foods, list) or len(foods) > 500:
-            raise BadRequest("foods must be a list")
-        out = []
-        for i, f in enumerate(foods):
-            if not isinstance(f, dict):
-                raise BadRequest("each food must be an object")
-            name = CONTROL_RE.sub(" ", str(f.get("name") or "")).strip()[:60]
-            unit = f.get("unit")
-            try:
-                kcal = float(f.get("kcal"))
-            except (TypeError, ValueError):
-                raise BadRequest(f"{name or 'food'}: calories must be a number")
-            if not name or not isinstance(unit, str) or unit not in FOOD_UNITS or not 0 <= kcal <= 2000:
-                raise BadRequest(f"{name or 'food'}: needs a name, a unit and calories")
-            out.append({"id": str(f.get("id") or f"f{now_ms()}{i}")[:40], "name": name, "unit": unit, "kcal": kcal})
+        out = clean_foods(self.body().get("foods"))
         x("INSERT OR REPLACE INTO settings (key,value) VALUES ('foods',?)", (json.dumps(out),))
         self.send_json(out)
 
@@ -1050,47 +1376,15 @@ class Handler(BaseHTTPRequestHandler):
         if r is None:
             return self.send_json({"error": "not found"}, 404)
         cur = stored_json(r["settings"], {})
-        ranges = {"wake_window": (10, 600), "nap_min": (10, 300), "feed_interval": (60, 480),
-                  "naps": (0, 6), "solid_meals": (0, 4), "rinse_after": (5, 720)}
         for k, v in b.items():
             if v is None or v == "":
                 cur.pop(k, None)
-            elif k in ("bedtime", "bath"):
-                if not isinstance(v, str) or not TIME_RE.fullmatch(v):
-                    raise BadRequest(f"{k} must look like 19:30")
-                cur[k] = v
-            elif k in ranges:
-                lo, hi = ranges[k]
-                v = as_int(v, k)
-                if not lo <= v <= hi:
-                    raise BadRequest(f"{k} must be between {lo} and {hi}")
-                cur[k] = v
-            elif k == "rinsed_at":  # bottles marked as rinsed (ms)
-                v = as_int(v, k)
-                if not 0 < v <= now_ms() + 60000:
-                    raise BadRequest("rinsed_at must not be in the future")
-                cur[k] = v
-            elif k == "wake_today":
-                if not (isinstance(v, dict) and TIME_RE.fullmatch(str(v.get("time")))
-                        and DATE_RE.fullmatch(str(v.get("date")))):
-                    raise BadRequest("wake_today needs a date and time")
-                cur[k] = {"date": v["date"], "time": v["time"]}
             else:
-                raise BadRequest(f"unknown setting {k}")
+                cur[k] = clean_setting(k, v)
         x("UPDATE babies SET settings=? WHERE id=?", (json.dumps(cur), baby_id))
         self.send_json(cur)
 
     # ---------- appointments ----------
-    def _appt_fields(self, b):
-        title = str(b.get("title") or "").strip()[:100]
-        if not title:
-            raise BadRequest("title is required")
-        out = {"title": title, "start": as_ms(b.get("start"), "start")}
-        for k, n in (("location", 200), ("notes", 2000)):
-            v = str(b.get(k) or "").strip()[:n]
-            out[k] = v or None
-        return out
-
     def api_get_appointments(self, p):
         baby_id = as_int(p.get("baby_id"), "baby_id")
         self.send_json([dict(r) for r in q(
@@ -1101,7 +1395,7 @@ class Handler(BaseHTTPRequestHandler):
         baby_id = as_int(b.get("baby_id"), "baby_id")
         if not baby_exists(baby_id):
             raise BadRequest("unknown baby")
-        a = self._appt_fields(b)
+        a = appt_fields(b)
         t = now_ms()
         new_id = x("INSERT INTO appointments (baby_id,start,title,location,notes,created_by,created_at,updated_at) "
                    "VALUES (?,?,?,?,?,?,?,?)",
@@ -1110,7 +1404,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def api_put_appointments(self, p, appt_id):
         appt_id = as_int(appt_id, "id")
-        a = self._appt_fields(self.body())
+        a = appt_fields(self.body())
         if not q(f"SELECT id FROM appointments WHERE id=? AND {LIVE}", (appt_id,), one=True):
             return self.send_json({"error": "not found"}, 404)
         x("UPDATE appointments SET start=?, title=?, location=?, notes=?, updated_at=? WHERE id=?",
@@ -1120,6 +1414,43 @@ class Handler(BaseHTTPRequestHandler):
     def api_delete_appointments(self, p, appt_id):
         x(f"DELETE FROM appointments WHERE id=? AND {LIVE}", (as_int(appt_id, "id"),))
         self.send_json({"ok": True})
+
+    # ---------- mirror ----------
+    def api_post_mirror(self, p):
+        """A phone sends what it holds (see "mirror" above). Each row carries the
+        phone's id for it, so a batch sent twice, or the same change sent by two
+        phones, lands on the same row. A row that fails its checks is left out and
+        reported in "skipped"; the rest is stored. Babies and entries are never
+        removed here: a delete arrives as deleted_at, like one made in the app."""
+        b = self.body(limit=MAX_MIRROR_BYTES)
+        salt = b.get("salt")
+        if salt is not None and (phone_id(salt) is None or salt >= 2 ** 20):
+            raise BadRequest("salt must be a whole number above 0 and below 2^20")
+        lists = {}
+        for name, most in MIRROR_LISTS.items():
+            lists[name] = [] if b.get(name) is None else b[name]
+            if not isinstance(lists[name], list) or len(lists[name]) > most:
+                raise BadRequest(f"{name} must be a list of at most {most}")
+        gone = []
+        for g in lists["gone_appointments"]:
+            # the phone's id, or {"id", "created_at"} for one that was copied from here
+            pid = phone_id(g.get("id") if isinstance(g, dict) else g)
+            if pid is None:
+                raise BadRequest("gone_appointments must be ids")
+            gone.append((pid, mirror_times(g, "created_at")["created_at"] if isinstance(g, dict) else None))
+        skipped = []
+        batch = {"salt": salt, "gone_appointments": gone, "prefs": b.get("prefs"), "foods": None,
+                 "babies": mirror_rows("babies", lists["babies"], mirror_baby, skipped),
+                 "entries": mirror_rows("entries", lists["entries"], mirror_entry, skipped),
+                 "appointments": mirror_rows("appointments", lists["appointments"], mirror_appt, skipped)}
+        if b.get("foods") is not None:
+            try:
+                batch["foods"] = clean_foods(b["foods"])
+            except BadRequest as err:
+                skipped.append({"kind": "foods", "id": None, "error": str(err)})
+        with _import_lock:  # not in the middle of an import, which could then add an entry twice
+            done = mirror_store(batch, skipped)
+        self.send_json({"ok": True, **done, "skipped": skipped})
 
     def api_get_export_csv(self, p):
         baby_id = as_int(p.get("baby_id"), "baby_id")

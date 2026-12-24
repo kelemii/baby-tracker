@@ -462,6 +462,12 @@ final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
             case "setName" where localScheme != nil:
                 AppMode.userName = body["name"] as? String ?? ""
                 replyHandler(true, nil)
+            case "setMirror" where localScheme != nil:
+                ServerMirror.shared.setOn(body["on"] as? Bool ?? false)
+                replyHandler(ServerMirror.state, nil)
+            case "mirrorNow" where localScheme != nil:
+                await ServerMirror.shared.run()
+                replyHandler(ServerMirror.state, nil)
             case "caps":
                 // what this build can do, so the page can offer it (older builds answer "unknown message")
                 replyHandler(["camera": true], nil)

@@ -35,6 +35,13 @@ struct ServerConfig: Equatable {
 
     /// The page to open: the server root with a trailing slash.
     var homeURL: URL { URL(string: url.absoluteString + "/")! }
+
+    /// A number that stands for this server (1 ..< 2^20) in the ids of what was
+    /// copied from it: the same on every phone and every time.
+    var salt: Int64 {
+        let digest = SHA256.hash(data: Data((pin ?? url.absoluteString).utf8))
+        return digest.prefix(4).reduce(Int64(0)) { ($0 << 8) | Int64($1) } % ((1 << 20) - 1) + 1
+    }
 }
 
 /// Keeps the config in the Keychain (this device only, never in backups), in a

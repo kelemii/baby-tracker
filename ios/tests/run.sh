@@ -6,5 +6,6 @@ cd "$(dirname "$0")/.."
 out="$(mktemp -d)"
 xcrun swiftc -o "$out/test" Shared/AppMode.swift BabyTracker/Local/LocalStore.swift \
     BabyTracker/Local/LocalAPI.swift BabyTracker/Local/SyncSchema.swift BabyTracker/Local/SyncStore.swift \
-    BabyTracker/Local/ImportStore.swift BabyTracker/Local/Backup.swift tests/main.swift
+    BabyTracker/Local/ImportStore.swift BabyTracker/Local/Backup.swift \
+    Shared/ServerConfig.swift BabyTracker/Local/ServerMirror.swift tests/main.swift
 NAPLET_DB="$out/test.sqlite" "$out/test"

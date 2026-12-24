@@ -14,12 +14,21 @@ function sharingCard() {
       <label class="settings-row"><span>Your name<div class="muted">Shown to others on what you log</div></span>
         <input type="text" class="mini name-in" id="myName" value="${esc(S.myName)}" placeholder="Your name" maxlength="40"></label></div>`;
 }
+// Settings, "Data and backups": the iPhone app can send its own server a copy of
+// every change, whenever it can reach it (at home, or away with the VPN on).
+function mirrorRow() {
+  const sv = S.server;
+  if (!sv) return '';
+  if (!sv.host) return `<div class="settings-row"><span>Keep my server up to date<div class="muted">To connect, open Baby in Home Assistant on this iPhone, create a setup link under Settings, Phone app, and open it in Naplet.</div></span></div>`;
+  return `<label class="settings-row"><span>Keep my server up to date<div class="muted">${esc(sv.on ? sv.status || 'On' : `Sends every change to ${sv.host} when this iPhone can reach it`)}</div></span>
+      <input type="checkbox" class="switch" role="switch" id="mirrorOn" ${sv.on ? 'checked' : ''}></label>`;
+}
 // Settings, "Data and backups": where the iPhone app keeps the log.
 function phoneDataRows() {
   if (S.local) return `<div class="settings-row"><span>Stored on this iPhone<div class="muted">${esc(S.sync)}</div></span>
       <button class="btn small" id="leaveLocal">Own server</button></div>
       <div class="settings-row"><span>Copy my server's log<div class="muted">Brings children, history, appointments and settings onto this iPhone. The server isn't changed.</div></span>
-      <button class="btn small" id="importServer">Copy</button></div>`;
+      <button class="btn small" id="importServer">Copy</button></div>${mirrorRow()}`;
   if (S.direct && native()) return `<div class="settings-row"><span>Use Naplet on this iPhone<div class="muted">Keeps the log on this iPhone and in iCloud. Your server's log is not changed.</div></span>
       <button class="btn small" id="useLocal">Switch</button></div>`;
   return '';

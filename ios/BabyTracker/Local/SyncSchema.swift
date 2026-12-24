@@ -50,8 +50,56 @@ enum SyncSchema {
         try tx.addColumn("sync_zones", "addonly", "INTEGER NOT NULL DEFAULT 0")
         // what iCloud last held for the record, to tell which side changed what
         try tx.addColumn("sync_meta", "base", "TEXT")
+        try installMirror(tx)
         // data logged before sync existed gets uploaded too
         if first { try markAll(tx) }
+    }
+
+    // MARK: the list of changes for the person's own server (see ServerMirror)
+
+    /// kind, table, id column, and which rows count
+    static let mirrored: [(kind: String, table: String, id: String, only: String)] = [
+        ("b", "babies", "id", ""),
+        ("e", "entries", "id", ""),
+        ("a", "appointments", "id", ""),
+        ("s", "settings", "key", " AND NEW.key IN ('prefs', 'foods')"),
+    ]
+
+    /// Unlike the iCloud list above, this one also notes what arrives from
+    /// iCloud: the server should hear what every phone logged, from whichever
+    /// phone gets home first. Nothing is noted while the switch is off.
+    ///
+    /// A row that disappears is not noted. Entries and children are deleted by
+    /// marking them (deleted_at), which is a change like any other; a row that
+    /// vanishes outright may mean a shared log was taken away from this phone,
+    /// and that must never empty the server. The one thing deleted outright by
+    /// a person is an appointment: see `mirrorGone`.
+    static func installMirror(_ tx: LocalStore.Tx) throws {
+        var sql = """
+            CREATE TABLE IF NOT EXISTS mirror_flags (id INTEGER PRIMARY KEY CHECK (id = 1), enabled INTEGER NOT NULL);
+            INSERT OR IGNORE INTO mirror_flags VALUES (1, 0);
+            CREATE TABLE IF NOT EXISTS mirror_outbox (seq INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, id NOT NULL,
+                gone INTEGER NOT NULL DEFAULT 0, UNIQUE (kind, id));
+
+            """
+        for m in mirrored {
+            for event in ["INSERT", "UPDATE"] {
+                // delete, then insert: the row gets a new, higher number, so a
+                // send that is under way can't tick off this newer change
+                sql += "CREATE TRIGGER IF NOT EXISTS mirror_\(m.table)_\(event.lowercased()) AFTER \(event) ON \(m.table) "
+                    + "WHEN (SELECT enabled FROM mirror_flags) = 1\(m.only) BEGIN "
+                    + "DELETE FROM mirror_outbox WHERE kind = '\(m.kind)' AND id = NEW.\(m.id); "
+                    + "INSERT INTO mirror_outbox (kind, id) VALUES ('\(m.kind)', NEW.\(m.id)); END;\n"
+            }
+        }
+        try tx.exec(sql)
+    }
+
+    /// An appointment was deleted by someone (here, or on another phone).
+    static func mirrorGone(_ tx: LocalStore.Tx, appointment id: Int64) throws {
+        guard try tx.one("SELECT 1 FROM mirror_flags WHERE enabled = 1") != nil else { return }
+        try tx("DELETE FROM mirror_outbox WHERE kind = 'a' AND id = ?", [id])
+        try tx("INSERT INTO mirror_outbox (kind, id, gone) VALUES ('a', ?, 1)", [id])
     }
 
     /// Puts everything on the phone (or everything in one zone) in the upload

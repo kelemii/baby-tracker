@@ -112,6 +112,17 @@ press **Remove** next to it in the same screen.
 If the app is already paired and a setup link is opened, it asks before
 switching to the server in that link. Say yes only to a link you just created.
 
+### Keeping the server up to date from a phone that has its own log
+
+A phone that uses Naplet on its own (the log on the iPhone and in iCloud) can
+send a paired server a copy of every change: **Settings > Data and backups >
+Keep my server up to date**. It sends what is logged on the phone and what
+arrives from other phones through iCloud, whenever the app is open and can
+reach the server; otherwise the changes wait. It goes one way (the server only
+takes in), deletes arrive as "recently deleted", and the add-on must be 1.17.0
+or newer. If the phone is not paired yet, open a setup link on it and choose
+**Keep the log here and update** the server.
+
 ## The widget
 
 Long-press the Home Screen (or Lock Screen → Customize) → **+** / **Add

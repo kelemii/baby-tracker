@@ -57,6 +57,25 @@ enum AppMode {
         set { defaults.set(newValue, forKey: "notice") }
     }
 
+    /// "Keep my server up to date": the log on this iPhone is also sent to the
+    /// server this phone is paired with (see ServerMirror).
+    static var mirrorOn: Bool {
+        get { defaults.bool(forKey: "mirrorOn") }
+        set { defaults.set(newValue, forKey: "mirrorOn") }
+    }
+
+    /// What sending to the server last reported, for Settings.
+    static var mirrorStatus: String {
+        get { defaults.string(forKey: "mirrorStatus") ?? "" }
+        set { defaults.set(newValue, forKey: "mirrorStatus") }
+    }
+
+    /// The paired server's address as shown to the person; empty if not paired.
+    static var serverHost: String {
+        get { defaults.string(forKey: "serverHost") ?? "" }
+        set { defaults.set(newValue, forKey: "serverHost") }
+    }
+
     /// On a phone that never chose: the on-phone log, unless it's already
     /// paired with a server.
     static func chooseDefault(paired: Bool) {

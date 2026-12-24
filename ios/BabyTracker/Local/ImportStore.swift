@@ -35,13 +35,23 @@ enum ImportStore {
         let haveBabies = try existing("babies"), haveEntries = try existing("entries"), haveAppts = try existing("appointments")
         var result = Result()
         var here = Set(haveBabies.keys)
+        // A row the server got from a phone ("Keep my server up to date") says
+        // which one it is there (uid), so it comes back as itself, not as a copy.
+        func local(_ row: [String: Any], _ sid: Int64) -> Int64 {
+            if let uid = int(row["uid"]), uid > 0, uid < 1 << 53 { return uid }
+            return localID(salt, sid)
+        }
+        var babyIDs: [Int64: Int64] = [:]   // the server's number for a child -> the phone's
+        for b in babies {
+            if let sid = int(b["id"]) { babyIDs[sid] = local(b, sid) }
+        }
 
         try db.transaction { run in
             func mark(_ name: String) throws { try run("INSERT OR IGNORE INTO imported (name) VALUES (?)", [name]) }
 
             for b in babies {
                 guard let sid = int(b["id"]), let name = b["name"] as? String else { continue }
-                let id = localID(salt, sid), key = "b\(id)"
+                let id = local(b, sid), key = "b\(id)"
                 if haveBabies[id] == nil, !before.contains(key) {
                     try run("INSERT INTO babies (id, name, birth, created_at, settings) VALUES (?,?,?,?,?)",
                             [id, name, b["birth"] as? String, int(b["created_at"]) ?? 0,
@@ -56,7 +66,7 @@ enum ImportStore {
             func merge(_ table: String, _ prefix: String, _ have: [Int64: Int64], _ row: [String: Any],
                        _ columns: [String], _ values: [Any?]) throws -> Bool {
                 guard let sid = int(row["id"]), let sbaby = int(row["baby_id"]) else { return false }
-                let id = localID(salt, sid), baby = localID(salt, sbaby), key = "\(prefix)\(id)"
+                let id = local(row, sid), baby = babyIDs[sbaby] ?? localID(salt, sbaby), key = "\(prefix)\(id)"
                 guard here.contains(baby) else { return false }   // the child was removed on this phone
                 if let updated = have[id] {
                     if (int(row["updated_at"]) ?? 0) <= updated { return false }

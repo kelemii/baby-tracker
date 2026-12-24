@@ -56,8 +56,11 @@ final class AppModel: ObservableObject {
         do {
             try await Connection.check(candidate)
             await clearWebData()
+            // a list of changes kept for another server means nothing to this one
+            if candidate != config { ServerMirror.shared.setOn(false) }
             ConfigStore.save(candidate)
             config = candidate
+            AppMode.serverHost = candidate.url.host ?? ""
             AppMode.isLocal = false
             local = false
             WidgetCenter.shared.reloadAllTimelines()
@@ -68,8 +71,27 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Pairs with a server while the log stays on this iPhone: the server is
+    /// sent a copy of every change ("Keep my server up to date").
+    func pairForUpdates(_ candidate: ServerConfig) async {
+        checking = true
+        defer { checking = false }
+        do {
+            try await Connection.check(candidate)
+            ConfigStore.save(candidate)
+            config = candidate
+            AppMode.serverHost = candidate.url.host ?? ""
+            ServerMirror.shared.setOn(true)
+            alert = "This iPhone now keeps \(candidate.url.host ?? "your server") up to date. You can switch it off in Settings, under Data and backups."
+        } catch {
+            alert = error.localizedDescription
+        }
+    }
+
     /// Forget this server (sign out on this phone).
     func forget() {
+        ServerMirror.shared.setOn(false)
+        AppMode.serverHost = ""
         ConfigStore.clear()
         config = nil
         WidgetCenter.shared.reloadAllTimelines()

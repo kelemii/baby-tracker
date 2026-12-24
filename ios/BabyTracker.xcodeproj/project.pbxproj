@@ -31,6 +31,7 @@
 		AB20E94DD72774EA369ED8F2 /* PeopleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D692169A6DB3C266F34CD0F /* PeopleView.swift */; };
 		B87643FFEB42B2E14BB1C700 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 5059D7DE7F581BF136621576 /* Foundation.framework */; };
 		B925D223D0618A17E14C1509 /* ServerImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32619E06AA7413AE8F7DC140 /* ServerImport.swift */; };
+		5E7A11C0D3B24F6E9A0C77B2 /* ServerMirror.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7A11C0D3B24F6E9A0C77B1 /* ServerMirror.swift */; };
 		BCB6271023D3847FF90C0FF2 /* LocalStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF3F2B2E66FF3D7110A7B376 /* LocalStore.swift */; };
 		C2495FBF4EACC9D85CF8D39F /* ServerConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D50336900B9906B89E84EA2 /* ServerConfig.swift */; };
 		C279BDB50BDFDAFAE2C74101 /* TrackerScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 903FFE0B7DE51C06E749EE7E /* TrackerScreen.swift */; };
@@ -77,6 +78,7 @@
 		2014182464E050428DF07594 /* Signing.local.xcconfig.example */ = {isa = PBXFileReference; includeInIndex = 1; path = Signing.local.xcconfig.example; sourceTree = "<group>"; };
 		22EE12065D53AD382D433B73 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		32619E06AA7413AE8F7DC140 /* ServerImport.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ServerImport.swift; sourceTree = "<group>"; };
+		5E7A11C0D3B24F6E9A0C77B1 /* ServerMirror.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ServerMirror.swift; sourceTree = "<group>"; };
 		3AC3C9641119BDD6D2CD1048 /* BabyTrackerWidget.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = BabyTrackerWidget.swift; sourceTree = "<group>"; };
 		432021D75A3F48F88549A994 /* AppModel.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
 		5059D7DE7F581BF136621576 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
@@ -213,6 +215,7 @@
 				B4C0FFEE0BAC4B0A7E5A11D1 /* Backup.swift */,
 				F3585271812C33D06C486C98 /* ImportStore.swift */,
 				32619E06AA7413AE8F7DC140 /* ServerImport.swift */,
+				5E7A11C0D3B24F6E9A0C77B1 /* ServerMirror.swift */,
 				154B579C2280E9CD5E6B3085 /* Sharing.swift */,
 				0D692169A6DB3C266F34CD0F /* PeopleView.swift */,
 			);
@@ -342,6 +345,7 @@
 				B4C0FFEE0BAC4B0A7E5A11D2 /* Backup.swift in Sources */,
 				F2B3067BCDC757B048DD683A /* ImportStore.swift in Sources */,
 				B925D223D0618A17E14C1509 /* ServerImport.swift in Sources */,
+				5E7A11C0D3B24F6E9A0C77B2 /* ServerMirror.swift in Sources */,
 				902CAF760996D559405B964D /* Sharing.swift in Sources */,
 				AB20E94DD72774EA369ED8F2 /* PeopleView.swift in Sources */,
 			);

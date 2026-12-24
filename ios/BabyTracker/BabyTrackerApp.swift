@@ -20,6 +20,8 @@ struct BabyTrackerApp: App {
         LocalAPI.backups = Backup.route
         // also when iOS wakes the app for a change made on another phone
         CloudSync.shared.start()
+        AppMode.serverHost = ConfigStore.load()?.url.host ?? ""
+        ServerMirror.shared.start()
     }
 
     var body: some Scene {
@@ -48,6 +50,7 @@ struct BabyTrackerApp: App {
                 Task {
                     await Reminders.refresh()
                     await CloudSync.shared.flush()
+                    await ServerMirror.shared.run()
                     task.end()
                 }
             default:
@@ -102,12 +105,18 @@ struct RootView: View {
             get: { model.pendingLink != nil },
             set: { if !$0 { model.pendingLink = nil } }
         ), titleVisibility: .visible, presenting: model.pendingLink) { link in
+            if model.local {
+                // the log stays on this iPhone; the server only gets a copy of it
+                Button("Keep the log here and update \(link.url.host ?? "that server")") {
+                    Task { await model.pairForUpdates(link) }
+                }
+            }
             Button("Connect to \(link.url.host ?? "the new server")", role: .destructive) {
                 Task { await model.pair(link) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { link in
-            Text("A setup link for \(link.url.host ?? "another server") was opened. This phone would show that server instead of \(model.local ? "the log on this iPhone" : model.config?.url.host ?? "your tracker"). Continue only if you just created this link in Home Assistant.")
+            Text("A setup link for \(link.url.host ?? "another server") was opened. \(model.local ? "This phone can keep its own log and send that server a copy of every change, or show that server instead of the log on this iPhone." : "This phone would show that server instead of \(model.config?.url.host ?? "your tracker").") Continue only if you just created this link in Home Assistant.")
         }
         #if DEBUG
         // Test hook for Debug builds only: pair from a launch environment

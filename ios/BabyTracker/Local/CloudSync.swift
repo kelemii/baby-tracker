@@ -445,6 +445,8 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
 
     private func applied() {
         WidgetCenter.shared.reloadAllTimelines()
+        // what another phone logged goes on to this person's own server too
+        ServerMirror.shared.kick()
         DispatchQueue.main.async { NotificationCenter.default.post(name: Self.changed, object: nil) }
     }
 

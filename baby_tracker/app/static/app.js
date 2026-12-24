@@ -185,7 +185,7 @@ const solidItems = (d) => (Array.isArray(d?.items) ? d.items.filter((i) => i && 
 // ---------------------------------------------------------------- data loading
 async function loadState() {
   const st = await api('GET', `state${S.babyId ? `?baby_id=${S.babyId}` : ''}`);
-  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: cleanPrefs(st.prefs), foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, binned: +st.deleted_entries || 0, user: st.user, direct: !!st.direct, local: !!st.local, sync: st.sync || '', myName: st.my_name || '' });
+  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: cleanPrefs(st.prefs), foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, binned: +st.deleted_entries || 0, user: st.user, direct: !!st.direct, local: !!st.local, sync: st.sync || '', server: st.server || null, myName: st.my_name || '' });
   if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
   if (S.babyId) S.today = await entries(startOfDay(Date.now()));
   if (S.nativeBaby !== S.babyId) { S.nativeBaby = S.babyId; nativeChanged(); } // the app times reminders for this baby
@@ -657,6 +657,12 @@ function renderSettings() {
     if (r?.ok) await refresh();
   });
   $('#useLocal')?.addEventListener('click', () => nativeSend({ type: 'useLocal' }));
+  $('#mirrorOn')?.addEventListener('change', async (ev) => {
+    const r = await nativeSend({ type: 'setMirror', on: ev.target.checked });
+    if (r) S.server = r;
+    if (r?.on) toast('Sending the log to your server');
+    await refresh();
+  });
   wireNotify();
   const on = (sel, fn) => { const el = $(sel); if (el) el.onchange = fn; };
   on('#nutrition', async (ev) => {

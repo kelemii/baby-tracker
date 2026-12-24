@@ -18,6 +18,7 @@ struct LocalScreen: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
                 CloudSync.shared.start()
+                ServerMirror.shared.kick()
                 // shows anything sync has to say (see Coordinator.watchCloud)
                 NotificationCenter.default.post(name: CloudSync.changed, object: nil)
             }
@@ -62,18 +63,21 @@ struct LocalWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         weak var web: WKWebView?
-        private var cloudObserver: NSObjectProtocol?
+        private var cloudObservers: [NSObjectProtocol] = []
 
         /// Another phone's changes arrived: redraw, unless a form is open.
         func watchCloud() {
-            cloudObserver = NotificationCenter.default.addObserver(forName: CloudSync.changed, object: nil, queue: .main) { [weak self] _ in
-                self?.web?.evaluateJavaScript("if (typeof refresh === 'function' && document.getElementById('sheetWrap').hidden && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) refresh();", completionHandler: nil)
-                self?.showNotice()
+            // (also when sending to the person's own server has something new to say)
+            for name in [CloudSync.changed, ServerMirror.changed] {
+                cloudObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    self?.web?.evaluateJavaScript("if (typeof refresh === 'function' && document.getElementById('sheetWrap').hidden && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) refresh();", completionHandler: nil)
+                    self?.showNotice()
+                })
             }
         }
 
         deinit {
-            if let cloudObserver { NotificationCenter.default.removeObserver(cloudObserver) }
+            cloudObservers.forEach(NotificationCenter.default.removeObserver)
         }
 
         /// Something sync did that the person has to know about (changes of
@@ -219,6 +223,7 @@ final class LocalAPIBridge: NSObject, WKScriptMessageHandlerWithReply {
                 if method.uppercased() != "GET", reply.status < 300 {
                     self.widgetsChanged()
                     CloudSync.shared.push()
+                    ServerMirror.shared.kick()
                 }
             }
         }

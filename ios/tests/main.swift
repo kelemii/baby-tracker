@@ -638,6 +638,67 @@ check((try! empty.one("SELECT 1 FROM babies")) == nil, "(a new, empty database)"
 try? FileManager.default.removeItem(at: Backup.folder)
 LocalAPI.backups = nil
 
+// ---------- the list of changes for the person's own server ----------
+let mdb = LocalStore(url: URL(fileURLWithPath: LocalStore.fileURL.path + ".mirror"), readOnly: false)
+_ = try! mdb.run("INSERT INTO babies (id, name, created_at) VALUES (11, 'Ada', 1)")
+_ = try! mdb.run("INSERT INTO entries (id, baby_id, type, start, end, data, created_at, updated_at) VALUES (21, 11, 'diaper', ?, ?, '{\"kind\":\"wet\"}', 5, 5)", [now, now])
+check(MirrorStore.waiting(mdb) == 0 && (try! MirrorStore.batch(mdb, salt: 7)) == nil, "nothing is listed for the server while the switch is off")
+try! MirrorStore.setOn(mdb, true)
+var mb = try! MirrorStore.batch(mdb, salt: 7)!
+let mEntries = mb.body["entries"] as! [[String: Any]], mBabies = mb.body["babies"] as! [[String: Any]]
+check(mEntries.count == 1 && (mEntries[0]["data"] as? [String: Any])?["kind"] as? String == "wet" && mEntries[0]["deleted_at"] is NSNull
+      && mBabies.count == 1 && mBabies[0]["changed"] as? Bool == true && mb.body["salt"] as? Int64 == 7
+      && JSONSerialization.isValidJSONObject(mb.body), "switching on lists the whole log, as one request the server can read")
+// a change made while that request is on its way must not be ticked off with it
+_ = try! mdb.run("UPDATE entries SET note = 'x', updated_at = 6 WHERE id = 21")
+try! MirrorStore.sent(mdb, mb.seqs)
+check(MirrorStore.waiting(mdb) == 1, "a change made during a send stays on the list")
+mb = try! MirrorStore.batch(mdb, salt: 7)!
+check((mb.body["entries"] as! [[String: Any]])[0]["note"] as? String == "x" && (mb.body["babies"] as! [[String: Any]])[0]["changed"] as? Bool == false,
+      "and goes with the next request; the child goes along to say whose it is")
+try! MirrorStore.sent(mdb, mb.seqs)
+check(MirrorStore.waiting(mdb) == 0 && (try! MirrorStore.batch(mdb, salt: 7)) == nil, "what the server has is ticked off")
+// what arrives from iCloud is passed on too
+try! mdb.transaction { tx in
+    try tx("UPDATE sync_flags SET applying = 1")
+    try tx("UPDATE entries SET deleted_at = 9, updated_at = 9 WHERE id = 21")
+    try tx("UPDATE sync_flags SET applying = 0")
+}
+mb = try! MirrorStore.batch(mdb, salt: 7)!
+check((mb.body["entries"] as! [[String: Any]])[0]["deleted_at"] as? Int64 == 9, "a delete that arrives from iCloud is passed on, as a delete that can be undone")
+try! MirrorStore.sent(mdb, mb.seqs)
+// a shared log taken away from this phone must never empty the server
+_ = try! mdb.run("INSERT INTO appointments (id, baby_id, start, title) VALUES (31, 11, 5, 'Checkup')")
+try! MirrorStore.sent(mdb, try! MirrorStore.batch(mdb, salt: 7)!.seqs)
+for t in ["entries WHERE baby_id", "appointments WHERE baby_id", "babies WHERE id"] { _ = try! mdb.run("DELETE FROM \(t) = 11") }
+check(MirrorStore.waiting(mdb) == 0, "rows that vanish outright are not reported to the server")
+// "Copy my server's log" after the server has had rows from a phone
+let ub: [[String: Any]] = [["id": 90, "uid": 4242, "name": "Uma", "created_at": 1]]
+let ue: [[String: Any]] = [["id": 91, "uid": 4343, "baby_id": 90, "type": "diaper", "start": now, "end": now, "data": ["kind": "wet"], "created_at": 1, "updated_at": 1],
+                           ["id": 92, "baby_id": 90, "type": "diaper", "start": now + 1, "end": now + 1, "data": ["kind": "wet"], "created_at": 1, "updated_at": 1]]
+_ = try! ImportStore.apply(to: mdb, salt: 7, babies: ub, entries: ue, appointments: [], prefs: nil, foods: nil)
+check((try! mdb.one("SELECT baby_id FROM entries WHERE id = 4343"))?["baby_id"] as? Int64 == 4242
+      && (try! mdb.one("SELECT baby_id FROM entries WHERE id = ?", [ImportStore.localID(7, 92)]))?["baby_id"] as? Int64 == 4242
+      && MirrorStore.waiting(mdb) == 3, "a row the server got from a phone is copied back as itself, and what was copied is listed")
+try! MirrorStore.setOn(mdb, false)
+check(MirrorStore.waiting(mdb) == 0 && !MirrorStore.isOn(mdb), "switching off forgets the list")
+// through the screens' own routes
+try! MirrorStore.setOn(.shared, true)
+try! MirrorStore.sent(.shared, (try! MirrorStore.batch(.shared, salt: 7, limit: 100_000))?.seqs ?? [])
+let mBaby = (call("POST", "babies", ["name": "Mira"]).body as! [String: Any])["id"] as! Int64
+let mAppt = (call("POST", "appointments", ["baby_id": mBaby, "title": "Checkup", "start": now + 1000]).body as! [String: Any])["id"] as! Int64
+_ = call("PUT", "prefs", ["volume": "oz"])
+mb = try! MirrorStore.batch(.shared, salt: 7)!
+check((mb.body["appointments"] as! [[String: Any]]).contains { $0["id"] as? Int64 == mAppt } && mb.body["prefs"] is [String: Any]
+      && (mb.body["babies"] as! [[String: Any]]).contains { $0["id"] as? Int64 == mBaby && $0["changed"] as? Bool == true },
+      "what is done on the screens is listed: a child, an appointment, the units")
+try! MirrorStore.sent(.shared, mb.seqs)
+check(call("DELETE", "appointments/\(mAppt)").status == 200 && (try! MirrorStore.batch(.shared, salt: 7))?.body["gone_appointments"] as? [Int64] == [mAppt],
+      "a deleted appointment is reported as gone")
+check(((call("GET", "state").body as! [String: Any])["server"] as? [String: Any])?["on"] as? Bool == false, "the screens are told whether the server is kept up to date")
+try! MirrorStore.setOn(.shared, false)
+_ = call("DELETE", "babies/\(mBaby)?confirm=mira")
+
 // ---------- the widget's view of the database ----------
 let widget = LocalStore(url: URL(fileURLWithPath: LocalStore.fileURL.path + ".x"), readOnly: true)
 check(((try? widget.one("SELECT COUNT(*) AS n FROM entries"))??["n"] as? Int64) == kept && (try? widget.run("DELETE FROM entries")) == nil

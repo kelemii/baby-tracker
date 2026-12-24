@@ -92,7 +92,12 @@ enum LocalAPI {
             case ("POST", "appointments", 0): return Reply(status: 201, body: try addAppointment(b))
             case ("PUT", "appointments", 1): return try updateAppointment(args[0], b)
             case ("DELETE", "appointments", 1):
-                try db.run("DELETE FROM appointments WHERE id=? AND \(live)", [try asInt(args[0], "id")])
+                let id = try asInt(args[0], "id")
+                try db.transaction { tx in
+                    guard try tx.one("SELECT 1 FROM appointments WHERE id=? AND \(live)", [id]) != nil else { return }
+                    try tx("DELETE FROM appointments WHERE id=?", [id])
+                    try SyncSchema.mirrorGone(tx, appointment: id)
+                }
                 return ok(["ok": true])
             case ("GET", "scan", 0):
                 // reading notes on the phone comes later; the page hides Scan meanwhile
@@ -519,7 +524,8 @@ enum LocalAPI {
         return ["babies": babies, "deleted_babies": deleted, "baby_id": babyID.map { $0 as Any } ?? NSNull(),
                 "prefs": try prefs(), "foods": try foods(), "appointments": appts, "active": active, "last": last, "deleted_entries": binned,
                 // "direct" hides what only makes sense inside Home Assistant (pairing phones, Remove now)
-                "user": user, "direct": true, "local": true, "sync": AppMode.syncStatus, "my_name": AppMode.userName, "now": nowMS()]
+                "user": user, "direct": true, "local": true, "sync": AppMode.syncStatus,
+                "server": ["host": AppMode.serverHost, "on": AppMode.mirrorOn, "status": AppMode.mirrorStatus], "my_name": AppMode.userName, "now": nowMS()]
     }
 
     static func entries(_ p: [String: String]) throws -> [Any] {
