@@ -1,5 +1,6 @@
 import CloudKit
 import Foundation
+import UserNotifications
 var fails = 0
 func check(_ ok: Bool, _ what: String) { print(ok ? "ok  " : "FAIL", what); if !ok { fails += 1 } }
 func call(_ m: String, _ p: String, _ b: Any? = nil) -> LocalAPI.Reply {
@@ -807,6 +808,20 @@ check(call("PUT", "schedule/\(dBaby)", Dictionary(uniqueKeysWithValues: (0..<101
 let nowDate = Date(timeIntervalSince1970: Double(now) / 1000)
 var due = LocalAPI.medicineReminders(dState(), after: nowDate)
 check(due.count == 1 && due[0].name == "TYLENOL" && abs(due[0].at.timeIntervalSince(nowDate) - 4 * 3600) < 1, "a reminder is timed from the last dose, only for a medicine that has it on")
+do {
+    // home, then three time zones east: "6h passed" must not come 3 hours early
+    let home = NSTimeZone.default
+    NSTimeZone.default = TimeZone(identifier: "America/Los_Angeles")!
+    let real = Date()
+    _ = call("PUT", "schedule/\(dBaby)", ["med:tylenol": ["hours": 6, "remind": true]])
+    let all = Reminders.build(state: dState(), plan: Reminders.Plan(), now: real)
+    NSTimeZone.default = TimeZone(identifier: "America/New_York")!
+    let med = all.first { $0.identifier == "bt.med-tylenol" }
+    let fires = (med?.trigger as? UNTimeIntervalNotificationTrigger)?.nextTriggerDate() ?? (med?.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate()
+    check(fires.map { abs($0.timeIntervalSince(real) - 4 * 3600) < 60 } == true, "a medicine reminder keeps its hours when the phone changes time zone")
+    check(all.first { $0.identifier.hasPrefix("bt.bath") }?.trigger is UNCalendarNotificationTrigger, "bath time stays a time of day")
+    NSTimeZone.default = home
+}
 _ = dose("Tylenol", now - 60_000)
 due = LocalAPI.medicineReminders(dState(), after: nowDate)
 check(due.count == 1 && abs(due[0].at.timeIntervalSince(nowDate) - (6 * 3600 - 60)) < 1, "a newer dose moves it")

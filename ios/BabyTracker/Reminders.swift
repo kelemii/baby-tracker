@@ -1,5 +1,4 @@
 import Foundation
-import UIKit
 import UserNotifications
 
 /// Reminder notifications this phone sends by itself (local notifications: no
@@ -126,7 +125,9 @@ enum Reminders {
         let lastBath = time(last["bath"], "start")
         var out: [UNNotificationRequest] = []
 
-        func add(_ id: String, _ title: String, _ body: String, at date: Date) {
+        // `elapsed`: so many hours after something, which stays that long when the phone
+        // changes time zone or the clocks change. The others are at a time of day.
+        func add(_ id: String, _ title: String, _ body: String, at date: Date, elapsed: Bool = false) {
             guard date > now else { return }
             let content = UNMutableNotificationContent()
             content.title = title
@@ -134,8 +135,9 @@ enum Reminders {
             content.sound = .default
             content.threadIdentifier = "baby-tracker"
             let parts = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
-            out.append(UNNotificationRequest(identifier: idPrefix + id, content: content,
-                                             trigger: UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)))
+            let trigger = elapsed ? UNTimeIntervalNotificationTrigger(timeInterval: date.timeIntervalSince(now), repeats: false)
+                : UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
+            out.append(UNNotificationRequest(identifier: idPrefix + id, content: content, trigger: trigger))
         }
 
         // rinse: once per bottle, unless it was marked rinsed after that bottle
@@ -143,13 +145,13 @@ enum Reminders {
             let rinsedAt = time(settings, "rinsed_at")
             if !(rinsedAt.map { $0 >= bottle } ?? false) {
                 add("rinse", "Rinse the bottle", "It's been \(duration(p.rinseAfter)) since \(name)'s last bottle.",
-                    at: bottle.addingTimeInterval(Double(p.rinseAfter) * 60))
+                    at: bottle.addingTimeInterval(Double(p.rinseAfter) * 60), elapsed: true)
             }
         }
         // next feed
         if isOn(.feed), let fed = Snapshot.lastMilkFeed(state) {
             add("feed", "Feed due", "It's been \(duration(p.feedInterval)) since \(name)'s last \(fed == bottle ? "bottle" : "feed").",
-                at: fed.addingTimeInterval(Double(p.feedInterval) * 60))
+                at: fed.addingTimeInterval(Double(p.feedInterval) * 60), elapsed: true)
         }
         // medicine: when a limit someone typed has passed. It says what is known, not that a dose is due.
         if isOn(.medicine) {
@@ -157,7 +159,7 @@ enum Reminders {
                 let given = Calendar.current.isDate(m.last, inSameDayAs: m.at) ? m.last.formatted(date: .omitted, time: .shortened)
                     : m.last.formatted(.dateTime.weekday(.abbreviated).hour().minute())
                 add("med-" + m.key, "\(m.name): \(duration(Int((m.hours * 60).rounded()))) passed",
-                    "Since the last dose for \(name) this iPhone knows of, at \(given). Open Naplet to check for a newer one.", at: m.at)
+                    "Since the last dose for \(name) this iPhone knows of, at \(given). Open Naplet to check for a newer one.", at: m.at, elapsed: true)
             }
         }
         // pet: each morning at pet_time, again an hour later, unless marked fed that day
@@ -182,9 +184,9 @@ enum Reminders {
             // the second feeding: a set number of hours after the first was marked fed,
             // again an hour later, unless that one is marked too
             if let due = LocalAPI.petSecondDue(prefs) {
-                add("pet-second", "Feed \(pet) again", "Time for \(pet)'s second feeding.", at: due)
+                add("pet-second", "Feed \(pet) again", "Time for \(pet)'s second feeding.", at: due, elapsed: true)
                 add("pet-second-again", "Still need to feed \(pet)?",
-                    "\(pet.prefix(1).uppercased() + pet.dropFirst())'s second feeding hasn't been marked yet.", at: due.addingTimeInterval(3600))
+                    "\(pet.prefix(1).uppercased() + pet.dropFirst())'s second feeding hasn't been marked yet.", at: due.addingTimeInterval(3600), elapsed: true)
             }
         }
         // bath: today (unless already bathed) and the next 6 days, in case the app isn't opened
