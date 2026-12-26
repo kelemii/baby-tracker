@@ -393,6 +393,84 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
   await phone.click('#setBack'); await phone.click('[data-set="reminders"]'); await phone.waitForSelector('#pet');
   await shot(phone, 'flow-11-settings-iphone-reminders');
 
+  // ---------------------------------------------------------------- a new wake being entered stays while another is corrected
+  {
+    const kid = (await api('POST', 'babies', { name: 'Wakes', birth: new Date(Date.now() - 200 * 86400e3).toISOString().slice(0, 10) })).body.id;
+    const t = Math.floor(Date.now() / M) * M;
+    await api('POST', 'entries', { baby_id: kid, type: 'sleep', start: t - 5 * H, end: null, data: { wakes: [{ start: t - 4 * H, end: t - 4 * H + 10 * M }] } });
+    await page.evaluate((id) => localStorage.setItem('babyId', id), kid);
+    await page.reload(); await page.waitForSelector('.sleep-timer');
+    const wakes = async () => (await api('GET', `entries?baby_id=${kid}`)).body.find((e) => e.type === 'sleep').data.wakes;
+    // what the time picker does when a time is chosen
+    const setTime = (row, which, ms) => page.evaluate(([row, which, ms]) => {
+      const input = document.querySelector(row).querySelectorAll('input[type="hidden"]')[which];
+      input.value = toInput(ms);
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, [row, which, ms]);
+    const draft = () => page.evaluate(() => [...document.querySelectorAll('[data-pending] input[type="hidden"]')].map((i) => i.value));
+    const expected = (s, e) => page.evaluate(([s, e]) => [toInput(s), e ? toInput(e) : ''], [s, e]);
+
+    await page.click('.sleep-timer [data-open]'); await page.click('#addLive');
+    await setTime('[data-pending]', 0, t - 2 * H);
+    await setTime('[data-pending]', 1, t - 2 * H + 20 * M);
+    await setTime('[data-live="0"]', 1, t - 4 * H + 30 * M);
+    await sleep(600);
+    check((await wakes())[0].end === t - 4 * H + 30 * M, 'correcting a saved wake saves it');
+    check(JSON.stringify(await draft()) === JSON.stringify(await expected(t - 2 * H, t - 2 * H + 20 * M)), 'and keeps the new wake that is still being entered: ' + JSON.stringify(await draft()));
+    check(await page.evaluate(() => document.querySelector('#addLive').hidden), 'with no second empty row on offer');
+    check((await wakes()).length === 1, 'which is not saved yet');
+
+    if (!(await draft()).length) await page.click('#addLive');
+    await setTime('[data-pending]', 0, t - 4 * H + 5 * M); // overlaps the saved one
+    await page.click('[data-add-live]'); await sleep(600);
+    check((await draft()).length === 2 && (await wakes()).length === 1, 'a refused new wake stays in the form to be put right');
+
+    await setTime('[data-pending]', 0, t - 2 * H);
+    await page.click('[data-add-live]'); await sleep(600);
+    check((await wakes()).length === 2 && !(await draft()).length, 'Add wake saves it once, and the new row is gone');
+
+    await page.click('#addLive'); await setTime('[data-pending]', 0, t - H);
+    await page.click('[data-live="0"] .x'); await sleep(600);
+    check((await wakes()).length === 1 && (await draft()).length === 2, 'removing a saved wake keeps the new one too');
+
+    // a time picker open on the new wake while another change is still being saved
+    await page.route('**/api/entries/*', async (r) => { await sleep(700); await r.continue(); });
+    const first = (await wakes())[0];
+    await setTime('[data-live="0"]', 1, first.end - 3 * M);
+    await page.click('[data-pending] .when-btn'); await page.waitForSelector('#dialog [data-done]');
+    await sleep(1600);
+    await page.locator('#dialog [data-wheel="m"]').press('ArrowUp');
+    const before = await draft();
+    await page.click('#dialog [data-done]'); await sleep(200);
+    check((await wakes())[0].end === first.end - 3 * M && (await draft())[0] !== before[0] && !!(await draft())[0], 'a time chosen for it while another change is saved is kept: ' + JSON.stringify([before, await draft()]));
+    await page.unroute('**/api/entries/*');
+
+    // "Went to sleep" changed, and refused because the sleep was changed on another phone
+    const kept = JSON.stringify(await draft());
+    const setStart = (ms) => page.evaluate((ms) => { const i = document.querySelector('#tStart'); i.value = toInput(ms); i.dispatchEvent(new Event('change', { bubbles: true })); }, ms);
+    await setStart(t - 5 * H + 5 * M); await sleep(600);
+    const run = async () => (await api('GET', `entries?baby_id=${kid}`)).body.find((e) => e.type === 'sleep');
+    check((await run()).start === t - 5 * H + 5 * M && JSON.stringify(await draft()) === kept, 'changing "Went to sleep" keeps it');
+    await api('PUT', `entries/${(await run()).id}`, { note: 'from another phone' });
+    await setStart(t - 5 * H + 10 * M); await sleep(600);
+    check((await run()).start === t - 5 * H + 5 * M && JSON.stringify(await draft()) === kept, 'also when that is refused');
+    await api('PUT', `entries/${(await run()).id}`, { note: 'again' });
+    await page.evaluate(() => refresh()); await sleep(400);
+    check(JSON.stringify(await draft()) === kept, 'and when the page refreshes');
+
+    // leaving the sheet without adding it asks first
+    for (const [how, go] of [['Escape', () => page.keyboard.press('Escape')], ['Awake', () => page.click('#tWake')], ['Stop', () => page.click('#tStop')]]) {
+      await go(); await page.waitForSelector('#dialog [data-no]');
+      await page.click('#dialog [data-no]'); await sleep(200);
+      check(JSON.stringify(await draft()) === kept && (await run()).end == null && (await wakes()).length === 1, `${how} asks before the new wake is thrown away, and "Keep editing" keeps it`);
+    }
+    await page.keyboard.press('Escape'); await page.click('#dialog [data-yes]'); await closed(page);
+    await page.click('.sleep-timer [data-open]'); await page.click('#addLive');
+    check((await wakes()).length === 1, '"Discard" leaves it out');
+    await page.keyboard.press('Escape'); await closed(page);
+    check(true, 'a new wake nobody has set a time for closes without a question');
+  }
+
   const real = errors.filter((e) => !/Failed to fetch|Can't reach|NetworkError/.test(e)); // the cut connection above
   check(real.length === 0, 'no script errors on the pages' + (real.length ? ': ' + real.slice(0, 5).join(' | ') : ''));
   await browser.close();

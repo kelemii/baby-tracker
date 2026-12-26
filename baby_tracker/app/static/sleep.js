@@ -217,6 +217,22 @@ function checkWakes(wakes, start, now) {
   return out;
 }
 
+// The new wake being entered in the running sleep's sheet, if there is one.
+const newWakeRow = () => $('#sheet [data-pending]');
+// Going on without a new wake whose times were set asks first. True: go on.
+const leaveNewWake = async () => !newWakeRow()?.dataset.touched
+  || confirmSheet('The new wake has not been added. Go on without it?', { ok: 'Discard', cancel: 'Keep editing', danger: true });
+// Shows the running sleep's sheet as it is now. The new wake moves over as it stands:
+// the row itself, so a time picker open on it still sets it.
+function redrawSleep(id) {
+  if ($('#sheetWrap').hidden || !$('#liveRows')) return; // closed meanwhile, or another sheet is open
+  if (activeOf('sleep')?.id !== id) return closeSheet();
+  const row = newWakeRow(), top = $('#sheet').scrollTop;
+  timerSheet('sleep');
+  if (row) { $('#liveRows').append(row); $('#addLive').hidden = true; }
+  $('#sheet').scrollTop = top;
+}
+
 function wireLiveWakes(el, e) {
   const rows = $('#liveRows', el), add = $('#addLive', el);
   // an unset "Back asleep" reads better as what it means
@@ -227,25 +243,26 @@ function wireLiveWakes(el, e) {
     const keep = (v, orig) => (orig && toInput(+orig) === v ? +orig : fromInput(v));
     return { start: keep(s, row.dataset.s), end: keep(b, row.dataset.e) };
   };
-  const reopen = (top) => { if (activeOf('sleep')?.id === e.id) { timerSheet('sleep'); $('#sheet').scrollTop = top; } else closeSheet(); };
-  const commit = async (wakes) => {
-    const top = el.scrollTop;
-    try { wakes = checkWakes(wakes, e.start, Date.now()); } catch (err) { toast(err.message); return reopen(top); }
-    try { await save({ id: e.id, data: { ...e.data, wakes } }, e); } catch (err) { toast(err.message); }
-    reopen(top);
+  // `added`: the new row, when it is part of what is saved. Until it is, it stays in the form.
+  const commit = async (wakes, added) => {
+    try {
+      await save({ id: e.id, data: { ...e.data, wakes: checkWakes(wakes, e.start, Date.now()) } }, e);
+      added?.remove();
+    } catch (err) { toast(err.message); }
+    redrawSleep(e.id);
   };
   const saved = (except) => $$('[data-live]', rows).filter((r) => r !== except).map(readRow);
   label();
   rows.addEventListener('change', (ev) => {
     const row = ev.target.closest('.wake-row');
     if (!row) return;
-    if (row.hasAttribute('data-pending')) return label();
+    if (row.hasAttribute('data-pending')) { row.dataset.touched = 1; return label(); }
     commit(saved());
   });
   rows.addEventListener('click', (ev) => {
     const row = ev.target.closest('.wake-row');
     if (!row) return;
-    if (ev.target.closest('[data-add-live]')) return commit([...saved(), readRow(row)]);
+    if (ev.target.closest('[data-add-live]')) return commit([...saved(), readRow(row)], row);
     if (!ev.target.classList.contains('x')) return;
     if (row.hasAttribute('data-pending')) { row.remove(); add.hidden = false; } else commit(saved(row));
   });

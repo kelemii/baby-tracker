@@ -1,3 +1,9 @@
+## 1.22.1
+iPhone app: build 18.
+
+- Fix: a new night wake you are entering for a running sleep is no longer lost when you correct or remove another wake before pressing **Add wake**, or when a change is refused.
+- Closing that sheet, or tapping **Awake**, **Back asleep** or **Stop** in it, asks first if you set a time for a new wake and haven't added it.
+
 ## 1.22.0
 iPhone app: build 17.
 

@@ -740,6 +740,9 @@ async function dismissSheet() {
     dismissing = true;
     const go = await confirmSheet('Close without saving what you entered?', { ok: 'Discard', cancel: 'Keep editing', danger: true }).finally(() => (dismissing = false));
     if (!go) return;
+  } else if (newWakeRow()?.dataset.touched) {
+    dismissing = true;
+    if (!await leaveNewWake().finally(() => (dismissing = false))) return;
   }
   closeSheet();
 }
@@ -980,11 +983,11 @@ function timerSheet(type, entry) {
       $('#tStart').onchange = async (ev) => {
         const s = fromInput(ev.target.value);
         if (!s || s > Date.now() || ev.target.value === toInput(act.start)) return; // not changed: keep its seconds
-        try { await save({ id: act.id, start: s }, act); tick(); } catch (err) { toast(err.message); timerSheet(type); }
+        try { await save({ id: act.id, start: s }, act); tick(); } catch (err) { toast(err.message); redrawSleep(act.id); }
       };
       wireLiveWakes(el, act);
-      $('#tWake').onclick = async () => { closeSheet(); await (w ? markAsleep(act) : markAwake(act)); };
-      $('#tStop').onclick = async () => { closeSheet(); await stopSleep(act); };
+      $('#tWake').onclick = async () => { if (!await leaveNewWake()) return; closeSheet(); await (w ? markAsleep(act) : markAwake(act)); };
+      $('#tStop').onclick = async () => { if (!await leaveNewWake()) return; closeSheet(); await stopSleep(act); };
       $('#tDiscard').onclick = async () => { closeSheet(); await remove(act); };
       tick();
     });
