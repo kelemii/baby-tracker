@@ -32,9 +32,28 @@ function sleepStats(e, now = Date.now()) {
     longest: Math.max(0, ...sl.map(len)), backToSleep: settled.length ? sum(settled) / settled.length : 0,
   };
 }
-// actual sleep of one entry inside [from, to)
-const asleepIn = (e, from, to) => sleepSegments(e).filter((s) => s.kind === 'sleep')
-  .reduce((a, s) => a + Math.max(0, Math.min(s.end, to) - Math.max(s.start, from)), 0);
+// ---------------------------------------------------------------- which day a sleep counts for
+// A night counts whole for the day it ends in, from bedtime on, and not for the evening it
+// began: a sleep that starts at 7 PM or later, or from 5 PM if it runs past midnight.
+// (sensors.py has the same rule for Home Assistant: keep them in step.)
+const NIGHT_FROM = 19, EVENING_FROM = 17;
+// the day (its midnight) a night sleep counts for; null for any other sleep
+function nightDay(e, now = Date.now()) {
+  const next = addDays(startOfDay(e.start), 1), h = new Date(e.start).getHours();
+  return h >= NIGHT_FROM || (h >= EVENING_FROM && (e.end ?? now) > next) ? next : null;
+}
+// the part of a sleep that counts for `day`, as [from, to), or null
+function sleepOnDay(e, day, now = Date.now()) {
+  const next = addDays(day, 1), night = nightDay(e, now);
+  if (night === day) return [e.start, next];
+  return (night == null || night < day) && e.start < next && (e.end ?? now) > day ? [day, next] : null;
+}
+// actual sleep (night wakes left out) of one entry that counts for `day`
+function asleepOnDay(e, day, now = Date.now()) {
+  const part = sleepOnDay(e, day, now);
+  return !part ? 0 : sleepSegments(e, now).filter((s) => s.kind === 'sleep')
+    .reduce((a, s) => a + Math.max(0, Math.min(s.end, part[1]) - Math.max(s.start, part[0])), 0);
+}
 
 // ---------------------------------------------------------------- actions
 // Each of these works from the entry as the page has it. If someone else has

@@ -48,7 +48,7 @@ function averagesCard(a7, a30) {
     <tr><th scope="col">Per day</th><th scope="col">Last 7 days${note(a7, 7)}</th><th scope="col">Last 30 days${note(a30, 30)}</th></tr>
     ${rows.map(([k, f]) => `<tr><td>${k}</td><td>${cell(a7, f)}</td><td>${cell(a30, f)}</td></tr>`).join('')}
   </table>${a7.days ? '' : '<div class="hint">Averages start after the first full day of tracking.</div>'}
-  <div class="hint" style="text-align:left">Complete days only; today isn't counted yet.${a7.nursingN || a30.nursingN ? ' Calories leave out nursing.' : ''}</div></div>`;
+  <div class="hint" style="text-align:left">Complete days only; today isn't counted yet. A night's sleep counts for the day it ends in.${a7.nursingN || a30.nursingN ? ' Calories leave out nursing.' : ''}</div></div>`;
 }
 
 // Gridline steps: 0 and up to 3 round values covering the max.

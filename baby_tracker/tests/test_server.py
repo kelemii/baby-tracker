@@ -1637,8 +1637,8 @@ class Sensors(unittest.TestCase):
             elif "type=? AND end IS NOT NULL" in sql:
                 rows_ = [e for e in rows_ if e["type"] == args[1] and e["end"] is not None]
             else:  # today's entries
-                mid = args[1]
-                return [e for e in rows_ if e["start"] >= mid or e["end"] is None or e["end"] >= mid]
+                return [e for e in rows_ if (e["start"] >= args[1] or e["end"] is None or e["end"] >= args[4])
+                        and (e["type"] == "sleep" or "type='sleep'" not in sql)]
             return sorted(rows_, key=lambda e: -e["start"])[:1]
 
         s = sensors.Sensors(query, lambda: {"volume": "oz"}, enabled=False)
@@ -1649,7 +1649,7 @@ class Sensors(unittest.TestCase):
     def at(zone, *ymdhm):
         return int(datetime(*ymdhm, tzinfo=zone).timestamp() * 1000)
 
-    def test_a_sleep_across_midnight_counts_only_its_part_of_today(self):
+    def test_last_night_counts_from_bedtime_on(self):
         from zoneinfo import ZoneInfo
         z = ZoneInfo("America/New_York")
         rows = [dict(type="sleep", start=self.at(z, 2026, 12, 1, 22, 0), end=self.at(z, 2026, 12, 2, 6, 30), data="{}"),
@@ -1658,7 +1658,7 @@ class Sensors(unittest.TestCase):
                 dict(type="feed", start=self.at(z, 2026, 12, 2, 0, 10), end=self.at(z, 2026, 12, 2, 0, 10),
                      data='{"method": "bottle", "amount": 90}')]
         out, _ = self.build(rows, datetime(2026, 12, 2, 9, 0))
-        self.assertEqual(out["sensor.mia_sleep_today"][0], 6.5)
+        self.assertEqual(out["sensor.mia_sleep_today"][0], 8.5)
         self.assertEqual(out["sensor.mia_feeds_today"][0], 1)
 
     def test_the_night_the_clocks_go_forward_is_an_hour_shorter(self):
@@ -1666,14 +1666,36 @@ class Sensors(unittest.TestCase):
         z = ZoneInfo("America/New_York")  # 8 March 2026: 02:00 becomes 03:00
         rows = [dict(type="sleep", start=self.at(z, 2026, 3, 7, 22, 0), end=self.at(z, 2026, 3, 8, 7, 0), data="{}")]
         out, _ = self.build(rows, datetime(2026, 3, 8, 12, 0))
-        self.assertEqual(out["sensor.mia_sleep_today"][0], 6.0)   # midnight to 7:00 is six real hours
+        self.assertEqual(out["sensor.mia_sleep_today"][0], 8.0)   # 22:00 to 7:00 is eight real hours
 
     def test_the_night_the_clocks_go_back_is_an_hour_longer(self):
         from zoneinfo import ZoneInfo
         z = ZoneInfo("America/New_York")  # 1 November 2026: 02:00 happens twice
         rows = [dict(type="sleep", start=self.at(z, 2026, 10, 31, 22, 0), end=self.at(z, 2026, 11, 1, 7, 0), data="{}")]
         out, _ = self.build(rows, datetime(2026, 11, 1, 12, 0))
-        self.assertEqual(out["sensor.mia_sleep_today"][0], 8.0)
+        self.assertEqual(out["sensor.mia_sleep_today"][0], 10.0)
+
+    def test_which_day_a_sleep_counts_for(self):
+        from zoneinfo import ZoneInfo
+        z = ZoneInfo("America/New_York")
+        d = lambda day, h, m=0: self.at(z, 2026, 12, day, h, m)
+        def hours(now, *sleeps):
+            rows = [dict(type="sleep", start=a, end=b, data=json.dumps({"wakes": w[0]} if w else {})) for a, b, *w in sleeps]
+            return self.build(rows, datetime(2026, 12, *now))[0]["sensor.mia_sleep_today"][0]
+        # a night in two parts, the first over before midnight; a nap; and this evening's, which is tomorrow's
+        day = [(d(1, 19, 30), d(1, 21)), (d(1, 21, 30), d(2, 6)), (d(2, 13), d(2, 14)), (d(2, 19), None)]
+        self.assertEqual(hours((2, 22), *day), 1.5 + 8.5 + 1)
+        self.assertEqual(hours((3, 1), *day), 6)
+        self.assertEqual(hours((1, 23), *day[:1]), 0)
+        # a bit before 7: tomorrow's only once it runs past midnight
+        self.assertEqual(hours((1, 23), (d(1, 18, 30), None)), 4.5)
+        self.assertEqual(hours((2, 1), (d(1, 18, 30), None)), 6.5)
+        self.assertEqual(hours((2, 1), (d(1, 18, 30), d(1, 23, 30))), 0)
+        # begun in the small hours: that day's; a timer forgotten since the afternoon is split at midnight
+        self.assertEqual(hours((2, 9), (d(2, 2), d(2, 6))), 4)
+        self.assertEqual(hours((2, 9), (d(1, 14), d(2, 6))), 6)
+        # a wake before midnight is left out as well
+        self.assertEqual(hours((2, 9), (d(1, 20), d(2, 6), [{"start": d(1, 22), "end": d(1, 23)}])), 9)
 
     def nursing_day(self, settings="{}", running=False):
         from zoneinfo import ZoneInfo

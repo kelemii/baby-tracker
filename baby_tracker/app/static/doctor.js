@@ -73,18 +73,18 @@ async function doctorSheet(opts = {}) {
 // ---------------------------------------------------------------- the numbers
 async function reportData(from, to, parts) {
   const start = dayMs(from), end = addDays(dayMs(to), 1), today = startOfDay(Date.now());
-  // (a day earlier too: the night that ran into the first morning)
+  // (a day earlier too: the first day's night began the evening before)
   const [list, growth, vaccines, milestones] = await Promise.all([
     entries(addDays(start, -1), end),
     parts.has('growth') ? entries(0, end, 'growth') : [],
     parts.has('vaccines') ? loadRecords('vaccine') : [],
     parts.has('milestones') ? loadRecords('milestone') : [],
   ]);
-  // each day with only its own entries (a sleep is in every day it touches), so that a
+  // each day with only its own entries (a sleep is in every day it touches, and the one its night counts for), so that a
   // year doesn't go through the whole list once per day
   const byDay = new Map();
   for (const e of list) {
-    const last = e.type === 'sleep' ? Math.min(e.end ?? Date.now(), end - 1) : e.start;
+    const last = e.type === 'sleep' ? Math.min(Math.max(e.end ?? Date.now(), nightDay(e) ?? 0), end - 1) : e.start;
     for (let d = startOfDay(e.start); d <= Math.max(last, e.start); d = addDays(d, 1)) { if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(e); }
   }
   const days = [];
@@ -137,7 +137,8 @@ function reportHtml(r) {
   inside.filter((e) => e.type === 'diaper' && e.data?.color).forEach((e) => { const c = String(e.data.color); colors[c] = (colors[c] || 0) + 1; });
   topic('diapers', 'Diapers', (m) => [['Changes', avgNum(m('diapers'))], ['Wet', avgNum(m('wet'))], ['Dirty', avgNum(m('dirty'))]],
     `<p class="r-small">A diaper that was both counts as wet and as dirty.${Object.keys(colors).length ? ` Stool colors noted: ${Object.entries(colors).map(([c, n]) => `${esc(c)} ${n}`).join(', ')}.` : ''}</p>`);
-  topic('sleep', 'Sleep', (m) => [['Sleep in 24 hours', fmtDur(m('sleepMs'))], ['Longest stretch in the period', fmtDur(Math.max(...days.map((x) => x.s.longest)))]]);
+  topic('sleep', 'Sleep', (m) => [['Sleep in 24 hours', fmtDur(m('sleepMs'))], ['Longest stretch in the period', fmtDur(Math.max(...days.map((x) => x.s.longest)))]],
+    '<p class="r-small">A night counts for the day it ends in, from bedtime on.</p>');
 
   // day by day; a long period week by week
   if (['feeding', 'diapers', 'sleep'].some((k) => has(k) && days.some((x) => DOC_LOGGED[k](x.s)))) {

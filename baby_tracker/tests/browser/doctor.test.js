@@ -50,8 +50,8 @@ const zone = (() => { let off = 14 - new Date().getUTCHours(); if (off < -12) of
   }
   await add('diaper', 3, 9, { kind: 'wet' });
   await add('feed', 0, 1, { method: 'solids', items: [], food: 'Pear' });
-  await add('sleep', 2, 22, {}, { len: 8 * H }); // over midnight: 2 h and 6 h
-  await add('sleep', 7, 22, {}, { len: 4 * H }); // began before the period: 2 h of it are in it
+  await add('sleep', 2, 22, {}, { len: 8 * H }); // a night: 8 h of the day it ends in
+  await add('sleep', 7, 22, {}, { len: 4 * H }); // began the evening before the period: all of it is in it
   await add('growth', 40, 10, { weight: 6000 });
   await add('growth', 60, 10, { weight: 5000 });
   await add('growth', 3, 10, { weight: 7000, length: 66 }, { note: 'at home' });
@@ -71,6 +71,32 @@ const zone = (() => { let off = 14 - new Date().getUTCHours(); if (off < -12) of
   const report = () => text(page, '#report');
   const preview = async () => { await page.click('#sheet .primary'); await page.waitForSelector('#report'); };
   const sectionText = (t) => page.evaluate((x) => [...document.querySelectorAll('#report section')].find((s) => s.querySelector('h5').textContent === x)?.innerText.replace(/\s+/g, ' ').trim() ?? null, t);
+
+  // ---------------------------------------------------------------- which day a sleep counts for
+  const nights = await page.evaluate(async () => {
+    const T = startOfDay(Date.now()), at = (day, h) => { const d = new Date(addDays(T, day)); d.setHours(0, h * 60); return d.getTime(); };
+    const z = (a, b, wakes = []) => ({ type: 'sleep', start: at(...a), end: b && at(...b), data: { wakes } });
+    const h = (list, day) => daySummary(list, addDays(T, day), addDays(T, day + 1)).sleepMs / HOUR;
+    const two = [z([-5, 19.5], [-5, 21]), z([-5, 21.5], [-4, 6]), z([-4, 13], [-4, 14]), z([-4, 19], [-3, 5])];
+    const out = {
+      day: h(two, -4), evening: h(two, -5), next: h(two, -3), n: daySummary(two, addDays(T, -4), addDays(T, -3)).sleepN,
+      early: [h([z([-5, 18.5], [-4, 6])], -5), h([z([-5, 18.5], [-4, 6])], -4), h([z([-5, 18.5], [-5, 23.5])], -5), h([z([-5, 18.5], [-5, 23.5])], -4)],
+      small: h([z([-4, 2], [-4, 6])], -4), forgotten: [h([z([-5, 14], [-4, 6])], -5), h([z([-5, 14], [-4, 6])], -4)],
+      wake: h([z([-5, 20], [-4, 6], [{ start: at(-5, 22), end: at(-5, 23) }])], -4),
+    };
+    // Home: a sleep that was over before midnight is only there if the page asks for yesterday too
+    const before = [S.todaySleeps.reduce((a, e) => a + asleepOnDay(e, T), 0), S.today.length];
+    const e = await api('POST', 'entries', { baby_id: S.babyId, type: 'sleep', start: at(-1, 19.5), end: at(-1, 21), data: {} });
+    await refresh();
+    out.home = [document.querySelector('.today-strip').innerText.replace(/\s+/g, ' '), before[0], S.today.length - before[1]];
+    out.yesterday = daySummary(await entries(addDays(T, -2)), addDays(T, -1), T).sleepMs / HOUR;
+    await api('DELETE', `entries/${e.id}`); await refresh();
+    return out;
+  });
+  check(nights.day === 11 && nights.n === 3 && nights.evening === 0 && nights.next === 10, 'a night in two parts and a nap are one day, and the evening after is the next: ' + JSON.stringify(nights));
+  check(String(nights.early) === '0,11.5,5,0', 'a bedtime a bit before 7 PM counts for the next day only once it runs past midnight');
+  check(nights.small === 4 && String(nights.forgotten) === '10,6' && nights.wake === 9, 'one begun after midnight is that day\'s, a forgotten nap is split, and wakes are left out');
+  check(/1h 30m sleep/i.test(nights.home[0]) && nights.home[1] === 0 && nights.home[2] === 0 && nights.yesterday === 8, 'Home counts last evening too, without taking it for one of today\'s entries');
 
   // ---------------------------------------------------------------- choosing
   await page.click('[data-tab="summary"]'); await page.click('#docOpen'); await page.waitForSelector('#sheet form [name="from"]');
@@ -95,7 +121,7 @@ const zone = (() => { let off = 14 - new Date().getUTCHours(); if (off < -12) of
   const diapers = await sectionText('Diapers');
   check(/Changes 1 Wet 1 Dirty 0\.8/.test(diapers) && /5 complete days/.test(diapers) && /Stool colors noted: yellow 4/.test(diapers), 'diapers have their own days: ' + diapers);
   const sl = await sectionText('Sleep');
-  check(/Sleep in 24 hours 3h 20m Longest stretch in the period 8h 0m/.test(sl) && /3 complete days/.test(sl), 'a night is split at midnight, also one that began before the period: ' + sl);
+  check(/Sleep in 24 hours 6h 0m Longest stretch in the period 8h 0m/.test(sl) && /2 complete days/.test(sl) && /the day it ends in/.test(sl), 'a night counts for the day it ends in, also one that began before the period: ' + sl);
   const days = await sectionText('Day by day');
   check(/\(so far\)/.test(days) && !/Nursing/.test(days) && (days.match(/–/g) || []).length > 3, 'each day has a line, and nothing logged is a dash, not a zero');
   const growth = await sectionText('Growth');

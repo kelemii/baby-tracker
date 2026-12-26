@@ -195,7 +195,12 @@ async function loadState() {
   const st = await api('GET', `state${S.babyId ? `?baby_id=${S.babyId}` : ''}`);
   Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: cleanPrefs(st.prefs), foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, medicines: st.medicines || [], syncedAt: +st.synced_at || 0, binned: +st.deleted_entries || 0, user: st.user, direct: !!st.direct, local: !!st.local, sync: st.sync || '', server: st.server || null, myName: st.my_name || '' });
   if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
-  if (S.babyId) S.today = await entries(startOfDay(Date.now()));
+  if (S.babyId) {
+    // from yesterday on: last evening's sleeps count for today, also one that ended before midnight
+    const day = startOfDay(Date.now()), list = await entries(addDays(day, -1));
+    S.today = list.filter((e) => e.start >= day || e.end == null || e.end >= day);
+    S.todaySleeps = list.filter((e) => e.type === 'sleep');
+  }
   if (S.nativeBaby !== S.babyId) { S.nativeBaby = S.babyId; nativeChanged(); } // the app times reminders for this baby
   // amber while the iPhone still has changes to send to iCloud, or iCloud has a problem
   const dot = $('#sync'), waiting = S.local && /^(Waiting|iCloud problem)/.test(S.sync || '');
@@ -419,7 +424,7 @@ function renderHome() {
   const ago = (t) => fmtDur(Date.now() - t);
 
   const day = daySummary(T, startOfDay(Date.now()), Infinity);
-  const sleepMs = sleepIn(T, startOfDay(Date.now()), Date.now());
+  const sleepMs = S.todaySleeps.reduce((a, e) => a + asleepOnDay(e, startOfDay(Date.now())), 0);
 
   paint('home', `
     ${S.active.length ? `<h2>In progress</h2><div class="stack">${S.active.map((e) => { try { return timerCard(e); } catch (err) { console.error(err); return ''; } }).join('')}</div>` : ''}
@@ -456,11 +461,6 @@ function renderHome() {
   if ($('#petFedBtn')) $('#petFedBtn').onclick = () => markPetFed(false);
   if ($('#petFed2Btn')) $('#petFed2Btn').onclick = () => markPetFed(true);
   tick();
-}
-
-// actual sleep (night wakes left out) inside [from, to)
-function sleepIn(list, from, to) {
-  return list.filter((e) => e.type === 'sleep').reduce((a, e) => a + asleepIn(e, from, to), 0);
 }
 
 // live timers
@@ -526,6 +526,7 @@ function row(e) {
 }
 
 // ---------------------------------------------------------------- summary
+// One day, from its midnight `from`. Sleep has a day of its own: see sleepOnDay.
 function daySummary(list, from, to) {
   const inDay = list.filter((e) => e.start >= from && e.start < to);
   const feeds = inDay.filter((e) => e.type === 'feed');
@@ -534,8 +535,8 @@ function daySummary(list, from, to) {
   const sum = (list, f) => list.reduce((a, x) => a + f(x), 0);
   const bottles = feeds.filter((e) => e.data.method === 'bottle');
   const diapers = inDay.filter((e) => e.type === 'diaper');
-  const sleeps = list.filter((e) => e.type === 'sleep' && e.start < to && (e.end ?? Date.now()) > from);
-  const sleepMs = sleepIn(list, from, to);
+  const sleeps = list.filter((e) => e.type === 'sleep' && sleepOnDay(e, from));
+  const sleepMs = sum(sleeps, (e) => asleepOnDay(e, from));
   const longest = sleeps.reduce((m, e) => Math.max(m, sleepStats(e).longest), 0); // longest unbroken stretch
   return {
     feeds: feeds.length + nursings.length,

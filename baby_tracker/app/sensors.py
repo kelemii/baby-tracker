@@ -90,6 +90,25 @@ def wakes_of(data):
     return sorted(ok, key=lambda x: x["start"])
 
 
+def sleep_from(start, end, midnight, tz):
+    """From when a sleep counts for the day that begins at `midnight` (local), or None.
+
+    A night counts whole for the day it ends in, from bedtime on, and not for the
+    evening it began: a sleep that starts at 7 PM or later, or from 5 PM if it runs
+    past midnight. static/sleep.js has the same rule for the screens: keep them in step."""
+    began = datetime.fromtimestamp(start / 1000, tz)
+    next_day = (began.replace(tzinfo=None) + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=tz)
+    if tz is None:
+        next_day = next_day.astimezone()
+    next_ms = int(next_day.timestamp() * 1000)
+    night = began.hour >= 19 or (began.hour >= 17 and end > next_ms)
+    if night and next_ms == midnight:
+        return start
+    if (night and next_ms > midnight) or end <= midnight:
+        return None
+    return midnight
+
+
 def asleep_ms(start, end, data, from_ms, to_ms):
     """Actual sleep of one entry inside [from_ms, to_ms): the span minus its wakes."""
     def overlap(a, b):
@@ -214,6 +233,7 @@ class Sensors:
         vol = lambda ml: None if ml is None else (round(ml / ML_PER_OZ, 1) if oz else round(ml))
         local_now = datetime.fromtimestamp(now_ms / 1000, self.tz)
         midnight = int(local_now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp() * 1000)
+        yesterday = midnight - 25 * 3600000  # (a day can have 25 hours)
 
         out = {}
         for b in self.query("SELECT * FROM babies WHERE deleted_at IS NULL ORDER BY id"):
@@ -305,8 +325,16 @@ class Sensors:
             feeds = [r for r in started if r["type"] == "feed"]
             bottle_ml = sum(num(r["data"].get("amount")) for r in feeds if r["data"].get("method") == "bottle")
             diapers = [r for r in started if r["type"] == "diaper"]
-            sleep_ms = sum(asleep_ms(r["start"], min(r["end"] or now_ms, now_ms), r["data"], midnight, now_ms)
-                           for r in today if r["type"] == "sleep")
+            sleep_ms = 0
+            for r in self.query("SELECT start, end, data FROM entries WHERE id IN ("
+                                "SELECT id FROM entries WHERE baby_id=? AND start>=? "
+                                "UNION SELECT id FROM entries WHERE baby_id=? AND end IS NULL "
+                                "UNION SELECT id FROM entries WHERE baby_id=? AND end>=?) AND type='sleep' AND deleted_at IS NULL",
+                                (b["id"], yesterday, b["id"], b["id"], midnight)):
+                end = min(r["end"] or now_ms, now_ms)
+                since = sleep_from(r["start"], end, midnight, self.tz)
+                if since is not None:
+                    sleep_ms += asleep_ms(r["start"], end, loads(r["data"]), since, now_ms)
             out[f"sensor.{slug}_feeds_today"] = (len(feeds) + len(nursings), dict(
                 base, friendly_name=f"{name} feeds today", unit_of_measurement="feeds",
                 state_class="measurement", icon="mdi:baby-bottle-outline",
