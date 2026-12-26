@@ -1,3 +1,11 @@
+## 1.22.0
+iPhone app: build 17.
+
+- **Last night's sleep counts for today, from bedtime on**, not only from midnight, and no longer for the evening before. That is a sleep that starts at 7 PM or later, or from 5 PM if it runs past midnight. Night wakes are still left out. This applies to Home, the Summary tab with its averages, the summary for the doctor and the Home Assistant sensor `sleep_today`, also for days in the past, so those figures change.
+- **iPhone: the sleep on the Lock Screen has Awake and Back asleep instead of Stop**, so a stray touch can't end the night. Awake logs a night wake. End the sleep in the app or with Siri.
+- iPhone: only a sleep that starts between 7 PM and 6 AM is shown there, not a nap. Nursing is as before.
+- iPhone: iOS ends that display after 8 hours. Opening the app or tapping Awake or Back asleep now starts it again, if it is over an hour old. If neither happens for 8 hours it still stops, until you open the app; the timer goes on.
+
 ## 1.21.0
 iPhone app: build 16.
 

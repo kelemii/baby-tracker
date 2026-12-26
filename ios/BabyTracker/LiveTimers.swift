@@ -3,20 +3,20 @@ import Foundation
 import UIKit
 import WidgetKit
 
-/// Keeps the Live Activities in step with the log: one for each sleep or nursing
-/// that is going on. The log decides, so a timer started or stopped on another
+/// Keeps the Live Activities in step with the log: one for each nursing
+/// and night sleep that is going on. The log decides, so a timer started or stopped on another
 /// phone is followed too, as soon as this app hears of it. There is no push
 /// server: while the app does not run, nothing here changes.
 @MainActor
 enum LiveTimers {
     private static var job: Task<Void, Never>?
-    private static let key = "liveTimers"
+    private static let key = "liveTimersBegan"
 
-    /// Entries that have had their activity. Someone who swipes one away does not
-    /// want it back, so each entry gets it once.
-    private static var shown: Set<String> {
-        get { Set(UserDefaults.standard.stringArray(forKey: key) ?? []) }
-        set { UserDefaults.standard.set(Array(newValue), forKey: key) }
+    /// When each entry last got an activity. Someone who swipes one away does not
+    /// want it back, so an entry gets it once, except as QuickLog.renews says.
+    private static var began: [String: Date] {
+        get { UserDefaults.standard.dictionary(forKey: key) as? [String: Date] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: key) }
     }
 
     /// One at a time, or two could each start the same activity.
@@ -34,30 +34,44 @@ enum LiveTimers {
             guard let now = try? await QuickLog.running() else { return }
             timers = now
         }
-        let ids = Set(timers.map(\.id))
-        shown = shown.filter { Int64($0).map(ids.contains) ?? false }
-        var live = Set<Int64>()
+        let ids = Set(timers.map { String($0.id) })
+        began = began.filter { ids.contains($0.key) }
+        timers = timers.filter { QuickLog.onLockScreen($0.entry) }
+        let allowed = ActivityAuthorizationInfo().areActivitiesEnabled, now = Date()
+        var there = Set<Int64>()
         for activity in Activity<TimerActivity>.activities {
             let id = activity.attributes.entry
-            guard let timer = timers.first(where: { $0.id == id }), !live.contains(id) else {
+            guard let timer = timers.first(where: { $0.id == id }), !there.contains(id) else {
                 await activity.end(nil, dismissalPolicy: .immediate)
                 continue
             }
-            guard activity.activityState == .active || activity.activityState == .stale else { continue }
-            live.insert(id)
-            let state = QuickLog.timerState(timer.entry, now: QuickLog.ms(Date()))
-            if state != activity.content.state { await activity.update(ActivityContent(state: state, staleDate: nil)) }
-        }
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        for timer in timers where !live.contains(timer.id) && !shown.contains(String(timer.id)) {
-            let state = QuickLog.timerState(timer.entry, now: QuickLog.ms(Date()))
-            // iOS refuses this while the app is in the background, unless Siri or a
-            // button started it: then it is tried again when the app is next opened
-            if (try? Activity.request(attributes: TimerActivity(entry: timer.id, type: timer.type, child: timer.child.name),
-                                      content: ActivityContent(state: state, staleDate: nil))) != nil {
-                shown.insert(String(timer.id))
+            // ended: by iOS after its 8 hours, but still to be seen
+            let running = activity.activityState == .active || activity.activityState == .stale
+            guard running || activity.activityState == .ended else { continue }
+            there.insert(id)
+            // the new one first: if iOS refuses it, the old one is still there
+            if allowed, timer.type == "sleep", QuickLog.renews(began: activity.attributes.began, there: true, now: now), start(timer) {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            } else if running {
+                let state = QuickLog.timerState(timer.entry, now: QuickLog.ms(now))
+                if state != activity.content.state { await activity.update(ActivityContent(state: state, staleDate: nil)) }
             }
         }
+        guard allowed else { return }
+        for timer in timers where !there.contains(timer.id) {
+            if let last = began[String(timer.id)], timer.type != "sleep" || !QuickLog.renews(began: last, there: false, now: now) { continue }
+            _ = start(timer)
+        }
+    }
+
+    /// iOS refuses this while the app is in the background, unless Siri or a button
+    /// started it (a LiveActivityIntent): then it is tried again when the app is next opened.
+    private static func start(_ timer: QuickLog.Running) -> Bool {
+        let now = Date(), state = QuickLog.timerState(timer.entry, now: QuickLog.ms(now))
+        guard (try? Activity.request(attributes: TimerActivity(entry: timer.id, type: timer.type, child: timer.child.name, began: now),
+                                     content: ActivityContent(state: state, staleDate: nil))) != nil else { return false }
+        began[String(timer.id)] = now
+        return true
     }
 
     /// After something was logged by Siri or a Live Activity button, when the

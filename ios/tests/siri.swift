@@ -130,6 +130,28 @@ func quickLogChecks() {
     check(!failed(run { try await QuickLog.stopButton(feeding) }) && refreshed == 4 && active(q4).isEmpty, "Stop stops, and refreshes once")
     check(failed(run { try await QuickLog.stopButton(feeding) }) && failed(run { try await QuickLog.sideButton(feeding, side: "left", pause: false) }) && refreshed == 6,
           "a button for a timer that was stopped elsewhere fails, and still refreshes")
+    // Awake and Back asleep, on a sleep
+    _ = run { try await QuickLog.startSleep(ash) }
+    let asleep = QuickLog.int(active(q4)[0]["id"])!
+    func phase() -> String { QuickLog.timerState(active(q4)[0], now: QuickLog.ms(Date())).phase }
+    func wakes() -> Int { ((active(q4)[0]["data"] as? [String: Any])?["wakes"] as? [Any])?.count ?? 0 }
+    refreshed = 0
+    check(!failed(run { try await QuickLog.wakeButton(asleep, awake: true) }) && phase() == "awake" && wakes() == 1 && refreshed == 1, "Awake logs a night wake, and the sleep goes on")
+    check(!failed(run { try await QuickLog.wakeButton(asleep, awake: true) }) && phase() == "awake" && wakes() == 1 && refreshed == 2, "a second tap on Awake only refreshes")
+    check(!failed(run { try await QuickLog.wakeButton(asleep, awake: false) }) && phase() == "asleep" && wakes() == 1 && refreshed == 3, "Back asleep ends the wake")
+    check(!failed(run { try await QuickLog.wakeButton(asleep, awake: false) }) && phase() == "asleep" && refreshed == 4, "and a second tap on it only refreshes")
+    // both parents tap at the same moment
+    var rounds = 0
+    for _ in 0..<50 {
+        for awake in [true, false] {
+            DispatchQueue.concurrentPerform(iterations: 2) { _ in _ = run { try await QuickLog.wakeButton(asleep, awake: awake) } }
+        }
+        rounds += 1
+    }
+    check(phase() == "asleep" && wakes() == 1 + rounds, "two phones tapping at once log one wake (\(wakes() - 1) for \(rounds))")
+    _ = run { try await QuickLog.stop(all: try await QuickLog.running().filter { $0.id == asleep }) }
+    refreshed = 0
+    check(failed(run { try await QuickLog.wakeButton(asleep, awake: true) }) && refreshed == 1 && active(q4).isEmpty, "Awake on a sleep that was stopped elsewhere fails, refreshes, and does not start it again")
     QuickLog.saved = nil
     // two phones each started a sleep
     for m in [30, 10] as [Int64] { _ = call("POST", "entries", ["baby_id": q4, "type": "sleep", "start": now - m * 60_000]) }
@@ -176,6 +198,16 @@ func quickLogChecks() {
     check(s.phase == "awake" && s.since == Date(timeIntervalSince1970: Double(at(60)) / 1000), "Live Activity: a night wake counts from the wake")
     check(QuickLog.asleep(night, now: at(70)) == 50 * min && QuickLog.length(65 * min) == "1 hour 5 minutes", "the time asleep leaves wakes out")
 
+    // which sleeps get one, and when it is started again
+    func hour(_ h: Int, _ m: Int = 0) -> [String: Any] {
+        ["type": "sleep", "start": QuickLog.ms(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: h, minute: m))!)]
+    }
+    check([19, 23, 0, 5].allSatisfy { QuickLog.onLockScreen(hour($0)) } && ![6, 13].contains { QuickLog.onLockScreen(hour($0)) } && !QuickLog.onLockScreen(hour(18, 59))
+          && QuickLog.onLockScreen(["type": "nursing", "start": hour(13)["start"]!]), "Live Activity: for a sleep from 7 PM to 6 AM, and any nursing")
+    func again(_ hours: Double?, there: Bool) -> Bool { QuickLog.renews(began: hours.map { noon.addingTimeInterval(-$0 * 3600) }, there: there, now: noon) }
+    check(!again(0.5, there: true) && again(1, there: true) && again(8.5, there: true) && again(nil, there: true), "Live Activity: a tap or opening the app starts it again after an hour")
+    check(!again(2, there: false) && !again(7.9, there: false) && again(8, there: false), "Live Activity: one swiped away stays away; one iOS ended comes back")
+
     #if canImport(JavaScriptCore)
     // the same entries through the screens' own code
     let js = JSContext()!
@@ -211,6 +243,8 @@ func quickLogChecks() {
         ? QuickLog.nurseChange($0, side: nil, now: at(70)) : QuickLog.nurseChange($0, side: "right", now: at(70))) }
     check(ok && broken == nil, "and so do changing sides and pausing")
     let sleeps = [entry("sleep", "wakes", []), night, entry("sleep", "wakes", [["start": at(60), "end": NSNull()], ["start": at(20), "end": at(30)], ["end": at(3)]])]
+    check(sleeps.allSatisfy { same($0, "markAwake(E)", QuickLog.wakeChange($0, awake: true, now: at(70)))
+        && same($0, "markAsleep(E)", QuickLog.wakeChange($0, awake: false, now: at(70))) } && broken == nil, "and Awake and Back asleep")
     check(sleeps.allSatisfy { same($0, "stopSleep(E)", QuickLog.stopChange($0, now: at(70))) } && broken == nil, "and stopping a sleep")
     check(sleeps.allSatisfy { e in
         js.setObject(e, forKeyedSubscript: "e0" as NSString)

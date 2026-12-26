@@ -11,6 +11,8 @@ struct TimerActivity: ActivityAttributes {
     /// "sleep" or "nursing"
     let type: String
     let child: String
+    /// When this activity was started (not the sleep). Missing on one from an older version.
+    var began: Date?
 }
 
 /// The buttons on it. iOS runs these in the app, also while the phone is locked.
@@ -24,6 +26,23 @@ struct StopTimerIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         try await QuickLog.stopButton(Int64(entry) ?? 0)
+        return .result()
+    }
+}
+
+struct NightWakeIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Awake or back asleep"
+    static let isDiscoverable = false
+    @Parameter(title: "Entry") var entry: String
+    /// What the button said: true for Awake, false for Back asleep. Not "the other
+    /// one", so a tap on something old, or a second tap, can't undo it.
+    @Parameter(title: "Awake") var awake: Bool
+
+    init() {}
+    init(entry: Int64, awake: Bool) { self.entry = String(entry); self.awake = awake }
+
+    func perform() async throws -> some IntentResult {
+        try await QuickLog.wakeButton(Int64(entry) ?? 0, awake: awake)
         return .result()
     }
 }

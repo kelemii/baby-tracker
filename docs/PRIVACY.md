@@ -30,7 +30,7 @@ Naplet stores what you type or tap in:
   app may fill in your first name from iCloud sharing, and you can change it.
 
 It is used only to show you the log, its summaries, reminders, the widget and the
-Live Activity. A running sleep or nursing shows on the Lock Screen with the
+Live Activity. A running night sleep or nursing shows on the Lock Screen with the
 child's name, where anyone who picks up the phone can see it. You can turn Live
 Activities off for Naplet in the iPhone's Settings.
 

@@ -205,6 +205,14 @@ enum QuickLog {
         try await button { try await nurse(id, child: try await find(id).child, side: side, pause: pause) }
     }
 
+    /// The button on the Live Activity of a sleep: awake (a night wake begins) or
+    /// back asleep (it ends). The sleep itself goes on.
+    static func wakeButton(_ id: Int64, awake: Bool) async throws {
+        try await button {
+            try await change(id, try await find(id).child) { wakeChange($0, awake: awake, now: ms(Date())) } != nil
+        }
+    }
+
     /// What is on the Lock Screen may be old. When a button there finds nothing to
     /// do, or fails, nothing is saved: then it still has to show what is so now.
     private static func button(_ work: () async throws -> Bool) async throws {
@@ -289,6 +297,38 @@ enum QuickLog {
     /// Pauses `side`. nil if that side isn't the one in use (any more).
     static func pauseChange(_ entry: [String: Any], side: String, now: Int64) -> [String: Any]? {
         turns(entry, now: now).first { $0.open }?.side == side ? nurseChange(entry, side: nil, now: now) : nil
+    }
+
+    /// Begins a night wake, or ends the one going on. nil if it was that way already.
+    static func wakeChange(_ entry: [String: Any], awake: Bool, now: Int64) -> [String: Any]? {
+        var wakes = objects(entry, "wakes")
+        let open = wakes.last.map { int($0["end"]) == nil } ?? false
+        guard awake != open else { return nil }
+        if awake {
+            wakes.append(["start": now, "end": NSNull()])
+        } else {
+            wakes[wakes.count - 1]["end"] = now
+        }
+        return ["data": data(entry, "wakes", wakes)]
+    }
+
+    /// Whether a timer gets a Live Activity: every nursing, and a sleep that starts
+    /// between 7 PM and 6 AM. A nap doesn't.
+    static func onLockScreen(_ entry: [String: Any], calendar: Calendar = .current) -> Bool {
+        guard entry["type"] as? String == "sleep" else { return true }
+        guard let start = time(entry["start"]) else { return false }
+        let hour = calendar.component(.hour, from: start)
+        return hour >= 19 || hour < 6
+    }
+
+    /// iOS ends a Live Activity 8 hours after it was started, which is less than a
+    /// night, and changing it doesn't extend that. So a sleep gets a new one when the
+    /// app may start one (it is open, or a button was tapped) and the last is an hour
+    /// old. One that is gone after less than 8 hours was swiped away: that stays so.
+    /// `began`: nil if it was started by a version that didn't note it.
+    static func renews(began: Date?, there: Bool, now: Date) -> Bool {
+        guard let began else { return there }
+        return now.timeIntervalSince(began) >= (there ? 3600 : 8 * 3600)
     }
 
     /// Stopping while awake, or while paused, ends it when the sleep or the last side ended.

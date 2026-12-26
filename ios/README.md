@@ -144,10 +144,16 @@ Home Screen sizes and two Lock Screen styles.
   own in the Shortcuts app: bottles, diapers, pumping, and starting and stopping
   sleep and nursing. With several children Siri asks which one. What is switched
   off for a child (nursing, pumping) is refused.
-* A running sleep or nursing shows on the Lock Screen and in the Dynamic Island,
-  with buttons to stop it or change sides. It shows the child's name there. iOS
-  ends it after 8 hours; the timer itself goes on. If someone stops the timer on
-  another phone, it changes here the next time this app runs.
+* A running nursing, and a sleep that started between 7 PM and 6 AM, show on the
+  Lock Screen and in the Dynamic Island, with the child's name. Nursing has buttons
+  to change sides or stop. A sleep has **Awake**, which logs a night wake, and then
+  **Back asleep**; it is ended in the app or with Siri, so a stray touch can't.
+* iOS ends a Live Activity 8 hours after it was started. Opening the app or tapping
+  Awake or Back asleep starts a new one if the last is over an hour old, so for a
+  sleep it stays for at least 7 hours after that. With neither for 8 hours it stops;
+  open the app to get it back. The timer itself always goes on.
+* If someone stops the timer on another phone, it changes here the next time this
+  app runs.
 
 ## Notifications
 

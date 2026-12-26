@@ -80,6 +80,7 @@ private struct TimerClock: View {
 }
 
 private struct TimerButtons: View {
+    private let purple = Color(red: 0.45, green: 0.22, blue: 0.78)
     let attributes: TimerActivity
     let state: QuickLog.TimerState
     var body: some View {
@@ -87,10 +88,18 @@ private struct TimerButtons: View {
             if attributes.type == "nursing" {
                 side("left", "Left")
                 side("right", "Right")
+                Button(intent: StopTimerIntent(entry: attributes.entry)) { Label("Stop", systemImage: "stop.fill").modifier(Wide()) }
+                    .accessibilityLabel("Stop nursing")
+                    .tint(purple)
+            } else if state.phase == "awake" {
+                Button(intent: NightWakeIntent(entry: attributes.entry, awake: false)) { Label("Back asleep", systemImage: "moon.zzz.fill").modifier(Wide()) }
+                    .tint(purple)
+            } else {
+                // no Stop here: a sleep is ended in the app or with Siri, not by a stray touch at night
+                Button(intent: NightWakeIntent(entry: attributes.entry, awake: true)) { Label("Awake", systemImage: "eye.fill").modifier(Wide()) }
+                    .accessibilityHint("Logs a night wake. The sleep goes on.")
+                    .tint(Color(red: 0.60, green: 0.33, blue: 0.02))
             }
-            Button(intent: StopTimerIntent(entry: attributes.entry)) { Label("Stop", systemImage: "stop.fill").modifier(Wide()) }
-                .accessibilityLabel(attributes.type == "nursing" ? "Stop nursing" : "Stop sleep")
-                .tint(Color(red: 0.45, green: 0.22, blue: 0.78))
         }
         .buttonStyle(.borderedProminent)
     }
