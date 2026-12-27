@@ -644,7 +644,7 @@ function renderSettings() {
       <div class="settings-row"><span>Second feeding<div class="muted">Hours after the first is marked fed, for example 12. Leave empty for none.</div></span><input class="mini pet-in" type="number" inputmode="decimal" min="1" max="23" step="any" name="pet_again_hours" aria-label="Second feeding, hours after the first" placeholder="None" value="${esc(S.prefs.pet_again_hours ?? '')}"></div>
       <div class="settings-row"><span>Pet's name</span><input class="mini pet-in" type="text" name="pet_name" aria-label="Pet's name" placeholder="the pet" maxlength="30" autocomplete="off" value="${esc(S.prefs.pet_name || '')}"></div>
     </div>
-    ${notifySection()}`,
+    ${notifySection()}${lockScreenSection()}`,
     data: () => `<div class="card">
       <div class="settings-row"><span>Import from a CSV file</span><button class="btn small" id="importBtn">Import</button></div>
       ${S.local ? '' : '<div class="settings-row"><span>Scan handwritten notes<div class="muted">Photo of a paper log → entries</div></span><button class="btn small" id="scanBtn">Scan</button></div>'}
@@ -694,6 +694,7 @@ function renderSettings() {
     await refresh();
   });
   wireNotify();
+  wireLockScreen();
   const on = (sel, fn) => { const el = $(sel); if (el) el.onchange = fn; };
   on('#nutrition', async (ev) => {
     if (!ev.target.name) return;

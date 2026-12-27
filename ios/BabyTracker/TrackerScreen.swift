@@ -1,3 +1,4 @@
+import ActivityKit
 import SwiftUI
 import UIKit
 import WebKit
@@ -455,6 +456,14 @@ final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
                 await Reminders.requestPermission()
                 await Reminders.refresh()
                 replyHandler(await Self.status(), nil)
+            case "getLockScreen":
+                replyHandler(Self.lockScreen(), nil)
+            case "setLockScreen":
+                var show = AppMode.lockScreen
+                show.update(from: body)
+                AppMode.lockScreen = show
+                replyHandler(Self.lockScreen(), nil)
+                await LiveTimers.refresh() // a timer that is running comes or goes now
             case "openSettings":
                 if let url = URL(string: UIApplication.openSettingsURLString) {
                     _ = await UIApplication.shared.open(url)
@@ -493,6 +502,10 @@ final class ScriptBridge: NSObject, WKScriptMessageHandlerWithReply {
                 replyHandler(nil, "unknown message")
             }
         }
+    }
+
+    private static func lockScreen() -> [String: Any] {
+        AppMode.lockScreen.forPage.merging(["allowed": ActivityAuthorizationInfo().areActivitiesEnabled]) { $1 }
     }
 
     private static func status() async -> [String: Any] {

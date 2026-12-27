@@ -312,13 +312,11 @@ enum QuickLog {
         return ["data": data(entry, "wakes", wakes)]
     }
 
-    /// Whether a timer gets a Live Activity: every nursing, and a sleep that starts
-    /// between 7 PM and 6 AM. A nap doesn't.
-    static func onLockScreen(_ entry: [String: Any], calendar: Calendar = .current) -> Bool {
-        guard entry["type"] as? String == "sleep" else { return true }
+    /// Whether a timer gets a Live Activity, as this phone's settings say: unless changed,
+    /// every nursing, and a sleep that starts between 7 PM and 6 AM.
+    static func onLockScreen(_ entry: [String: Any], _ settings: LockScreen = AppMode.lockScreen) -> Bool {
         guard let start = time(entry["start"]) else { return false }
-        let hour = calendar.component(.hour, from: start)
-        return hour >= 19 || hour < 6
+        return settings.shows(entry["type"] as? String ?? "", started: start)
     }
 
     /// iOS ends a Live Activity 8 hours after it was started, which is less than a

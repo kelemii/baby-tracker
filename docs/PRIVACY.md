@@ -31,8 +31,9 @@ Naplet stores what you type or tap in:
 
 It is used only to show you the log, its summaries, reminders, the widget and the
 Live Activity. A running night sleep or nursing shows on the Lock Screen with the
-child's name, where anyone who picks up the phone can see it. You can turn Live
-Activities off for Naplet in the iPhone's Settings.
+child's name, where anyone who picks up the phone can see it. You can turn that off
+in the app under Settings, Reminders, or turn Live Activities off for Naplet in the
+iPhone's Settings.
 
 ## Where it is kept
 

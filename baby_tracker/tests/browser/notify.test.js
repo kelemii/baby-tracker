@@ -24,6 +24,8 @@ function startServer() {
   const plain = await browser.newPage();
   await plain.goto(BASE);
   check(await plain.title() === 'Baby Tracker', 'in Home Assistant the page keeps the add-on\'s name');
+  await plain.waitForSelector('[data-add="medicine"]'); await plain.evaluate(() => { S.tab = 'settings'; settingsGo('reminders'); });
+  check(await plain.locator('#pet').count() === 1 && !await plain.locator('#lockScreen').count(), 'and has no Lock Screen settings');
   await plain.close();
 
   const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true })).newPage();
@@ -77,6 +79,42 @@ function startServer() {
   await page.fill('[name="pet_time"]', '07:00'); await page.locator('[name="pet_time"]').blur();
   await page.waitForSelector('#nSettings');
   check(await asked() === 1 && (await page.innerText('#notify')).includes('turned off for Naplet'), 'a feeding time does, and after "no" the way to iPhone Settings is shown');
+
+  // what shows on the Lock Screen
+  check(await page.locator('#lockScreen').innerText() === '', 'an app too old to know the Lock Screen settings shows none');
+  await page.evaluate(() => {
+    window.lock = { sleep: true, nursing: true, from: '19:00', until: '06:00', allowed: true };
+    const old = webkit.messageHandlers.bt.postMessage;
+    webkit.messageHandlers.bt.postMessage = async (m) => {
+      if (!/LockScreen$/.test(m.type)) return old(m);
+      sent.push(m);
+      if (window.lockFails && m.type === 'setLockScreen') throw new Error('no');
+      if (m.type === 'setLockScreen') for (const k of ['sleep', 'nursing', 'from', 'until']) if (k in m) lock[k] = m[k];
+      return { ...lock };
+    };
+  });
+  const lockPage = async () => { await page.evaluate(() => settingsGo('reminders')); await page.waitForSelector('[data-lock]', { state: 'attached' }); };
+  const when = () => page.innerText('#lockWhen').then((t) => t.replace(/\s/g, ' '));
+  const lastSet = () => page.evaluate(() => sent.filter((m) => m.type === 'setLockScreen').pop());
+  await lockPage();
+  check(await when() === 'A sleep that starts between 7:00 PM and 6:00 AM' && await page.inputValue('[data-lock="from"]') === '19:00' && await page.isChecked('[data-lock="nursing"]')
+    && !await page.locator('#lockSettings').count(), 'the app\'s settings are shown: ' + await when());
+  if (process.env.SHOTS) await page.locator('#lockScreen').screenshot({ path: path.join(process.env.SHOTS, 'lock-screen.png') });
+  await page.fill('[data-lock="from"]', '18:30'); await page.waitForFunction(() => /6:30/.test(document.querySelector('#lockWhen').innerText));
+  check(JSON.stringify(await lastSet()) === '{"type":"setLockScreen","from":"18:30"}', 'a time is sent to the app by itself, and the line says it');
+  await page.fill('[data-lock="from"]', ''); await page.waitForFunction(() => document.querySelector('[data-lock="from"]').value === '18:30');
+  check((await lastSet()).from === '18:30', 'an emptied time goes back to what is set');
+  await page.fill('[data-lock="until"]', '18:30'); await page.waitForFunction(() => /Every sleep/.test(document.querySelector('#lockWhen').innerText));
+  check(true, 'the same time twice reads as every sleep');
+  await page.click('[data-lock="sleep"]'); await page.waitForSelector('[data-lock="from"]', { state: 'hidden' });
+  check((await lastSet()).sleep === false && await when() === 'Not shown', 'with sleep off, its times are not on offer');
+  await page.click('[data-lock="nursing"]'); await page.waitForFunction(() => lock.nursing === false);
+  await page.evaluate(() => { window.lockFails = true; });
+  await page.click('[data-lock="nursing"]'); await page.waitForFunction(() => !document.querySelector('[data-lock="nursing"]').checked);
+  check(!await page.isChecked('[data-lock="nursing"]'), 'a switch the app did not take goes back');
+  await page.evaluate(() => { lock.allowed = false; });
+  await lockPage(); await page.click('#lockSettings');
+  check(/turned off for Naplet/.test(await page.innerText('#lockScreen')) && await page.evaluate(() => sent.at(-1).type === 'openSettings'), 'Live Activities turned off in iOS: says so, and opens iPhone Settings');
   check(!errors.length, 'no errors on the page' + (errors.length ? `: ${errors[0]}` : ''));
   await browser.close();
   srv.kill();

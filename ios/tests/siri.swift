@@ -202,8 +202,26 @@ func quickLogChecks() {
     func hour(_ h: Int, _ m: Int = 0) -> [String: Any] {
         ["type": "sleep", "start": QuickLog.ms(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: h, minute: m))!)]
     }
+    let ownKeys = ["sleep", "nursing", "from", "until"].map { "lockScreen.\($0)" }
+    ownKeys.forEach { UserDefaults.standard.removeObject(forKey: $0) }
+    let nursed: [String: Any] = ["type": "nursing", "start": hour(13)["start"]!]
     check([19, 23, 0, 5].allSatisfy { QuickLog.onLockScreen(hour($0)) } && ![6, 13].contains { QuickLog.onLockScreen(hour($0)) } && !QuickLog.onLockScreen(hour(18, 59))
-          && QuickLog.onLockScreen(["type": "nursing", "start": hour(13)["start"]!]), "Live Activity: for a sleep from 7 PM to 6 AM, and any nursing")
+          && QuickLog.onLockScreen(nursed), "Live Activity: unless changed, for a sleep from 7 PM to 6 AM, and any nursing")
+    func set(_ change: [String: Any]) { var s = AppMode.lockScreen; s.update(from: change); AppMode.lockScreen = s }
+    set(["from": "18:30"])
+    check(QuickLog.onLockScreen(hour(18, 30)) && !QuickLog.onLockScreen(hour(18, 29)) && QuickLog.onLockScreen(hour(5, 59)) && !QuickLog.onLockScreen(hour(6)), "Live Activity: from the time that was set, to the minute, past midnight")
+    set(["from": "12:00", "until": "15:15"])
+    check(QuickLog.onLockScreen(hour(12)) && QuickLog.onLockScreen(hour(15, 14)) && ![11, 16, 23, 0].contains { QuickLog.onLockScreen(hour($0)) }, "Live Activity: or within one day")
+    set(["until": "12:00"])
+    check((0..<24).allSatisfy { QuickLog.onLockScreen(hour($0)) }, "Live Activity: the same time twice is the whole day")
+    set(["from": "", "until": "25:00", "sleep": "no"])
+    check(AppMode.lockScreen == LockScreen(sleep: true, nursing: true, from: 720, until: 720), "Live Activity: what makes no sense changes nothing")
+    set(["sleep": false])
+    check(!(0..<24).contains { QuickLog.onLockScreen(hour($0)) } && QuickLog.onLockScreen(nursed), "Live Activity: no sleep when that is off, nursing still")
+    set(["sleep": true, "nursing": false, "from": "00:00"])
+    check(!QuickLog.onLockScreen(nursed) && QuickLog.onLockScreen(hour(11)) && !QuickLog.onLockScreen(hour(12)), "Live Activity: and the other way round")
+    check(AppMode.lockScreen.forPage as NSDictionary == ["sleep": true, "nursing": false, "from": "00:00", "until": "12:00"], "Live Activity: the page is told what is set")
+    ownKeys.forEach { UserDefaults.standard.removeObject(forKey: $0) }
     func again(_ hours: Double?, there: Bool) -> Bool { QuickLog.renews(began: hours.map { noon.addingTimeInterval(-$0 * 3600) }, there: there, now: noon) }
     check(!again(0.5, there: true) && again(1, there: true) && again(8.5, there: true) && again(nil, there: true), "Live Activity: a tap or opening the app starts it again after an hour")
     check(!again(2, there: false) && !again(7.9, there: false) && again(8, there: false), "Live Activity: one swiped away stays away; one iOS ended comes back")

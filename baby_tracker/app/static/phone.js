@@ -177,3 +177,46 @@ async function wireNotify() {
   $('#nAllow')?.addEventListener('click', async () => { await askNotify(); wireNotify(); });
   $('#nSettings')?.addEventListener('click', () => nativeSend({ type: 'openSettings' }));
 }
+
+// ---------------------------------------------------------------- what shows on the Lock Screen
+// Which running timers this iPhone shows on its Lock Screen (Live Activities). The app keeps
+// the choice, for this phone only. Empty in an app that is too old to know of it.
+const lockScreenSection = () => (native() ? '<div id="lockScreen"></div>' : '');
+
+async function wireLockScreen() {
+  const box = $('#lockScreen');
+  if (!box) return;
+  let st = await nativeSend({ type: 'getLockScreen' });
+  if (!st?.from || !st.until || !box.isConnected) return;
+  const row = (key, title, sub) => `<label class="settings-row"><span>${title}<div class="muted">${sub}</div></span>
+    <input type="checkbox" class="switch" role="switch" data-lock="${key}" ${st[key] ? 'checked' : ''}></label>`;
+  const time = (key, title, name) => `<div class="settings-row" data-lock-time><span>${title}</span>
+    <input class="mini pet-in" type="time" data-lock="${key}" aria-label="${name}" value="${esc(st[key])}"></div>`;
+  box.innerHTML = `<h3 class="card-h">Lock Screen on this phone</h3>
+    <div class="card">
+    ${st.allowed ? '' : `<div class="settings-row"><span class="warn">Live Activities are turned off for Naplet in iPhone Settings, so nothing shows on the Lock Screen.</span>
+      <button type="button" class="btn small" id="lockSettings" aria-label="Open iPhone Settings">Open</button></div>`}
+    ${row('sleep', 'Sleep', '<span id="lockWhen"></span>')}
+    ${time('from', 'Sleep starts from', 'Show a sleep that starts from')}
+    ${time('until', 'and before', 'Show a sleep that starts before')}
+    ${row('nursing', 'Nursing', 'At any time of day')}
+    <div class="settings-row"><span class="muted">Shows a running timer, with its buttons, on the Lock Screen and in the Dynamic Island, for every child.</span></div></div>`;
+  const show = () => {
+    const at = (hhmm) => fmtTime(atTime(startOfDay(Date.now()), hhmm));
+    $('#lockWhen', box).textContent = !st.sleep ? 'Not shown' : st.from === st.until ? 'Every sleep, whenever it starts' : `A sleep that starts between ${at(st.from)} and ${at(st.until)}`;
+    $$('[data-lock-time]', box).forEach((r) => (r.hidden = !st.sleep));
+  };
+  show();
+  // (changed in place, not drawn again: a time is also reported while its wheels are still open)
+  $$('[data-lock]', box).forEach((i) => (i.onchange = async () => {
+    const key = i.dataset.lock, on = i.type === 'checkbox';
+    if (on || i.value) {
+      const res = await nativeSend({ type: 'setLockScreen', [key]: on ? i.checked : i.value });
+      if (res) st = res; else toast("Couldn't save that");
+      if (res && i.value !== st[key] && !on) return; // turned further meanwhile: that change follows
+    }
+    if (on) i.checked = st[key]; else i.value = st[key]; // also after "Reset", which empties a time
+    show();
+  }));
+  $('#lockSettings', box)?.addEventListener('click', () => nativeSend({ type: 'openSettings' }));
+}

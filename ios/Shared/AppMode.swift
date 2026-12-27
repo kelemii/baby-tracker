@@ -83,6 +83,25 @@ enum AppMode {
         set { defaults.set(newValue, forKey: "serverHost") }
     }
 
+    /// What gets a Live Activity on this phone (Settings, Reminders). In the app group,
+    /// so that the app, Siri and the Live Activity's buttons all go by the same.
+    static var lockScreen: LockScreen {
+        get {
+            var s = LockScreen()
+            if let v = defaults.object(forKey: "lockScreen.sleep") as? Bool { s.sleep = v }
+            if let v = defaults.object(forKey: "lockScreen.nursing") as? Bool { s.nursing = v }
+            if let v = defaults.object(forKey: "lockScreen.from") as? Int { s.from = v }
+            if let v = defaults.object(forKey: "lockScreen.until") as? Int { s.until = v }
+            return s
+        }
+        set {
+            defaults.set(newValue.sleep, forKey: "lockScreen.sleep")
+            defaults.set(newValue.nursing, forKey: "lockScreen.nursing")
+            defaults.set(newValue.from, forKey: "lockScreen.from")
+            defaults.set(newValue.until, forKey: "lockScreen.until")
+        }
+    }
+
     /// On a phone that never chose: the on-phone log, unless it's already
     /// paired with a server.
     static func chooseDefault(paired: Bool) {
@@ -93,4 +112,38 @@ enum AppMode {
         get { defaults.bool(forKey: key) }
         set { defaults.set(newValue, forKey: key) }
     }
+}
+
+/// Which running timers show on the Lock Screen and in the Dynamic Island.
+/// (Which day a sleep counts for is a rule of its own: see sleep.js.)
+struct LockScreen: Equatable {
+    var sleep = true, nursing = true
+    /// A sleep shows if it starts from `from` and before `until`, in minutes after
+    /// midnight. The time between may cross midnight; the same time twice is all day.
+    var from = 19 * 60, until = 6 * 60
+
+    func shows(_ type: String, started: Date, calendar: Calendar = .current) -> Bool {
+        guard type == "sleep" else { return nursing }
+        guard sleep else { return false }
+        let t = calendar.dateComponents([.hour, .minute], from: started), at = (t.hour ?? 0) * 60 + (t.minute ?? 0)
+        if from == until { return true }
+        return from < until ? at >= from && at < until : at >= from || at < until
+    }
+
+    /// Changes from the page: any of sleep, nursing (on or off), from and until ("19:00").
+    mutating func update(from message: [String: Any]) {
+        if let v = message["sleep"] as? Bool { sleep = v }
+        if let v = message["nursing"] as? Bool { nursing = v }
+        if let v = Self.minutes(message["from"]) { from = v }
+        if let v = Self.minutes(message["until"]) { until = v }
+    }
+
+    var forPage: [String: Any] { ["sleep": sleep, "nursing": nursing, "from": Self.clock(from), "until": Self.clock(until)] }
+
+    private static func minutes(_ v: Any?) -> Int? {
+        let hm = (v as? String ?? "").split(separator: ":").map { Int($0) ?? -1 }
+        guard hm.count >= 2, (0..<24).contains(hm[0]), (0..<60).contains(hm[1]) else { return nil }
+        return hm[0] * 60 + hm[1]
+    }
+    private static func clock(_ m: Int) -> String { String(format: "%02d:%02d", m / 60, m % 60) }
 }

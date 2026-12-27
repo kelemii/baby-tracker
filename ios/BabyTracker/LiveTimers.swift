@@ -3,8 +3,8 @@ import Foundation
 import UIKit
 import WidgetKit
 
-/// Keeps the Live Activities in step with the log: one for each nursing
-/// and night sleep that is going on. The log decides, so a timer started or stopped on another
+/// Keeps the Live Activities in step with the log: one for each nursing and sleep that
+/// is going on and that this phone is set to show (AppMode.lockScreen). The log decides, so a timer started or stopped on another
 /// phone is followed too, as soon as this app hears of it. There is no push
 /// server: while the app does not run, nothing here changes.
 @MainActor
@@ -28,15 +28,23 @@ enum LiveTimers {
     }
 
     private static func run() async {
+        // what was just switched off goes at once, also when the server can't be reached
+        let show = AppMode.lockScreen
+        for activity in Activity<TimerActivity>.activities
+        where !show.shows(activity.attributes.type, started: activity.content.state.started) {
+            began[String(activity.attributes.entry)] = nil
+            await activity.end(nil, dismissalPolicy: .immediate)
+        }
         var timers: [QuickLog.Running] = []
         if QuickLog.ready {
             // the log can't be read just now: leave what is shown as it is
             guard let now = try? await QuickLog.running() else { return }
             timers = now
         }
+        timers = timers.filter { QuickLog.onLockScreen($0.entry, show) }
+        // one that isn't to be shown is forgotten: switched on again, it comes back
         let ids = Set(timers.map { String($0.id) })
         began = began.filter { ids.contains($0.key) }
-        timers = timers.filter { QuickLog.onLockScreen($0.entry) }
         let allowed = ActivityAuthorizationInfo().areActivitiesEnabled, now = Date()
         var there = Set<Int64>()
         for activity in Activity<TimerActivity>.activities {

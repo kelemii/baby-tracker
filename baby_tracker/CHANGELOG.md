@@ -1,6 +1,7 @@
-## 1.22.1
+## 1.23.0
 iPhone app: build 18.
 
+- **iPhone: choose what shows on the Lock Screen**, under Settings, Reminders. Sleep and nursing each have a switch, and for sleep you set between which times it has to start to be shown (7 PM and 6 AM unless you change it). A timer that is running follows the change right away. It is a setting of this phone only, and doesn't change which day a sleep counts for. If Live Activities are turned off for Naplet in iPhone Settings, it says so there.
 - Fix: a new night wake you are entering for a running sleep is no longer lost when you correct or remove another wake before pressing **Add wake**, or when a change is refused.
 - Closing that sheet, or tapping **Awake**, **Back asleep** or **Stop** in it, asks first if you set a time for a new wake and haven't added it.
 

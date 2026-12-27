@@ -353,10 +353,11 @@ for (const from of [process.env.AXE_CORE && path.join(process.env.AXE_CORE, 'axe
   await audit('Settings: Reminders');
   // what only the iPhone app shows, with the app stood in for
   await page.evaluate(() => {
-    window.webkit = { messageHandlers: { bt: { postMessage: async () => ({ permission: 'ask', rinse: true, bath: true, feed: false, medicine: true, pet: true }) } } };
+    window.webkit = { messageHandlers: { bt: { postMessage: async (m) => (m.type === 'getLockScreen' ? { sleep: true, nursing: true, from: '19:00', until: '06:00', allowed: false }
+      : { permission: 'ask', rinse: true, bath: true, feed: false, medicine: true, pet: true }) } } };
     render();
   });
-  await page.waitForSelector('#nAllow');
+  await page.waitForSelector('#nAllow'); await page.waitForSelector('#lockSettings');
   await audit('Settings: Reminders in the iPhone app');
   await page.evaluate(() => { delete window.webkit; render(); });
   await setPage('data', '#importBtn');
