@@ -1,3 +1,10 @@
+## 1.24.0
+iPhone app: build 19.
+
+- **Solids is a large button on Home**, with how long ago the last were and what was eaten, like Bottle, Diaper and Sleep. The large buttons are two rows: Nursing and Bottle over Solids, Diaper and Sleep, or two and two when Nursing is off for the child.
+- **Touch and hold a large button to log right away**, for now, with Undo. Bottle offers the last two that differ in contents or amount, Solids the 5 most common foods with the portion and calories of last time, Diaper wet, dirty or both, Sleep starts a sleep, and Nursing starts on the left or right. A tap opens the form as before. On a computer, right-click; for VoiceOver and the keyboard there is a "Quick options" button after each one.
+- **Settings has a new page, Quick options**, for the child that is open: two bottles of your choice instead of the last two, and for Solids the latest 5 or up to 10 foods you pick from those logged. Everyone who shares the log gets the same.
+
 ## 1.23.0
 iPhone app: build 18.
 

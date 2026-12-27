@@ -330,6 +330,27 @@ class NursingAndPumping(unittest.TestCase):
         put({"nursing": None})
         self.assertEqual(mine(), {"naps": 3})
 
+    def test_quick_options(self):
+        put = lambda body: call("PUT", f"/api/schedule/{self.baby}", body)
+        two = [{"amount": 118.294, "contents": "formula"}, {"amount": 90, "contents": "breastmilk"}]
+        status, _, out = put({"quick_bottles": two, "quick_solids": [" Banana ", "Peas"]})
+        self.assertEqual((status, out["quick_bottles"], out["quick_solids"]), (200, two, ["Banana", "Peas"]))
+        self.assertEqual(put({"quick_solids": "recent"})[2]["quick_solids"], "recent")
+        for k, v in [("quick_bottles", bad) for bad in ([], two + two[:1], "x", {}, [7], [{"contents": "formula"}], [{"amount": 0, "contents": "formula"}],
+                                                        [{"amount": True, "contents": "formula"}], [{"amount": 90, "contents": "tea"}], [{"amount": 90, "contents": []}])] + [
+                    ("quick_solids", bad) for bad in ("common", [], [" "], [5], ["x"] * 11, ["x" * 201], {}, 7, True)]:
+            with self.subTest(k=k, v=v):
+                self.assertEqual(put({k: v})[0], 400)
+        self.assertEqual(put({"quick_bottles": None, "quick_solids": None})[2], {})
+
+    def test_the_last_solids(self):
+        last = lambda: call("GET", f"/api/state?baby_id={self.baby}")[2]["last"]
+        self.assertIsNone(last()["solids"])
+        e = self.post(type="feed", data={"method": "solids", "food": "Peas"})[2]
+        self.post(type="feed", start=T0 + HOUR, end=T0 + HOUR, data={"method": "bottle", "amount": 90, "contents": "formula"})
+        self.assertEqual(last()["solids"]["id"], e["id"])
+        self.assertNotEqual(last()["bottle"]["id"], e["id"])
+
     def test_export_reads_back_as_the_same_entries(self):
         rows = [dict(type="nursing", start=T0, end=T0 + 90000, data={"turns": [{"side": "left", "start": T0, "end": T0 + 90000}]}),
                 dict(type="pumping", start=T0 + HOUR, end=T0 + HOUR + 60000, data={"left": 60, "right": 75})]

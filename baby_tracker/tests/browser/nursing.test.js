@@ -48,7 +48,7 @@ const zone = (() => { let off = 14 - new Date().getUTCHours(); if (off < -12) of
   await add({ type: 'feed', start: now - 4 * H, data: { method: 'bottle', contents: 'formula', amount: 100 } });
   await page.goto(BASE);
   await page.waitForSelector('[data-add="nursing"]');
-  check(await page.locator('.log-big').count() === 4 && await page.locator('.action[data-add="pumping"]').count() === 1, 'Nursing and Pumping are on Home without setting anything up');
+  check(await page.locator('.log-big').count() === 5 && await page.locator('.action[data-add="pumping"]').count() === 1, 'Nursing and Pumping are on Home without setting anything up');
   check(/target|~\d+ kcal/.test(await text(page, '.kcal')), 'the calorie card has a target before any nursing: ' + await text(page, '.kcal-h'));
 
   // ---------------------------------------------------------------- the timer
@@ -199,21 +199,21 @@ const zone = (() => { let off = 14 - new Date().getUTCHours(); if (off < -12) of
   let st = (await api('GET', `state?baby_id=${baby}`)).body;
   check(st.babies.find((b) => b.id === baby).settings.nursing === false && !('pumping' in st.babies.find((b) => b.id === baby).settings) && !('nursing' in st.babies.find((b) => b.id === leo).settings), 'turning one off is saved for that child and that switch only');
   await go('home', '[data-add="bottle"]');
-  check(await page.locator('[data-add="nursing"]').count() === 0 && await page.locator('[data-add="pumping"]').count() === 1 && await page.locator('.log-big').count() === 3, 'its button is gone from Home, the other is not');
+  check(await page.locator('[data-add="nursing"]').count() === 0 && await page.locator('[data-add="pumping"]').count() === 1 && await page.locator('.log-big').count() === 4, 'its button is gone from Home, the other is not');
   check(/^2 feeds/.test(await text(page, '.today-strip')), 'what was logged still counts');
   await go('history', '.row[data-edit]');
   check((await titles()).includes('Nursing'), 'and is still in History');
   await go('settings', `[data-baby="${baby}"]`); await page.click(`[data-baby="${baby}"]`); await page.waitForSelector('#sheet [name="nursing"]');
   await page.uncheck('[name="pumping"]'); await submitBaby();
   await go('home', '[data-add="bottle"]');
-  check(await page.locator('.action').count() === 4, 'with both off, Home is as it was before');
+  check(await page.locator('.action').count() === 3, 'with both off, three small buttons are left');
   await api('PUT', `schedule/${baby}`, { nursing: true, pumping: true });
   await page.reload(); await page.waitForSelector('[data-add="nursing"]');
   check(true, 'and on again brings them back');
 
   // ---------------------------------------------------------------- narrow screen
   await page.setViewportSize({ width: 320, height: 640 });
-  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.action')].every((a) => a.scrollWidth <= a.clientWidth + 1)), 'five buttons fit in a row on the smallest iPhone');
+  check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.action')].every((a) => a.scrollWidth <= a.clientWidth + 1)), 'the small buttons fit in a row on the smallest iPhone');
   await shot('home-320');
   await page.setViewportSize({ width: 390, height: 844 });
 

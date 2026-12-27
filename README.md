@@ -211,6 +211,14 @@ the gap or woke, in which case the gap is logged as a night wake.
   the screen last reached the server. A dose logged on another phone after that isn't there yet,
   so the app can't warn about it.
 
+## Quick options
+
+Touch and hold (or right-click) a large button on Home to log something for now with one more
+tap: a recent bottle, a common food with its last portion and calories, a wet or dirty diaper,
+or the start of a sleep or nursing. **Undo** takes it back. Under **Settings → Quick options**
+you can pick two bottles and up to 10 foods yourself; that is kept per child and is the same for
+everyone who uses the log.
+
 ## Calories
 
 - **Bottles** use the calories per fl oz under **Settings → Calories**. The default is 20 kcal
@@ -436,6 +444,7 @@ node baby_tracker/tests/browser/ui.test.js       # two phones on one entry, doub
 node baby_tracker/tests/browser/bin.test.js      # Undo and Recently deleted
 node baby_tracker/tests/browser/backup.test.js   # the iPhone app's backup screens
 node baby_tracker/tests/browser/flow.test.js     # Home's Log buttons, the bottle and diaper forms, closing a half-filled form, Settings
+node baby_tracker/tests/browser/quick.test.js    # holding a large Log button: quick options, and their settings
 node baby_tracker/tests/browser/nursing.test.js  # nursing and pumping: the timer, past entries, the switches, Summary, plan, CSV
 node baby_tracker/tests/browser/medicine.test.js # last given, the limit someone typed, the question when a dose is sooner
 node baby_tracker/tests/browser/records.test.js  # vaccine records and milestones

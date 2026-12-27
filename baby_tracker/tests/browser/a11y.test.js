@@ -349,6 +349,18 @@ for (const from of [process.env.AXE_CORE && path.join(process.env.AXE_CORE, 'axe
   await page.focus('#setBack'); await key('Enter');
   await page.waitForSelector('[data-set]');
   check(await isActive('[data-set="calories"]'), 'and going back puts it on the line that led there');
+  for (const key of ['bottle', 'solids', 'diaper']) {
+    await page.evaluate((k) => quickSheet(k), key); await page.waitForSelector('#quickList [data-opt], #quickList p');
+    await audit(`Quick options: ${key}`);
+    await page.keyboard.press('Escape'); await page.waitForSelector('#sheetWrap', { state: 'hidden' });
+  }
+  await setPage('quick', '#quickBottles');
+  await audit('Settings: Quick options');
+  await page.evaluate(() => { $('[name="qBottles"][value="chosen"]').click(); }); await page.waitForSelector('[data-qb="1"]');
+  await page.evaluate(() => { $('[name="qSolids"][value="chosen"]').click(); }); await page.waitForSelector('[data-food]');
+  await audit('Settings: Quick options, chosen');
+  await page.evaluate(() => { $('[name="qBottles"][value="auto"]').click(); $('[name="qSolids"][value="auto"]').click(); });
+  await page.waitForFunction(() => !document.querySelector('[data-qb], [data-food]'));
   await setPage('reminders', '#pet');
   await audit('Settings: Reminders');
   // what only the iPhone app shows, with the app stood in for

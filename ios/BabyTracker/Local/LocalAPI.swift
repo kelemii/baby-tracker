@@ -411,6 +411,7 @@ enum LocalAPI {
     /// phones are both kept.
     static let medPrefix = "med:"
     static let maxMedLimits = 100
+    static let maxQuickFoods = 10
 
     /// What makes two names the same medicine. The same rule is in medicine.js and server.py.
     static func medKey(_ name: Any?) -> String {
@@ -595,7 +596,9 @@ enum LocalAPI {
             if kept != "1=1" {
                 binned = try db.one("SELECT COUNT(*) AS n FROM entries WHERE baby_id=? AND deleted_at IS NOT NULL", [id])?["n"] as? Int64 ?? 0
             }
-            last["bottle"] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL AND \(kept) AND CASE WHEN json_valid(data) THEN json_extract(data,'$.method') END='bottle' ORDER BY start DESC LIMIT 1", [id]))
+            for method in ["bottle", "solids"] {
+                last[method] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL AND \(kept) AND CASE WHEN json_valid(data) THEN json_extract(data,'$.method') END=? ORDER BY start DESC LIMIT 1", [id, method]))
+            }
             last["weight"] = entryDict(try db.one("SELECT * FROM entries WHERE baby_id=? AND type='growth' AND \(kept) AND CASE WHEN json_valid(data) THEN json_extract(data,'$.weight') END IS NOT NULL ORDER BY start DESC LIMIT 1", [id]))
             medicines = try recentMedicines(id)
             appts = try db.query("SELECT * FROM appointments WHERE baby_id=? AND start>=? ORDER BY start LIMIT 50", [id, nowMS() - 3_600_000])
@@ -921,7 +924,7 @@ enum LocalAPI {
             for (k, v) in b {
                 if v is NSNull || (v as? String) == "" {
                     // only the plan's own settings: the shared pet reminder is also kept in here
-                    guard ranges[k] != nil || features.contains(k) || isMedSetting(k) || ["bedtime", "bath", "rinsed_at", "wake_today"].contains(k) else { throw BadRequest("unknown setting \(k)") }
+                    guard ranges[k] != nil || features.contains(k) || isMedSetting(k) || ["bedtime", "bath", "rinsed_at", "wake_today", "quick_bottles", "quick_solids"].contains(k) else { throw BadRequest("unknown setting \(k)") }
                     cur.removeValue(forKey: k)
                 } else if k == "bedtime" || k == "bath" {
                     guard let s = v as? String, matches(timeRE, s) else { throw BadRequest("\(k) must look like 19:30") }
@@ -939,6 +942,23 @@ enum LocalAPI {
                     let remind = d["remind"] ?? false
                     guard isBool(remind) else { throw BadRequest("remind must be true or false") }
                     cur[k] = ["hours": h, "remind": remind]
+                } else if k == "quick_bottles" {
+                    // what holding a Log button on Home offers (static/quick.js), as in server.py
+                    guard let list = v as? [[String: Any]], (1...2).contains(list.count) else { throw BadRequest("quick_bottles must be one or two bottles") }
+                    cur[k] = try list.map { b -> [String: Any] in
+                        guard let amount = number(b["amount"]), amount >= 1, amount <= 5000 else { throw BadRequest("amount must be a number between 1 and 5000") }
+                        guard let contents = b["contents"] as? String, ["formula", "breastmilk", "mixed"].contains(contents) else {
+                            throw BadRequest("contents must be formula, breastmilk or mixed")
+                        }
+                        return ["amount": b["amount"]!, "contents": contents]
+                    }
+                } else if k == "quick_solids" {
+                    if v as? String == "recent" { cur[k] = "recent"; continue }
+                    let names = (v as? [String] ?? []).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    guard (1...maxQuickFoods).contains(names.count), names.allSatisfy({ !$0.isEmpty && $0.count <= 200 }) else {
+                        throw BadRequest("quick_solids must be \"recent\" or 1 to \(maxQuickFoods) foods")
+                    }
+                    cur[k] = names
                 } else if k == "rinsed_at" {
                     let n = try asInt(v, k)
                     guard n > 0, n <= nowMS() + 60_000 else { throw BadRequest("rinsed_at must not be in the future") }

@@ -602,7 +602,10 @@ FEATURES = {"nursing", "pumping"}
 # family typed it, and whether their phones remind when it has passed. One key per
 # medicine, so two phones changing two medicines don't undo each other.
 MED_PREFIX, MAX_MED_LIMITS = "med:", 100
-PLAN_KEYS = {"bedtime", "bath", "rinsed_at", "wake_today", *PLAN_RANGES, *FEATURES}
+# What holding a Log button on Home offers (static/quick.js), where it isn't the usual:
+# up to two bottles, and "recent" foods or the ones chosen by name.
+MAX_QUICK_FOODS = 10
+PLAN_KEYS = {"bedtime", "bath", "rinsed_at", "wake_today", "quick_bottles", "quick_solids", *PLAN_RANGES, *FEATURES}
 
 
 def med_key(name):
@@ -653,6 +656,21 @@ def clean_setting(k, v):
         if not isinstance(v.get("remind", False), bool):
             raise BadRequest("remind must be true or false")
         return {"hours": v["hours"], "remind": v.get("remind", False)}
+    if k == "quick_bottles":
+        if not isinstance(v, list) or not 1 <= len(v) <= 2 or not all(isinstance(b, dict) for b in v):
+            raise BadRequest("quick_bottles must be one or two bottles")
+        for b in v:
+            _number(b.get("amount") if b.get("amount") is not None else "", "amount", 1, 5000)
+            if b.get("contents") not in ("formula", "breastmilk", "mixed"):
+                raise BadRequest("contents must be formula, breastmilk or mixed")
+        return [{"amount": b["amount"], "contents": b["contents"]} for b in v]
+    if k == "quick_solids":
+        if v == "recent":
+            return v
+        if not isinstance(v, list) or not 1 <= len(v) <= MAX_QUICK_FOODS or not all(
+                isinstance(n, str) and n.strip() and len(n) <= 200 for n in v):
+            raise BadRequest(f'quick_solids must be "recent" or 1 to {MAX_QUICK_FOODS} foods')
+        return [n.strip() for n in v]
     if k == "rinsed_at":  # bottles marked as rinsed (ms)
         v = as_int(v, k)
         if not 0 < v <= now_ms() + 60000:
@@ -1206,9 +1224,10 @@ class Handler(BaseHTTPRequestHandler):
                 last[t] = entry_dict(q(
                     f"SELECT * FROM entries WHERE baby_id=? AND type=? AND end IS NOT NULL AND {KEPT} "
                     "ORDER BY start DESC LIMIT 1", (baby_id, t), one=True))
-            last["bottle"] = entry_dict(q(
-                f"SELECT * FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL AND {KEPT} "
-                "AND json_extract(data,'$.method')='bottle' ORDER BY start DESC LIMIT 1", (baby_id,), one=True))
+            for method in ("bottle", "solids"):
+                last[method] = entry_dict(q(
+                    f"SELECT * FROM entries WHERE baby_id=? AND type='feed' AND end IS NOT NULL AND {KEPT} "
+                    "AND json_extract(data,'$.method')=? ORDER BY start DESC LIMIT 1", (baby_id, method), one=True))
             last["weight"] = entry_dict(q(
                 f"SELECT * FROM entries WHERE baby_id=? AND type='growth' AND {KEPT} "
                 "AND json_extract(data,'$.weight') IS NOT NULL ORDER BY start DESC LIMIT 1",

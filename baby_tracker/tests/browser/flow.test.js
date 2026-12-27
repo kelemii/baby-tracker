@@ -46,7 +46,7 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
 
   // ---------------------------------------------------------------- Home, nothing logged yet
   let big = await page.evaluate(() => [...document.querySelectorAll('.log-big')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()));
-  check(big.length === 4 && big.every((t) => /— nothing yet$/.test(t)), 'with nothing logged, the four big Log buttons say so: ' + JSON.stringify(big));
+  check(big.length === 5 && big.every((t) => /— nothing yet$/.test(t)), 'with nothing logged, the five big Log buttons say so: ' + JSON.stringify(big));
 
   await add({ type: 'feed', start: now - 3 * H, data: { method: 'bottle', contents: 'breastmilk', amount: 135 } });
   await add({ type: 'feed', start: now - 2 * H, data: { method: 'solids', items: [{ name: 'Banana', eaten: 1 }], food: 'Banana' } });
@@ -57,14 +57,14 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
   // ---------------------------------------------------------------- Home: one place for logging, with "since last" on it
   big = await page.evaluate(() => [...document.querySelectorAll('.log-big')].map((b) => b.innerText.replace(/\s+/g, ' ').trim()));
   check(/^🍼 Bottle 3h \d+m ago · \d.* 135 ml/.test(big[1]), 'the Bottle button says how long since the last bottle (not the solids after it): ' + big[1]);
-  check(/^🧷 Diaper 50m ago · \d.*Wet/.test(big[2]) && /^😴 Sleep 1h 35m awake since \d/.test(big[3]), 'Diaper and Sleep say theirs: ' + JSON.stringify(big.slice(2)));
+  check(/^🧷 Diaper 50m ago · \d.*Wet/.test(big[3]) && /^🥣 Solids 2h 0m ago · \d.* Banana$/.test(big[2]) && /^😴 Sleep 1h 35m awake since \d/.test(big[4]), 'Solids, Diaper and Sleep say theirs: ' + JSON.stringify(big.slice(2)));
   const order = await page.evaluate(() => {
     const y = (sel) => document.querySelector(sel)?.getBoundingClientRect().top;
     return { log: y('.log-big'), more: y('.actions'), pet: y('#petFedBtn'), today: y('.today-strip'), since: [...document.querySelectorAll('#view h2')].map((h) => h.textContent) };
   });
   check(order.log < order.more && order.more < order.pet && order.pet < order.today, 'a reminder card sits under the Log buttons, so they do not move when it comes and goes');
   check(!order.since.includes('Since last') && order.since[0] === 'Log', 'there is no separate "Since last" section: ' + JSON.stringify(order.since));
-  check(await page.evaluate(() => [...document.querySelectorAll('.actions .action')].map((b) => b.dataset.add).join() === 'solids,pumping,growth,medicine,more'), 'the other kinds are one row under them');
+  check(await page.evaluate(() => [...document.querySelectorAll('.actions .action')].map((b) => b.dataset.add).join() === 'pumping,growth,medicine,more'), 'the other kinds are one row under them');
   await shot(page, 'flow-1-home');
 
   // a running sleep
@@ -197,8 +197,8 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
   // ---------------------------------------------------------------- Settings: babies and units on the tab, a menu for the rest
   await page.click('[data-tab="settings"]'); await page.waitForSelector('[data-set]');
   const menu = await page.evaluate(() => [...document.querySelectorAll('[data-set]')].map((b) => `${b.querySelector('b').textContent}: ${b.querySelector('.muted').textContent}`));
-  check(JSON.stringify(menu.map((m) => m.split(':')[0])) === JSON.stringify(['Phone app', 'Calories', 'Reminders', 'Data and backups']) && /^Calories: Formula 20, milk 20 kcal per fl oz$/.test(menu[1]) && /Feed Biscuit at /.test(menu[2]),
-    'Settings has a menu of four lines, each saying what is set: ' + menu.join(' | '));
+  check(JSON.stringify(menu.map((m) => m.split(':')[0])) === JSON.stringify(['Phone app', 'Calories', 'Quick options', 'Reminders', 'Data and backups']) && /^Calories: Formula 20, milk 20 kcal per fl oz$/.test(menu[1]) && /Feed Biscuit at /.test(menu[3]),
+    'Settings has a menu of five lines, each saying what is set: ' + menu.join(' | '));
   check(await page.evaluate(() => ['#addBaby', '[data-baby]', '#units'].every((x) => document.querySelector(x)) && document.querySelectorAll('#units [role="radiogroup"]').length === 4 && !document.querySelector('#setTitle')),
     'the babies and the four units are on the Settings tab itself, not behind a line of the menu');
   check(await page.evaluate(() => { const u = [...document.querySelectorAll('#units > div')].map((d) => d.getBoundingClientRect()); return u[0].top === u[1].top && u[2].top === u[3].top && u[0].left === u[2].left && u[1].left > u[0].right; }),
@@ -213,7 +213,7 @@ const toastText = (page) => page.locator('#toast:not([hidden])').innerText().cat
   }
   check(Object.values(has).every(Boolean), 'each of those lines opens its own page, and "Settings" leads back: ' + JSON.stringify(has));
   await page.click('[data-set="phone"]'); await page.waitForSelector('#sheetWrap:not([hidden]) .sheet-foot');
-  check(/Phone app/.test(await page.innerText('#sheet h3')) && await page.locator('[data-set]').count() === 4, 'the "Phone app" line opens the list of phones straight away, over the tab');
+  check(/Phone app/.test(await page.innerText('#sheet h3')) && await page.locator('[data-set]').count() === 5, 'the "Phone app" line opens the list of phones straight away, over the tab');
   await page.keyboard.press('Escape'); await closed(page);
   await page.click('#units label:has(input[name="volume"][value="oz"])'); await sleep(400);
   check(await page.evaluate(() => document.querySelector('#units input[name="volume"]:checked').value === 'oz' && !!document.querySelector('[data-set]')) && (await api('GET', 'state')).body.prefs.volume === 'oz', 'a unit is changed right there on the tab, and saved');

@@ -400,10 +400,11 @@ function timerCard(e) {
 }
 
 // [what it opens, colour, icon, label]
-// Nursing (unless it is switched off for the child), Bottle, Diaper and Sleep are the big
-// buttons, each with how long ago the last one was (see renderHome); these are the row under them.
+// Nursing (unless it is switched off for the child), Bottle, Solids, Diaper and Sleep are the
+// big buttons, each with how long ago the last one was (see renderHome) and, when held, a few
+// quick options (quick.js); these are the row under them.
 const LOG_ACTIONS = [
-  ['solids', 'solids', '🥣', 'Solids'], ['pumping', 'pumping', '🥛', 'Pumping'], ['growth', 'growth', '📏', 'Growth'], ['medicine', 'medicine', '💊', 'Medicine'],
+  ['pumping', 'pumping', '🥛', 'Pumping'], ['growth', 'growth', '📏', 'Growth'], ['medicine', 'medicine', '💊', 'Medicine'],
   ['more', 'more', '➕', 'More'],
 ];
 // The last bottle logged for this baby (by anyone), for "since last" and for the bottle form.
@@ -411,17 +412,18 @@ const lastBottle = () => S.last?.bottle || S.today.find((e) => e.type === 'feed'
   || (S.last?.feed?.data?.method === 'bottle' ? S.last.feed : null);
 function renderHome() {
   const L = S.last, T = S.today;
-  const bottleLast = lastBottle(), diaperLast = L.diaper, sleepLast = L.sleep;
+  const bottleLast = lastBottle(), solidsLast = L.solids, diaperLast = L.diaper, sleepLast = L.sleep;
   const activeSleep = activeOf('sleep'), activeNursing = activeOf('nursing');
   const nursing = featureOn('nursing'), actions = LOG_ACTIONS.filter(([key]) => key !== 'pumping' || featureOn('pumping'));
   const nightWake = openWake(activeSleep);
   // A Log button that also says how long it has been: `val` is the time, `word` what it
   // counts, and `sub` starts with the clock time it counts from.
-  const big = (key, type, icon, label, val, word, sub) => `<button class="card since log-big" data-t="${type}" data-add="${key}">
+  const big = (key, type, icon, label, val, word, sub) => `<div class="big-wrap" data-big="${key}"><button class="card since log-big" data-t="${type}" data-add="${key}">
     <div class="lbl"><span>${emo(icon)} ${label}</span></div>
     <div class="val">${val || '—'}</div>
-    ${(!val ? ['nothing yet'] : word === 'ago' ? [`ago · ${sub[0]}`, sub[1]] : [`${word} since`, sub[0]]).map((line) => `<div class="sub">${line}</div>`).join('')}</button>`;
-  const ago = (t) => fmtDur(Date.now() - t);
+    ${(!val ? ['nothing yet'] : word === 'ago' ? [`ago · ${sub[0]}`, sub[1]] : [`${word} since`, sub[0]]).map((line) => `<div class="sub">${line}</div>`).join('')}</button>
+    <button type="button" class="quick-more" data-quick="${key}">Quick options for ${label}</button></div>`;
+  const ago = (t) => { const ms = Date.now() - t, d = Math.floor(ms / DAY); return d < 2 ? fmtDur(ms) : `${d}d ${Math.floor((ms - d * DAY) / HOUR)}h`; };
 
   const day = daySummary(T, startOfDay(Date.now()), Infinity);
   const sleepMs = S.todaySleeps.reduce((a, e) => a + asleepOnDay(e, startOfDay(Date.now())), 0);
@@ -429,16 +431,17 @@ function renderHome() {
   paint('home', `
     ${S.active.length ? `<h2>In progress</h2><div class="stack">${S.active.map((e) => { try { return timerCard(e); } catch (err) { console.error(err); return ''; } }).join('')}</div>` : ''}
     <h2>Log</h2>
-    <div class="since-grid ${nursing ? 'four' : ''}">
+    <div class="since-grid ${nursing ? 'five' : 'four'}">
       ${!nursing ? '' : activeNursing ? big('nursing', 'nursing', '🤱', 'Nursing', ago(activeNursing.start), 'nursing', [fmtTime(activeNursing.start)])
         : big('nursing', 'nursing', '🤱', 'Nursing', L.nursing && ago(L.nursing.start), 'ago', L.nursing ? [fmtTime(L.nursing.start), nursingShort(L.nursing)] : [])}
       ${big('bottle', 'feed', '🍼', 'Bottle', bottleLast && ago(bottleLast.start), 'ago', bottleLast ? [fmtTime(bottleLast.start), esc(describe(bottleLast).det || describe(bottleLast).title)] : [])}
+      ${big('solids', 'solids', '🥣', 'Solids', solidsLast && ago(solidsLast.start), 'ago', solidsLast ? [fmtTime(solidsLast.start), esc(solidItems(solidsLast.data).map((i) => i.name).filter(Boolean).join(', ') || solidsLast.data?.food || 'Solids')] : [])}
       ${big('diaper', 'diaper', '🧷', 'Diaper', diaperLast && ago(diaperLast.start), 'ago', diaperLast ? [fmtTime(diaperLast.start), esc(describe(diaperLast).det)] : [])}
       ${nightWake ? big('sleep', 'sleep', '😴', 'Sleep', ago(nightWake.start), 'awake', [fmtTime(nightWake.start)])
         : activeSleep ? big('sleep', 'sleep', '😴', 'Sleep', ago(activeSleep.start), 'asleep', [fmtTime(activeSleep.start)])
         : big('sleep', 'sleep', '😴', 'Sleep', sleepLast && ago(sleepLast.end), 'awake', sleepLast ? [fmtTime(sleepLast.end)] : [])}
     </div>
-    <div class="actions ${actions.length > 4 ? 'five' : ''}" style="margin-top:10px">
+    <div class="actions ${actions.length < 4 ? 'three' : ''}" style="margin-top:10px">
       ${actions.map(([key, t, icon, label]) => `<button class="action" data-t="${t}" data-add="${key}">
         <span class="ic" aria-hidden="true">${icon}</span>${label}</button>`).join('')}
     </div>
@@ -599,6 +602,7 @@ const SETTINGS = [
   // (inside Home Assistant there is nobody to share with: the line opens the list of paired phones)
   { id: 'phone', icon: '📱', title: 'Phone app', show: () => !S.local && !S.direct, sub: () => 'Connect the Naplet iPhone app', open: () => phoneSheet() },
   { id: 'calories', icon: '🔥', title: 'Calories', sub: () => `Formula ${S.prefs.formula_kcal_oz ?? 20}, milk ${S.prefs.breastmilk_kcal_oz ?? 20} kcal per fl oz` },
+  { id: 'quick', icon: '👆', title: 'Quick options', sub: () => 'What holding a Log button on Home offers' },
   { id: 'reminders', icon: '🔔', title: 'Reminders', sub: () => `${S.prefs.pet_time ? `Feed ${petName()} at ${fmtTime(atTime(startOfDay(Date.now()), S.prefs.pet_time))}` : 'Pet feeding is off'}${native() ? ', notifications on this phone' : ''}` },
   { id: 'data', icon: '💾', title: 'Data and backups', sub: () => (S.local ? S.sync || 'Import, export and backups' : 'Import, scan and export') },
 ];
@@ -645,6 +649,7 @@ function renderSettings() {
       <div class="settings-row"><span>Pet's name</span><input class="mini pet-in" type="text" name="pet_name" aria-label="Pet's name" placeholder="the pet" maxlength="30" autocomplete="off" value="${esc(S.prefs.pet_name || '')}"></div>
     </div>
     ${notifySection()}${lockScreenSection()}`,
+    quick: () => quickSettings(),
     data: () => `<div class="card">
       <div class="settings-row"><span>Import from a CSV file</span><button class="btn small" id="importBtn">Import</button></div>
       ${S.local ? '' : '<div class="settings-row"><span>Scan handwritten notes<div class="muted">Photo of a paper log → entries</div></span><button class="btn small" id="scanBtn">Scan</button></div>'}
@@ -695,6 +700,7 @@ function renderSettings() {
   });
   wireNotify();
   wireLockScreen();
+  wireQuickSettings();
   const on = (sel, fn) => { const el = $(sel); if (el) el.onchange = fn; };
   on('#nutrition', async (ev) => {
     if (!ev.target.name) return;

@@ -101,9 +101,34 @@ h2 { font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacin
 .since { padding: 12px; text-align: left; border: 0; }
 .since .lbl { font-size: 12px; color: var(--muted); display: flex; gap: 5px; align-items: center; }
 .since .val { font-size: 20px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
-.log-big { display: flex; flex-direction: column; justify-content: flex-start; }
+/* the large Log buttons: two rows of two, or two over three with Nursing */
+.since-grid.five { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.since-grid.five > .big-wrap { grid-column: span 2; }
+.since-grid.five > .big-wrap:nth-child(-n+2) { grid-column: span 3; }
+.big-wrap { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); }
+/* held for its quick options (quick.js): that must not select text or bring up iOS's menu */
+.log-big { display: flex; flex-direction: column; justify-content: flex-start; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
+/* the same options for VoiceOver and the keyboard: only seen when a key brings focus to it */
+.quick-more { position: absolute; top: 0; right: 0; width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+html.keys .quick-more:focus-visible { width: auto; height: auto; min-height: 44px; inset: 0; padding: 8px; clip-path: none; white-space: normal; border-radius: var(--radius); background: var(--card); color: var(--ink); font-weight: 600; }
+.quick-list { display: grid; gap: 8px; margin-bottom: 12px; }
+.sheet .quick-list .btn.block + .btn.block { margin-top: 0; }
+.quick-list p { margin: 4px 2px 8px; }
+.quick-opt { display: flex; align-items: center; gap: 12px; text-align: left; min-height: 56px; -webkit-user-select: none; user-select: none; }
+.quick-opt .ic { flex: none; min-width: 30px; font-size: 22px; text-align: center; }
+.quick-opt b { display: block; overflow-wrap: anywhere; }
+.quick-opt small { display: block; font-weight: 400; color: var(--muted-strong); }
+.quick-intro { margin: 4px 4px 14px; }
+.quick-part p { margin: 0 2px; }
+#quickBottles .seg, #quickSolids .seg { margin-bottom: 12px; }
+.quick-bottle { display: grid; grid-template-columns: 108px minmax(0, 1fr); gap: 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.quick-bottle .seg { margin: 0 !important; }
+.quick-bottle .unit input { width: 100%; min-height: 44px; border: 1px solid var(--edge); background: var(--bg); border-radius: 10px; padding: 8px 38px 8px 10px; }
 .log-big .lbl { font-size: 14px; font-weight: 600; color: var(--ink); }
 .log-big .val { white-space: nowrap; }
+.five > .big-wrap:nth-child(n+3) .log-big { padding: 12px 9px; }
+.five > .big-wrap:nth-child(n+3) .val { white-space: normal; } /* "12h 35m" may take two lines on a narrow phone */
+.five > .big-wrap:nth-child(n+3) .val + .sub { white-space: normal; } /* and so may "ago · 12:35 PM" */
 .since .sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .today-strip { display: flex; flex-wrap: wrap; gap: 10px 14px; justify-content: space-around; text-align: center; }
@@ -130,8 +155,7 @@ h2 { font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacin
 [data-t="growth"], [data-t="vaccine"] { --c: var(--growth); }
 [data-t="milestone"] { --c: var(--awake); }
 
-.actions.five { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-.actions.five .action { font-size: 11.5px; }
+.actions.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* ---------- timers ---------- */
 .timer { display: flex; align-items: center; gap: 12px; border-left: 5px solid var(--c, var(--accent)); }
@@ -605,7 +629,7 @@ html.keys .field .i-pct:focus-visible, html.keys .i-pct:focus-visible { outline:
 /* ---------- nursing (nursing.js) ---------- */
 .features { margin-bottom: 14px; }
 .features-ttl { font-size: 13px; color: var(--muted); margin: 0 2px 6px; }
-@media (max-width: 350px) { .sheet .actions { grid-template-columns: repeat(3, minmax(0, 1fr)); } .actions.five { gap: 4px; } .actions.five .action { font-size: 10.5px; } }
+@media (max-width: 350px) { .sheet .actions { grid-template-columns: repeat(3, minmax(0, 1fr)); } .five > .big-wrap:nth-child(n+3) .log-big { padding: 11px 7px; } .five > .big-wrap:nth-child(n+3) :is(.lbl, .val) { letter-spacing: -.02em; } .five > .big-wrap:nth-child(n+3) .lbl { font-size: 13px; gap: 3px; } .five > .big-wrap:nth-child(n+3) .val { font-size: 17px; } .five > .big-wrap:nth-child(n+3) .sub { font-size: 11px; letter-spacing: -.02em; } }
 .nurse-timer { flex-wrap: wrap; }
 .nurse-sides { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; width: 100%; }
 .sheet .nurse-sides { margin-bottom: 12px; }

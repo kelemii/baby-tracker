@@ -784,6 +784,21 @@ check(abs((Snapshot.lastMilkFeed(nState())?.timeIntervalSince1970 ?? 0) * 1000 -
 func nSettings() -> [String: Any] { (nState()["babies"] as! [[String: Any]]).first { $0["id"] as? Int64 == nBaby }!["settings"] as! [String: Any] }
 check(nSettings()["nursing"] == nil && call("PUT", "schedule/\(nBaby)", ["nursing": false]).status == 200 && (nSettings()["nursing"] as? Bool) == false && nSettings()["pumping"] == nil, "nursing can be switched off for a child, pumping stays on")
 check(call("PUT", "schedule/\(nBaby)", ["pumping": 0]).status == 400 && call("PUT", "schedule/\(nBaby)", ["pumping": "no"]).status == 400, "only true or false is taken")
+do {
+    let two: [[String: Any]] = [["amount": 118.294, "contents": "formula"], ["amount": 90, "contents": "breastmilk"]]
+    func put(_ k: String, _ v: Any) -> Int { call("PUT", "schedule/\(nBaby)", [k: v]).status }
+    check(put("quick_bottles", two) == 200 && put("quick_solids", [" Banana ", "Peas"]) == 200
+          && nSettings()["quick_bottles"] as? NSArray == two as NSArray && nSettings()["quick_solids"] as? [String] == ["Banana", "Peas"], "quick options are kept for the child")
+    let bad: [Any] = [[], two + two, "x", [7], [["contents": "formula"]], [["amount": 0, "contents": "formula"]], [["amount": true, "contents": "formula"]], [["amount": 90, "contents": "tea"]]]
+    check(bad.allSatisfy { put("quick_bottles", $0) == 400 }, "only one or two real bottles are taken")
+    let badFoods: [Any] = ["common", [String](), [" "], [5], [String](repeating: "x", count: 11), [String](repeating: "x", count: 201), 7, true]
+    check(badFoods.dropLast(3).allSatisfy { put("quick_solids", $0) == 400 } && put("quick_solids", 7) == 400 && put("quick_solids", [String(repeating: "x", count: 201)]) == 400, "and one to ten foods")
+    check(put("quick_solids", "recent") == 200 && put("quick_solids", NSNull()) == 200 && put("quick_bottles", NSNull()) == 200 && nSettings()["quick_solids"] == nil, "or the latest, or the usual")
+    _ = call("POST", "entries", ["baby_id": nBaby, "type": "feed", "start": now - 2000, "data": ["method": "solids", "food": "Peas"]])
+    _ = call("POST", "entries", ["baby_id": nBaby, "type": "feed", "start": now - 1000, "data": ["method": "bottle", "amount": 90, "contents": "formula"]])
+    let lasts = (call("GET", "state?baby_id=\(nBaby)").body as! [String: Any])["last"] as! [String: Any]
+    check(((lasts["solids"] as? [String: Any])?["data"] as? [String: Any])?["food"] as? String == "Peas", "the last solids are found behind a later bottle")
+}
 check(call("PUT", "schedule/\(nBaby)", ["nursing": NSNull()]).status == 200 && nSettings()["nursing"] == nil, "and null puts it back to on")
 _ = call("DELETE", "babies/\(nBaby)?confirm=nia")
 
