@@ -37,7 +37,7 @@ INGRESS_ONLY = os.environ.get("INGRESS_ONLY", "0") == "1"
 INGRESS_IPS = {"172.30.32.2", "127.0.0.1", "::1"}
 # The add-on's version, as in config.yaml (a test compares them). The iPhone app shows
 # its own screens and asks for this, to say so when the add-on is too old for them.
-VERSION = "1.25.0"
+VERSION = "1.25.1"
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
 TYPES = {"feed", "nursing", "pumping", "diaper", "sleep", "growth", "medicine", "vaccine", "milestone", "temp", "tummy", "bath", "note"}

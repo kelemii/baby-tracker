@@ -1,3 +1,9 @@
+## 1.25.1
+Add-on only.
+
+- Updates are quicker: Home Assistant downloads a ready-made image instead of building the add-on on your device.
+- 32-bit ARM (armv7) is no longer offered: Home Assistant has dropped it.
+
 ## 1.25.0
 iPhone app: build 20.
 

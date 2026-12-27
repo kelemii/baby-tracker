@@ -27,12 +27,14 @@ which Home Assistant user logged it.
 5. Open **Baby** from the sidebar, add your baby, and start logging.
 
 If the repository is private, Home Assistant can't read it. In that case, copy the
-`baby_tracker` folder into the Pi's `/addons` share (with the Samba or SSH add-on), then use
+`baby_tracker` folder into the Pi's `/addons` share (with the Samba or SSH add-on), delete the
+`image:` line from its `config.yaml` so that it is built on the Pi, then use
 **⋮ → Check for updates**. The add-on then appears under **Local add-ons**.
 
 ## Updating
 
-Bump `version` in `baby_tracker/config.yaml` and push. Home Assistant offers the update
+Bump `version` in `baby_tracker/config.yaml`, push to a branch named `release/<version>` so that
+GitHub builds the image, and move `main` once that has succeeded. Home Assistant offers the update
 in the Add-on Store; it may take a while to notice unless you use **⋮ → Check for updates**.
 Your data is kept.
 
