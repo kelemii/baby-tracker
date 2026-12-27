@@ -40,18 +40,21 @@ iPhone's Settings.
 **On your iPhone.** The log is a database in the app's own storage. The app also
 keeps copies of it there: 7 daily and 5 weekly ones, and a few made before a
 restore, before joining a shared log or when you ask. All of this can also be
-part of your iPhone's own backup, if you use one.
+part of your iPhone's own backup, if you use one, also when that backup is kept in iCloud.
 
 **In your iCloud.** If your iPhone is signed in to iCloud, the log syncs through
 your iCloud account using Apple's CloudKit. What you enter is stored in fields
 that CloudKit encrypts. Technical details, such as record numbers and the time
-of the last change, are not in those encrypted fields. The developer cannot open
+of the last change, are not in those encrypted fields. You can switch this off in the
+app, under Settings, Data and backups. From then on Naplet on that iPhone sends
+nothing to iCloud and fetches nothing from it. What is already in iCloud stays
+there until you delete it, and people you shared with keep what they have. The developer cannot open
 your private iCloud data. Apple's handling of iCloud data is covered by
 [Apple's privacy policy](https://www.apple.com/legal/privacy/).
 
 **On your own server, only if you connect one.** Some people run the Naplet
 add-on on their own Home Assistant server. If you pair the app with it, the app
-shows the log kept there, or, if you turn on "Keep my server up to date", sends
+shows and changes the log kept there and keeps no copy of it on the phone, or, if you turn on "Keep my server up to date", sends
 it a copy of the log on your phone. That includes entries that others share with
 you. The connection is encrypted, and its sign-in token is kept in the iPhone's
 Keychain. You, or whoever runs that server, control what is on it.

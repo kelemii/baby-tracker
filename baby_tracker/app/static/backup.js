@@ -18,7 +18,7 @@ async function backupSheet() {
     <span class="when" aria-hidden="true">›</span></button>`;
   openSheet(`<h3>Backups on this iPhone</h3>
     <p class="muted" style="margin:-6px 0 12px">A copy of the whole log is saved on this iPhone once a day, when you open the app. The last ${+o.keep_daily || 7} days are kept, and one copy a week for ${+o.keep_weekly || 5} weeks.</p>
-    <p class="muted" style="margin:0 0 12px">Use a copy to bring back entries that were lost or changed by mistake, on this phone or on someone else's. The copies stay on this phone: if the phone is lost, your log comes back from iCloud or from the iPhone's own backup, not from here.</p>
+    <p class="muted" style="margin:0 0 12px">Use a copy to bring back entries that were lost or changed by mistake, on this phone or on someone else's. The copies stay on this phone: if the phone is lost, your log comes back from ${S.cloud ? "iCloud or from the iPhone's own backup" : "the iPhone's own backup"}, not from here.</p>
     ${o.error ? `<p class="warn" role="alert">The last copy could not be made: ${esc(o.error)}</p>` : ''}
     <div class="card" id="backups">${o.backups.map(item).join('') || '<div class="empty">No copies yet. The first one is made the next time you open the app.</div>'}</div>
     <div class="sheet-foot"><button type="button" class="btn" data-close>Close</button><button type="button" class="btn primary" id="backupNow">Back up now</button></div>`, (el) => {

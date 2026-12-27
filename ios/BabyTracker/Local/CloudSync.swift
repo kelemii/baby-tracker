@@ -42,8 +42,10 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         LocalStore.fileURL.deletingLastPathComponent().appendingPathComponent(shared ? "sync-state-shared.json" : "sync-state.json")
     }
 
+    /// nil while iCloud is switched off in Settings: everything that talks to iCloud asks here first.
     var container: CKContainer? {
-        (Bundle.main.object(forInfoDictionaryKey: "BTCloudContainer") as? String).map { CKContainer(identifier: $0) }
+        guard AppMode.cloudOn else { return nil }
+        return (Bundle.main.object(forInfoDictionaryKey: "BTCloudContainer") as? String).map { CKContainer(identifier: $0) }
     }
 
     private func engines() -> [CKSyncEngine] {
@@ -58,7 +60,15 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
 
     /// Starts syncing (once), or sends and fetches what is new.
     func start() {
-        guard AppMode.isLocal, let container else { return }
+        guard AppMode.isLocal else { return }
+        guard AppMode.cloudOn else {
+            updateStatus()
+            // What was deleted over 30 days ago goes for good, if none of this log was ever in
+            // iCloud. Otherwise that waits: see purge().
+            work.async { if self.store.neverSynced { self.purge() } }
+            return
+        }
+        guard let container else { return }
         lock.lock()
         let running = own != nil
         if !running {
@@ -79,6 +89,7 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
         }
         Task {
             let status = try? await container.accountStatus()
+            guard AppMode.cloudOn else { return } // switched off meanwhile
             guard status == .available else {
                 locked { signedOut = "Sign in to iCloud in the Settings app to back up and sync" }
                 updateStatus()
@@ -88,9 +99,36 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
             }
             locked { signedOut = nil }
             await identify()
-            if await fetch(), !AppMode.syncRefetch { purge() }
+            if await fetch(), !AppMode.syncRefetch {
+                AppMode.cloudCatchUp = false
+                purge()
+            }
             updateStatus()
         }
+    }
+
+    /// The switch in Settings. Off: the engines go, and what is logged from then on waits in
+    /// the list of changes (sync_outbox), as it does without a connection. The bookkeeping stays
+    /// too, so switched on again the phone asks for what is new since, sends what waited, and
+    /// two versions of an entry are merged. Nothing in iCloud is changed or removed.
+    func setOn(_ on: Bool) async {
+        guard on != AppMode.cloudOn else { return }
+        if !on { AppMode.cloudCatchUp = true }
+        AppMode.cloudOn = on
+        if on {
+            setStatus("Catching up with iCloud…")
+            return start()
+        }
+        let old: [CKSyncEngine] = locked {
+            let old = [own, theirs].compactMap { $0 }
+            own = nil; theirs = nil
+            sending?.cancel(); sending = nil
+            failure = nil; signedOut = nil
+            madeZones.removeAll(); rechecked.removeAll()
+            return old
+        }
+        updateStatus()
+        for engine in old { await engine.cancelOperations() }
     }
 
     /// Raised whenever a record gains a field (ok-2: an entry's "deleted at"),
@@ -144,7 +182,7 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
     /// before: then nothing of the previous person's is uploaded by itself.
     @discardableResult
     private func identify() async -> Bool {
-        guard let id = try? await container?.userRecordID() else { return false }
+        guard let id = try? await container?.userRecordID(), AppMode.cloudOn else { return false }
         let before = AppMode.userID
         AppMode.userID = id.recordName
         guard !before.isEmpty, before != id.recordName else { return false }
@@ -354,6 +392,9 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
 
     /// Someone's invitation was opened on this phone.
     func accept(_ invitation: CKShare.Metadata) async throws {
+        guard AppMode.cloudOn else {
+            throw Problem(errorDescription: "iCloud is off in Naplet, and a shared log comes through iCloud. Turn it on in Settings, under Data and backups, and open the invitation again.")
+        }
         guard let container, invitation.participantRole != .owner else { return }
         // joining someone's log changes what is on this phone: keep a copy of how it was
         let hasLog = !((try? LocalStore.shared.query("SELECT 1 FROM babies LIMIT 1")) ?? []).isEmpty
@@ -426,6 +467,7 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
     // MARK: status shown in Settings
 
     private func updateStatus() {
+        guard AppMode.cloudOn else { return setStatus(Self.offStatus) }
         let waiting = store.waiting
         if let signedOut = locked({ signedOut }) {
             setStatus(signedOut)
@@ -437,6 +479,8 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
             setStatus("Backed up to iCloud at \(Date().formatted(date: .omitted, time: .shortened))")
         }
     }
+
+    static let offStatus = "iCloud is off. The log is only on this iPhone"
 
     private func setStatus(_ text: String) {
         guard text != AppMode.syncStatus else { return }
@@ -471,6 +515,9 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
     }
 
     func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {
+        // An engine that was switched off may still have something to say. None of it counts, its
+        // place in iCloud's list of changes included: that part is asked for again later.
+        guard engines().contains(where: { $0 === syncEngine }) else { return }
         let shared = syncEngine.database.databaseScope == .shared
         var fetched = false // the event carries data from iCloud that it will not send again
         do {
@@ -518,8 +565,10 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
                         if theirs[zone]?.owner == d.zoneID.ownerName { try store.applyZoneDeletion(zone) }
                     } else if theirs[zone] != nil {
                         continue // that child is read from its owner's zone
-                    } else if d.reason == .encryptedDataReset {
-                        // iCloud lost the data, the phone didn't: the log is uploaded again, never deleted
+                    } else if d.reason == .encryptedDataReset || AppMode.cloudCatchUp {
+                        // iCloud lost the data, the phone didn't: the log is uploaded again, never deleted.
+                        // The same if it was removed while iCloud was switched off here: the log on this
+                        // phone went on by itself and may be the only one left.
                         try store.reupload(zone: zone)
                         reupload = true
                     } else {
@@ -639,6 +688,7 @@ final class CloudSync: CKSyncEngineDelegate, @unchecked Sendable {
 
     func nextRecordZoneChangeBatch(_ context: CKSyncEngine.SendChangesContext,
                                    syncEngine: CKSyncEngine) async -> CKSyncEngine.RecordZoneChangeBatch? {
+        guard engines().contains(where: { $0 === syncEngine }) else { return nil }
         let pending = syncEngine.state.pendingRecordZoneChanges.filter { context.options.scope.contains($0) }
         let store = self.store
         return await CKSyncEngine.RecordZoneChangeBatch(pendingChanges: pending) { id in

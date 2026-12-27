@@ -35,6 +35,9 @@ PORT = int(os.environ.get("PORT", "8099"))
 # When running as an add-on, only accept connections from the ingress proxy.
 INGRESS_ONLY = os.environ.get("INGRESS_ONLY", "0") == "1"
 INGRESS_IPS = {"172.30.32.2", "127.0.0.1", "::1"}
+# The add-on's version, as in config.yaml (a test compares them). The iPhone app shows
+# its own screens and asks for this, to say so when the add-on is too old for them.
+VERSION = "1.25.0"
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
 TYPES = {"feed", "nursing", "pumping", "diaper", "sleep", "growth", "medicine", "vaccine", "milestone", "temp", "tummy", "bath", "note"}
@@ -1143,7 +1146,7 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---------- api ----------
     def api_get_health(self, p):
-        self.send_json({"ok": True})
+        self.send_json({"ok": True, "version": VERSION})
 
     # ---------- scan handwritten notes (sent to Anthropic; nothing saved here) ----------
     def api_get_scan(self, p):
@@ -1242,7 +1245,7 @@ class Handler(BaseHTTPRequestHandler):
                 (baby_id, now_ms() - 3600000))] if baby_id is not None else [],
             "active": active, "last": last, "medicines": recent_medicines(baby_id) if baby_id is not None else [],
             "deleted_entries": binned,
-            "user": self.user(), "direct": self.direct, "now": now_ms(),
+            "user": self.user(), "direct": self.direct, "version": VERSION, "now": now_ms(),
         })
 
     def api_get_entries(self, p):

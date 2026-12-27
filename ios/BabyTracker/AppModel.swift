@@ -20,6 +20,9 @@ final class AppModel: ObservableObject {
                 Task { @MainActor in self?.setLocal(on) }
             })
         }
+        // Older versions opened the server's own pages, which kept the phone's token in a
+        // cookie. The app's screens use none: whatever is left of those goes.
+        Task { await WKWebsiteDataStore.default().removeData(ofTypes: [WKWebsiteDataTypeCookies], modifiedSince: .distantPast) }
     }
 
     func setLocal(_ on: Bool) {
@@ -118,7 +121,7 @@ enum Connection {
     }
 
     /// One authenticated request to the server, with the same certificate rules
-    /// as the web view.
+    /// as the screens' requests (ServerAPI).
     static func check(_ config: ServerConfig) async throws {
         let delegate = PinningDelegate(config: config)
         let session = URLSession(configuration: .ephemeral, delegate: delegate, delegateQueue: nil)

@@ -89,6 +89,9 @@ html:not(.keys) :focus-visible:not(input, textarea, select), [tabindex="-1"]:foc
 .sync.wait { background: var(--warn-ink); }
 .sync.err { background: var(--danger); }
 
+.srv-note { margin: 0 auto 4px; padding: 8px 16px; max-width: 608px; font-size: 13.5px; font-weight: 600; color: var(--warn-ink); }
+.plain-list { margin: 0 0 14px; padding-left: 20px; }
+.plain-list li { margin: 0 0 8px; }
 main { padding: 4px 16px 20px; max-width: 640px; margin: 0 auto; }
 h2 { font-size: 14px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 22px 4px 10px; }
 

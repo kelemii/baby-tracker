@@ -5,6 +5,7 @@
 
 // Settings, "Sharing" (the iPhone app on its own): who else sees this log, and the name they see on what you add.
 function sharingCard() {
+  if (!S.cloud) return `<div class="card"><div class="settings-row"><span class="muted">Logs are shared through iCloud, which is switched off for Naplet on this iPhone. Turn it on under Data and backups to share a log or change who sees it.</span></div></div>`;
   return `<div class="card">
       ${baby()?.shared ? `<div class="settings-row"><span>${esc(baby().name)}<div class="muted">Shared with you${baby().readonly ? ', view only' : baby().addonly ? ', you can add and change what you added' : ''}</div></span></div>`
         : baby() ? `<div class="settings-row"><span>Share ${esc(baby().name)}<div class="muted">Invite family to view or add to this log</div></span>
@@ -25,13 +26,90 @@ function mirrorRow() {
 }
 // Settings, "Data and backups": where the iPhone app keeps the log.
 function phoneDataRows() {
-  if (S.local) return `<div class="settings-row"><span>Stored on this iPhone<div class="muted">${esc(S.sync)}</div></span>
+  if (S.local) return `<label class="settings-row"><span>Keep the log in iCloud<div class="muted">${esc(S.cloud ? S.sync || 'On' : 'Off. The log is only on this iPhone')}</div></span>
+      <input type="checkbox" class="switch" role="switch" id="cloudOn" ${S.cloud ? 'checked' : ''}></label>
+      <div class="settings-row"><span>Use my own server<div class="muted">Shows the log on your server instead of the one on this iPhone</div></span>
       <button class="btn small" id="leaveLocal">Own server</button></div>
       <div class="settings-row"><span>Copy my server's log<div class="muted">Brings children, history, appointments and settings onto this iPhone. The server isn't changed.</div></span>
       <button class="btn small" id="importServer">Copy</button></div>${mirrorRow()}`;
-  if (S.direct && native()) return `<div class="settings-row"><span>Use Naplet on this iPhone<div class="muted">Keeps the log on this iPhone and in iCloud. Your server's log is not changed.</div></span>
+  if (S.direct && native()) return `<div class="settings-row"><span>Use Naplet on this iPhone<div class="muted">Shows the log kept on this iPhone, and in iCloud if that is on. Your server's log is not changed.</div></span>
       <button class="btn small" id="useLocal">Switch</button></div>`;
   return '';
+}
+
+// What switching iCloud off does, before it does it.
+function cloudOffSheet() {
+  const theirs = S.babies.filter((b) => b.shared).map((b) => b.name);
+  const names = theirs.length > 1 ? `${theirs.slice(0, -1).join(', ')} and ${theirs[theirs.length - 1]}` : theirs[0];
+  const points = [
+    'The log stays on this iPhone. From now on nothing you log is sent to iCloud, and nothing new comes from it.',
+    'Sharing stops. People you share a log with keep what is in iCloud now, but don\'t see what you log after this, and what they log doesn\'t reach you. The same goes for your other devices.',
+    ...(theirs.length ? [`The log of ${names} is shared with you. You can still look at it here, but it stops updating and you can't add to it or change it.`] : []),
+    'Nothing is deleted from iCloud.',
+    'If this iPhone is lost, so is what you log from now on, unless it is in a backup of the iPhone itself. Naplet doesn\'t change those backups, and they may be kept in iCloud.',
+    ...(S.server?.on ? ['Your own server is still kept up to date.'] : []),
+    'You can switch it on again at any time. What was logged here and what is new in iCloud are then put together.',
+  ];
+  openSheet(`<h3>Turn off iCloud for Naplet?</h3>
+    <ul class="plain-list">${points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
+    <div class="sheet-foot"><button type="button" class="btn" data-close>Cancel</button><button type="button" class="btn danger-fill" id="cloudOff">Turn off</button></div>`, (el) => {
+    $$('[data-close]', el).forEach((b) => (b.onclick = closeSheet));
+    $('#cloudOff', el).onclick = async (ev) => {
+      ev.currentTarget.disabled = true;
+      const r = await nativeSend({ type: 'setCloud', on: false });
+      closeSheet();
+      toast(r && r.on === false ? 'iCloud is off for Naplet on this iPhone' : "Couldn't switch iCloud off");
+      await refresh();
+    };
+  });
+}
+
+// ---------------------------------------------------------------- the log on a server
+// The iPhone app shows these screens itself, so they can be newer than the add-on that
+// answers them. (Inside Home Assistant both come from the add-on.)
+// NEEDS: the oldest add-on that has everything these screens use. Raise it when they
+// start to use something new of the server's. OLDEST: before it a deleted entry was gone
+// at once, and "Recently deleted" would list everything: those are not shown at all.
+const NEEDS = '1.24.0', OLDEST = '1.16.0';
+const onServer = (st = S) => !!localApi() && !st.local;
+const older = (a, b) => { const [x, y] = [a, b].map((v) => v.split('.').map(Number)); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i]; return false; };
+// An add-on says its version from 1.25.0 on. An older one is known by what it sends.
+function serverVersion(st) {
+  if (/^\d+\.\d+\.\d+$/.test(st.version || '')) return st.version;
+  if (!('deleted_entries' in st)) return '1.0.0';
+  if (st.baby_id == null || 'solids' in (st.last || {})) return NEEDS;
+  return OLDEST;
+}
+// True if the add-on is too old to show its log at all.
+function checkServer(st) {
+  const v = onServer(st) ? serverVersion(st) : NEEDS;
+  S.behind = older(v, NEEDS);
+  S.tooOld = older(v, OLDEST);
+  serverNote();
+  return S.tooOld;
+}
+function serverAnswered(status) {
+  S.offline = !status;
+  serverNote();
+}
+function serverNote() {
+  const el = $('#srvNote');
+  const text = !onServer() || !S.okAt ? '' : S.offline ? `Can't reach your server. This is the log as it was at ${fmtTime(S.okAt)}.`
+    : S.behind && !S.tooOld ? 'Some things here need a newer Baby Tracker add-on. Update it in Home Assistant.' : '';
+  if (el.textContent !== text) el.textContent = text;
+  el.hidden = !text;
+}
+// after an error that the older add-on may be the reason for
+const tooNewFor = (status, said) => (S.behind && [400, 404, 405].includes(status)
+  ? `${said.replace(/\.$/, '')}. Your Baby Tracker add-on is older than this app: updating it in Home Assistant may help.` : said);
+function renderTooOld() {
+  $('#view').innerHTML = `<div class="card" style="margin-top:30px;text-align:center;padding:24px 18px">
+    <h2 style="margin:0 0 8px">Update the add-on</h2>
+    <p>The Baby Tracker add-on on your server is too old for this app. In Home Assistant, open Settings, Add-ons, Baby Tracker and update it. Your log stays as it is.</p>
+    <button type="button" class="btn primary block" id="oldRetry">Try again</button>
+    <button type="button" class="btn block" id="oldLocal" style="margin-top:10px">Keep a log on this iPhone instead</button></div>`;
+  $('#oldRetry').onclick = refresh;
+  $('#oldLocal').onclick = () => nativeSend({ type: 'useLocal' });
 }
 
 async function phoneSheet() {
@@ -164,7 +242,7 @@ async function wireNotify() {
     ${row('bath', 'Bath time', `Every day at ${fmtTime(atTime(startOfDay(Date.now()), c.bath))} unless a bath is logged`)}
     ${row('feed', 'Next feed', `${hm(c.feed_interval)} after the last bottle${featureOn('nursing') ? ' or nursing' : ''} (Plan settings)`)}
     ${row('medicine', 'Medicine', 'When a limit you set has passed, for medicines with the reminder on')}
-    ${S.local ? row('others', 'What others log', 'When someone you share with adds something') : ''}
+    ${S.local && S.cloud ? row('others', 'What others log', 'When someone you share with adds something') : ''}
     ${S.prefs.pet_time ? row('pet', `Feed ${esc(petName())}`, `Every day at ${fmtTime(atTime(startOfDay(Date.now()), S.prefs.pet_time))}, again an hour later, until marked fed${+S.prefs.pet_again_hours ? `. A second feeding ${+S.prefs.pet_again_hours} hour${+S.prefs.pet_again_hours === 1 ? '' : 's'} after the first` : ''}`) : ''}
     ${st.permission === 'denied' ? `<div class="settings-row"><span class="warn">Notifications are turned off for Naplet in iPhone Settings.</span>
       <button class="btn small" id="nSettings">Open</button></div>` : ''}

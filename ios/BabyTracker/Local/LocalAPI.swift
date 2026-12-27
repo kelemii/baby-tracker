@@ -121,10 +121,17 @@ enum LocalAPI {
 
     /// nil: this person's own child. Otherwise what they were allowed: `writable`
     /// false is view only; `addOnly` means they may add, and change only what
-    /// they added.
+    /// they added. While iCloud is switched off it is view only for everyone: the log is its
+    /// owner's, who would not get to see what is logged here, and if they stop sharing
+    /// meanwhile it would be gone.
     static func sharedAccess(_ babyID: Int64, _ tx: LocalStore.Tx? = nil) throws -> (writable: Bool, addOnly: Bool)? {
         try rows(tx, "SELECT writable, addonly FROM sync_zones WHERE zone = ?", ["baby-\(babyID)"]).first
-            .map { ($0["writable"] as? Int64 == 1, $0["addonly"] as? Int64 == 1) }
+            .map { ($0["writable"] as? Int64 == 1 && AppMode.cloudOn, $0["addonly"] as? Int64 == 1) }
+    }
+
+    static var viewOnly: String {
+        AppMode.cloudOn ? "You can view this log, but not change it"
+            : "iCloud is off, so a log someone shares with you can only be viewed. Turn it on in Settings, under Data and backups"
     }
 
     /// Reads inside a transaction if there is one. Settings are kept as one JSON text,
@@ -142,7 +149,7 @@ enum LocalAPI {
         if name == "prefs", petKeys.contains(where: { b.keys.contains($0) }) {
             for pet in try sharedPets() {
                 guard let access = try sharedAccess(pet.baby) else { continue }
-                if !access.writable { return Reply(status: 403, body: ["error": "You can view this log, but not change it"]) }
+                if !access.writable { return Reply(status: 403, body: ["error": viewOnly]) }
                 if access.addOnly, b.keys.contains("pet_time") || b.keys.contains("pet_name") || b.keys.contains("pet_again_hours") {
                     return Reply(status: 403, body: ["error": "You can mark the pet fed, but not change the reminder"])
                 }
@@ -170,7 +177,7 @@ enum LocalAPI {
         }
         guard let baby, let access = try sharedAccess(baby) else { return nil }
         if name == "babies", method == "DELETE" { return no("Only the person who shared this child can delete them") }
-        if !access.writable { return no("You can view this log, but not change it") }
+        if !access.writable { return no(viewOnly) }
         guard access.addOnly else { return nil }
         let refused = no("You can add to this log and change only what you added")
         switch name {
@@ -606,7 +613,7 @@ enum LocalAPI {
         return ["babies": babies, "deleted_babies": deleted, "baby_id": babyID.map { $0 as Any } ?? NSNull(),
                 "prefs": try prefs(), "foods": try foods(), "appointments": appts, "active": active, "last": last, "medicines": medicines, "deleted_entries": binned,
                 // "direct" hides what only makes sense inside Home Assistant (pairing phones, Remove now)
-                "user": user, "direct": true, "local": true, "sync": AppMode.syncStatus, "synced_at": Int64((AppMode.syncedAt?.timeIntervalSince1970 ?? 0) * 1000),
+                "user": user, "direct": true, "local": true, "sync": AppMode.syncStatus, "cloud": AppMode.cloudOn, "synced_at": Int64((AppMode.syncedAt?.timeIntervalSince1970 ?? 0) * 1000),
                 "server": ["host": AppMode.serverHost, "on": AppMode.mirrorOn, "status": AppMode.mirrorStatus], "my_name": AppMode.userName, "now": nowMS()]
     }
 

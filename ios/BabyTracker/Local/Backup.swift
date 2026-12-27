@@ -211,7 +211,8 @@ enum Backup {
             } else if !(live?["deleted_at"] is NSNull) {
                 c.skipped = "This child was deleted. Restore the child first, under Recently deleted in Settings."
             } else if let access = try LocalAPI.sharedAccess(id), !access.writable || access.addOnly {
-                c.skipped = "Shared with you: only someone with full access can restore it."
+                c.skipped = AppMode.cloudOn ? "Shared with you: only someone with full access can restore it."
+                    : "Shared with you: it can't be changed while iCloud is off."
             }
             if c.skipped == nil {
                 func count(_ sql: String) throws -> Int64 { try db.one(sql, [id])?["n"] as? Int64 ?? 0 }

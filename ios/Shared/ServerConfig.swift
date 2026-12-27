@@ -33,9 +33,6 @@ struct ServerConfig: Equatable {
         self.pin = pin
     }
 
-    /// The page to open: the server root with a trailing slash.
-    var homeURL: URL { URL(string: url.absoluteString + "/")! }
-
     /// A number that stands for this server (1 ..< 2^20) in the ids of what was
     /// copied from it: the same on every phone and every time.
     var salt: Int64 {
@@ -109,7 +106,7 @@ enum ConfigStore {
     }
 }
 
-/// Certificate checks shared by the web view and the connection test.
+/// Certificate checks shared by everything that talks to the server.
 enum Trust {
     /// If the phone was paired with a certificate fingerprint (the add-on's
     /// self-signed certificate), accept that exact certificate and nothing

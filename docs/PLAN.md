@@ -24,8 +24,9 @@ One release at a time. Each one is finished, tested and reported, and the next s
 
 - Entries are a `type` plus JSON `data`, so a new kind should need no new iCloud field. If one turns out to be needed, stop and tell Jeremy first: publishing a field is permanent.
 - Routes the screens use must be in both `ios/BabyTracker/Local/LocalAPI.swift` and `baby_tracker/app/server.py`.
+- The iPhone app shows its own copy of the screens on a server too, so they can be newer than the add-on. When they start to use something new of the server's, raise `NEEDS` in `baby_tracker/app/static/phone.js` to that version: an older add-on is then told apart and the app says to update it. `VERSION` in `server.py` goes with `config.yaml`.
 - An older add-on skips entry types it does not know, and the phone does not send skipped rows again (switching "Keep my server up to date" off and on sends everything). So each release note says: update the Pi before the phones.
-- User-facing changes get a `baby_tracker/CHANGELOG.md` entry. A release raises `version` in `baby_tracker/config.yaml` and `CURRENT_PROJECT_VERSION` in `ios/Config/Base.xcconfig`.
+- User-facing changes get a `baby_tracker/CHANGELOG.md` entry. A release raises `version` in `baby_tracker/config.yaml`, `VERSION` in `server.py` and `CURRENT_PROJECT_VERSION` in `ios/Config/Base.xcconfig`.
 
 ## How vaccines and milestones are stored
 

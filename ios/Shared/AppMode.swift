@@ -13,6 +13,20 @@ enum AppMode {
 
     private static var defaults: UserDefaults { groupID.flatMap { UserDefaults(suiteName: $0) } ?? .standard }
 
+    /// The iCloud switch in Settings, for this phone only: on unless switched off. Off,
+    /// nothing is sent to iCloud or asked of it (see CloudSync.setOn).
+    static var cloudOn: Bool {
+        get { defaults.object(forKey: "cloudOn") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "cloudOn") }
+    }
+
+    /// Set from switching iCloud off until this phone, with it on again, has heard from
+    /// iCloud in full. In between, a child that is gone from iCloud is not removed here.
+    static var cloudCatchUp: Bool {
+        get { defaults.bool(forKey: "cloudCatchUp") }
+        set { defaults.set(newValue, forKey: "cloudCatchUp") }
+    }
+
     /// What iCloud sync last reported, for Settings.
     static var syncStatus: String {
         get { defaults.string(forKey: "syncStatus") ?? "Not backed up to iCloud yet" }

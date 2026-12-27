@@ -21,7 +21,7 @@ const whenGiven = (ms) => `${ms >= startOfDay(Date.now()) && ms < addDays(startO
 // How far this screen can be trusted to know about doses others logged.
 function syncAge() {
   if (S.local) {
-    if (/^Sign/.test(S.sync || '')) return { old: true, text: 'iCloud is off on this iPhone: only doses logged here are shown.' };
+    if (!S.cloud || /^Sign/.test(S.sync || '')) return { old: true, text: 'iCloud is off on this iPhone: only doses logged here are shown.' };
     if (!S.syncedAt) return { old: true, text: 'This iPhone has not heard from iCloud yet: doses logged on other phones may be missing.' };
     const old = Date.now() - S.syncedAt > 30 * MIN;
     return { old, text: `This iPhone last synced ${ago(S.syncedAt)} (${whenGiven(S.syncedAt)}).${old ? ' Doses logged on other phones since then may be missing.' : ''}` };

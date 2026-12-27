@@ -18,6 +18,10 @@ iPhone app, so the phone doesn't go through Home Assistant. To use it:
 2. Restart, then in the tracker open **Settings → Phone app** and add a phone. Open
    the setup link on the iPhone.
 
+The app shows its own screens and reads and writes this log through that port. If the app
+is newer than the add-on and needs something the add-on doesn't have yet, it says to
+update the add-on here.
+
 Every request on that port needs a phone token (created only from inside Home
 Assistant, stored hashed, revocable). An IP that makes 10 unauthenticated requests
 in 10 minutes is ignored for an hour, and a connection that hasn't presented a valid

@@ -10,7 +10,10 @@ final class Sharing: NSObject, UICloudSharingControllerDelegate {
     static let shared = Sharing()
     private var title = ""
 
+    private static let off: [String: Any] = ["ok": false, "message": "Turn iCloud on first, in Settings under Data and backups"]
+
     func present(babyID: Int64) async -> [String: Any] {
+        guard AppMode.cloudOn else { return Self.off }
         guard let row = try? LocalStore.shared.one("SELECT name FROM babies WHERE id = ?", [babyID]),
               let name = row["name"] as? String else { return ["ok": false, "message": "Choose a child first"] }
         let prefs = (try? LocalAPI.prefs()) ?? [:]
@@ -37,6 +40,7 @@ final class Sharing: NSObject, UICloudSharingControllerDelegate {
 
     /// The list of people and what each may do.
     func presentPeople(babyID: Int64) -> [String: Any] {
+        guard AppMode.cloudOn else { return Self.off }
         guard let row = try? LocalStore.shared.one("SELECT name FROM babies WHERE id = ?", [babyID]),
               let name = row["name"] as? String,
               var top = Self.window?.rootViewController else { return ["ok": false, "message": "Choose a child first"] }

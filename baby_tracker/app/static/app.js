@@ -12,8 +12,8 @@ const emo = (e) => `<span aria-hidden="true">${e}</span>`;
 const MIN = 60e3, HOUR = 3600e3, DAY = 86400e3;
 const OZ = 29.5735, LB = 453.592, IN = 2.54;
 
-// Inside the Naplet app used on its own (no server), the app answers these
-// requests itself from the phone's database, through this bridge.
+// Inside the Naplet app, the app answers these requests through this bridge: from the
+// phone's database, or by passing them to the person's own server.
 const localApi = () => window.webkit?.messageHandlers?.napletApi;
 
 async function api(method, path, body) {
@@ -32,7 +32,8 @@ async function api(method, path, body) {
       if (!ok && !data.error) data.error = r.statusText;
     }
     if (status === 401) signedOut();
-    if (!ok) { const err = new Error(data.error || 'Something went wrong'); err.status = status; throw err; }
+    serverAnswered(status);
+    if (!ok) { const err = new Error(tooNewFor(status, data.error || 'Something went wrong')); err.status = status; throw err; }
     S.okAt = Date.now();
     $('#sync').classList.remove('err');
     if (method !== 'GET') nativeChanged();
@@ -193,7 +194,8 @@ const solidItems = (d) => (Array.isArray(d?.items) ? d.items.filter((i) => i && 
 // ---------------------------------------------------------------- data loading
 async function loadState() {
   const st = await api('GET', `state${S.babyId ? `?baby_id=${S.babyId}` : ''}`);
-  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: cleanPrefs(st.prefs), foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, medicines: st.medicines || [], syncedAt: +st.synced_at || 0, binned: +st.deleted_entries || 0, user: st.user, direct: !!st.direct, local: !!st.local, sync: st.sync || '', server: st.server || null, myName: st.my_name || '' });
+  if (checkServer(st)) return;
+  Object.assign(S, { babies: st.babies, deletedBabies: st.deleted_babies || [], prefs: cleanPrefs(st.prefs), foods: st.foods, appointments: st.appointments || [], active: st.active, last: st.last, medicines: st.medicines || [], syncedAt: +st.synced_at || 0, binned: +st.deleted_entries || 0, user: st.user, direct: !!st.direct, local: !!st.local, sync: st.sync || '', cloud: st.cloud !== false, server: st.server || null, myName: st.my_name || '' });
   if (st.baby_id !== S.babyId) { S.babyId = st.baby_id; if (S.babyId) localStorage.setItem('babyId', S.babyId); }
   if (S.babyId) {
     // from yesterday on: last evening's sleeps count for today, also one that ended before midnight
@@ -345,6 +347,7 @@ function render() {
     b.classList.toggle('on', b.dataset.tab === S.tab);
     if (b.dataset.tab === S.tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   });
+  if (S.tooOld) return renderTooOld();
   if (!S.babies.length) return renderWelcome();
   ({ home: renderHome, plan: renderPlan, history: renderHistory, summary: renderSummary, settings: renderSettings })[S.tab]();
 }
@@ -416,12 +419,13 @@ function renderHome() {
   const activeSleep = activeOf('sleep'), activeNursing = activeOf('nursing');
   const nursing = featureOn('nursing'), actions = LOG_ACTIONS.filter(([key]) => key !== 'pumping' || featureOn('pumping'));
   const nightWake = openWake(activeSleep);
+  const noSolids = L.solids === undefined && S.behind; // an add-on before 1.24 doesn't say
   // A Log button that also says how long it has been: `val` is the time, `word` what it
   // counts, and `sub` starts with the clock time it counts from.
   const big = (key, type, icon, label, val, word, sub) => `<div class="big-wrap" data-big="${key}"><button class="card since log-big" data-t="${type}" data-add="${key}">
     <div class="lbl"><span>${emo(icon)} ${label}</span></div>
     <div class="val">${val || '—'}</div>
-    ${(!val ? ['nothing yet'] : word === 'ago' ? [`ago · ${sub[0]}`, sub[1]] : [`${word} since`, sub[0]]).map((line) => `<div class="sub">${line}</div>`).join('')}</button>
+    ${(!val ? [key === 'solids' && noSolids ? 'update the add-on' : 'nothing yet'] : word === 'ago' ? [`ago · ${sub[0]}`, sub[1]] : [`${word} since`, sub[0]]).map((line) => `<div class="sub">${line}</div>`).join('')}</button>
     <button type="button" class="quick-more" data-quick="${key}">Quick options for ${label}</button></div>`;
   const ago = (t) => { const ms = Date.now() - t, d = Math.floor(ms / DAY); return d < 2 ? fmtDur(ms) : `${d}d ${Math.floor((ms - d * DAY) / HOUR)}h`; };
 
@@ -598,7 +602,7 @@ async function renderSummary() {
 // them is a short menu, each line with a page of its own: who sees the log, calories,
 // what the phone reminds of, and where the data is kept.
 const SETTINGS = [
-  { id: 'family', icon: '👪', title: 'Sharing', show: () => S.local, sub: () => (baby()?.shared ? 'Shared with you' : 'Who sees the log, and your name') },
+  { id: 'family', icon: '👪', title: 'Sharing', show: () => S.local, sub: () => (!S.cloud ? 'Off while iCloud is off' : baby()?.shared ? 'Shared with you' : 'Who sees the log, and your name') },
   // (inside Home Assistant there is nobody to share with: the line opens the list of paired phones)
   { id: 'phone', icon: '📱', title: 'Phone app', show: () => !S.local && !S.direct, sub: () => 'Connect the Naplet iPhone app', open: () => phoneSheet() },
   { id: 'calories', icon: '🔥', title: 'Calories', sub: () => `Formula ${S.prefs.formula_kcal_oz ?? 20}, milk ${S.prefs.breastmilk_kcal_oz ?? 20} kcal per fl oz` },
@@ -656,7 +660,7 @@ function renderSettings() {
       <div class="settings-row"><span>Export ${esc(baby()?.name || '')}'s log</span><a class="btn small" href="api/export.csv?baby_id=${S.babyId}" download aria-label="Export as CSV">CSV</a></div>
       ${S.local ? '<div class="settings-row"><span>Backups on this iPhone<div class="muted">A copy of the log is saved every day</div></span><button class="btn small" id="backupBtn" aria-label="Open backups">Open</button></div>' : ''}
       ${phoneDataRows()}
-      <div class="settings-row"><span class="muted">${S.local ? 'The log is stored on this iPhone. With iCloud on, it is also kept in your iCloud and shared with the people you invite.'
+      <div class="settings-row"><span class="muted">${S.local ? (S.cloud ? 'The log is stored on this iPhone. If you are signed in to iCloud, it is also kept there and shared with the people you invite.' : 'The log is stored on this iPhone and nowhere else, except in backups of the iPhone itself and on your own server if you keep one up to date.')
         : `Data is stored on your Home Assistant server and included in its backups.${S.user ? ` Signed in as ${esc(S.user)}.` : ''}`}</span></div>
     </div>`,
   };
@@ -692,6 +696,12 @@ function renderSettings() {
     if (r?.ok) await refresh();
   });
   $('#useLocal')?.addEventListener('click', () => nativeSend({ type: 'useLocal' }));
+  $('#cloudOn')?.addEventListener('change', async (ev) => {
+    if (!ev.target.checked) { ev.target.checked = true; return cloudOffSheet(); } // off only after it was explained
+    await nativeSend({ type: 'setCloud', on: true });
+    toast('iCloud is on. Catching up…');
+    await refresh();
+  });
   $('#mirrorOn')?.addEventListener('change', async (ev) => {
     const r = await nativeSend({ type: 'setMirror', on: ev.target.checked });
     if (r) S.server = r;

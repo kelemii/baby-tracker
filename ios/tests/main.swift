@@ -956,5 +956,57 @@ do {
     clean()
 }
 
+// ---------- iCloud switched off ----------
+do {
+    let own = UserDefaults.standard
+    defer { ["cloudOn", "cloudCatchUp"].forEach { own.removeObject(forKey: $0) } }
+    own.removeObject(forKey: "cloudOn")
+    check(AppMode.cloudOn, "iCloud is on unless someone switches it off")
+    let mine = newChild("Mine"), theirs = newChild("Theirs")
+    let sync = SyncStore(db: .shared)
+    try! sync.setShared("baby-\(theirs)", owner: "them", writable: true)
+    let before = (call("POST", "entries", ["baby_id": theirs, "type": "note", "start": now, "note": "before"]).body as! [String: Any])["id"] as! Int64
+    AppMode.cloudOn = false
+    let state = call("GET", "state?baby_id=\(theirs)").body as! [String: Any]
+    func kid(_ id: Int64) -> [String: Any] { (state["babies"] as! [[String: Any]]).first { $0["id"] as? Int64 == id }! }
+    check(state["cloud"] as? Bool == false && kid(theirs)["readonly"] as? Bool == true && kid(mine)["readonly"] == nil, "off: the screens are told, and only a log shared with this person is view only")
+    let no = call("POST", "entries", ["baby_id": theirs, "type": "note", "start": now])
+    check(no.status == 403 && ((no.body as! [String: Any])["error"] as! String).hasPrefix("iCloud is off"), "off: adding to it is refused, and says why")
+    check(call("PUT", "entries/\(before)", ["note": "x"]).status == 403 && call("DELETE", "entries/\(before)").status == 403
+          && call("PUT", "schedule/\(theirs)", ["naps": 2]).status == 403 && note(before) == "before", "nor can anything in it be changed")
+    let waiting = sync.waiting
+    let own1 = addNote(mine, now, "while off")
+    check(sync.waiting == waiting + 1 && note(own1) == "while off", "off: a child of one's own is logged as ever, and the change waits for iCloud")
+    AppMode.cloudOn = true
+    check(call("PUT", "entries/\(before)", ["note": "after"]).status == 200, "on again: the shared log can be changed as before")
+
+    // a phone with iCloud off for a while, and one that went on
+    let (adb, a) = phone("off"), (bdb, b) = phone("on")
+    try! adb.run("INSERT INTO babies (id, name, created_at) VALUES (6, 'Ada', 1)")
+    for (id, text) in [(60, "one"), (61, "two"), (62, "three")] {
+        try! adb.run("INSERT INTO entries (id, baby_id, type, start, end, data, note, created_at, updated_at) VALUES (?, 6, 'note', ?, ?, '{}', ?, 1, 1)", [id, now, now, text])
+    }
+    try! b.apply(push(a), deletions: [])
+    // off: nothing is uploaded or applied on this one
+    try! adb.run("INSERT INTO entries (id, baby_id, type, start, end, data, note, created_at, updated_at) VALUES (63, 6, 'note', ?, ?, '{}', 'here', ?, ?)", [now, now, now, now])
+    try! adb.run("UPDATE entries SET note = 'one, here' WHERE id = 60")
+    try! adb.run("UPDATE entries SET deleted_at = ? WHERE id = 62", [now])
+    try! bdb.run("INSERT INTO entries (id, baby_id, type, start, end, data, note, created_at, updated_at) VALUES (64, 6, 'note', ?, ?, '{}', 'there', ?, ?)", [now, now, now, now])
+    try! bdb.run("UPDATE entries SET start = ? WHERE id = 60", [now - 5000])
+    let there = push(b)
+    // on again: iCloud's changes come down, this phone's go up
+    try! a.apply(there, deletions: [])
+    try! b.apply(push(a), deletions: [])
+    for (db, name) in [(adb, "the phone that was off"), (bdb, "the other")] {
+        let all = try! db.query("SELECT id FROM entries ORDER BY id").map { $0["id"] as! Int64 }
+        check(all == [60, 61, 62, 63, 64] && row(db, "entries", 60)!["note"] as? String == "one, here" && row(db, "entries", 60)!["start"] as? Int64 == now - 5000
+              && row(db, "entries", 62)!["deleted_at"] as? Int64 == now, "after switching it on again nothing is lost or doubled, on \(name)")
+    }
+    check(a.waiting == 0 && b.waiting == 0, "and nothing is left to send")
+    // the child was removed from iCloud meanwhile: the log here is sent again instead of going too
+    try! a.reupload(zone: "baby-6")
+    check(keptCount(adb) == 4 && (try! a.pending().saves.count) == 6, "a log that iCloud no longer has is kept and sent again, all of it")
+}
+
 print(fails == 0 ? "ALL PASSED" : "\(fails) FAILED")
 exit(fails == 0 ? 0 : 1)

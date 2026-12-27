@@ -6,7 +6,15 @@ one zone per child, and shares a child with family (full access, add only or
 view only). The screens are the add-on's own (`baby_tracker/app/static`), bundled
 into the app. Connecting to a server, described below, is now optional.
 
+**The screens are the same either way.** `Local/LocalScreen.swift` shows them, and only
+who answers their requests differs: `Local/LocalAPI.swift` from the phone's database, or
+`ServerAPI.swift`, which passes them to the paired server. The page never gets the
+sign-in token. With a server the app needs a connection and keeps no copy of the log.
+iCloud can be switched off in Settings, Data and backups (`CloudSync.setOn`).
+
 * Tests for the data routes and iCloud record handling: `sh ios/tests/run.sh` (on a Mac).
+* Tests for the connection to a server, against the real add-on on this Mac: `sh ios/tests/server.sh`.
+  `baby_tracker/tests/serve_direct.py` is that add-on, with a setup link, also for the Simulator.
 * Keep `BabyTracker/Local/LocalAPI.swift` in step with the add-on's `server.py`.
 * `BabyTracker/Local/Backup.swift` saves a copy of the database on the phone once a day
   (7 daily and 5 weekly copies are kept) and can bring lost entries back from one. The

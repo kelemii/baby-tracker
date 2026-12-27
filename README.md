@@ -449,6 +449,7 @@ node baby_tracker/tests/browser/nursing.test.js  # nursing and pumping: the time
 node baby_tracker/tests/browser/medicine.test.js # last given, the limit someone typed, the question when a dose is sooner
 node baby_tracker/tests/browser/records.test.js  # vaccine records and milestones
 node baby_tracker/tests/browser/scan.test.js     # scanning asks before a photo is sent to Anthropic
+node baby_tracker/tests/browser/source.test.js   # the iPhone app with the log on a server or on the phone, an older add-on, the iCloud switch
 node baby_tracker/tests/browser/notify.test.js   # when the iPhone app is told to ask for notifications (the app stood in for)
 node baby_tracker/tests/browser/doctor.test.js   # the doctor summary: what it counts, notes, the print view
 node baby_tracker/tests/browser/dial.test.js     # the time dials: drags, flicks, a second swipe on a turning dial, taps, a mouse wheel

@@ -120,7 +120,7 @@ document.addEventListener('click', (ev) => {
 // (No aria-modal: it would also hide the toast and #live from a screen reader,
 // and that is where "Enter an amount" is said while the form is still open.)
 const WRAPS = [$('#sheetWrap'), $('#dialogWrap')];
-const BEHIND = [$('.topbar'), $('#view'), $('.tabbar')];
+const BEHIND = [$('.topbar'), $('#srvNote'), $('#view'), $('.tabbar')];
 const boxOf = (wrap) => $('.sheet', wrap);
 const openWraps = () => WRAPS.filter((w) => !w.hidden);
 const topBox = () => { const open = openWraps(); return open.length ? boxOf(open[open.length - 1]) : null; };

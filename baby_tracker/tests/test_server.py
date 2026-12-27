@@ -16,6 +16,7 @@ import http.client
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import ssl
@@ -108,6 +109,25 @@ def drop_baby(baby_id, forever=False, **kw):
 def pair(name="Test phone"):
     """Creates a phone token the way Home Assistant's Settings screen does."""
     return call("POST", "/api/devices", {"name": name})[2]
+
+
+class Version(unittest.TestCase):
+    """The iPhone app brings its own screens and asks the add-on how old it is."""
+    ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+
+    def test_it_is_the_one_in_the_add_on(self):
+        with open(os.path.join(self.ROOT, "config.yaml"), encoding="utf-8") as f:
+            listed = next(line.split('"')[1] for line in f if line.startswith("version:"))
+        self.assertEqual(server.VERSION, listed)
+        self.assertEqual(call("GET", "/api/health")[2], {"ok": True, "version": listed})
+        self.assertEqual(call("GET", "/api/state")[2]["version"], listed)
+
+    def test_the_screens_do_not_need_a_later_one(self):
+        with open(os.path.join(self.ROOT, "app", "static", "phone.js"), encoding="utf-8") as f:
+            needs = re.search(r"NEEDS = '([\d.]+)', OLDEST = '([\d.]+)'", f.read()).groups()
+        as_numbers = [tuple(map(int, v.split("."))) for v in (*needs, server.VERSION)]
+        self.assertLessEqual(as_numbers[1], as_numbers[0])
+        self.assertLessEqual(as_numbers[0], as_numbers[2])
 
 
 class InputChecks(unittest.TestCase):

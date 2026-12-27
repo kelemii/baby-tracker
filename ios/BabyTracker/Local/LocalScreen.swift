@@ -12,7 +12,7 @@ struct LocalScreen: View {
     var body: some View {
         ZStack {
             Color(.systemBackground).ignoresSafeArea()
-            LocalWebView().ignoresSafeArea()
+            AppWebView(link: nil).ignoresSafeArea()
         }
         .onAppear { CloudSync.shared.start() }
         .onChange(of: scenePhase) { _, phase in
@@ -33,16 +33,25 @@ enum LocalWeb {
     static var root: URL? { Bundle.main.url(forResource: "static", withExtension: nil) }
 }
 
-struct LocalWebView: UIViewRepresentable {
-    func makeCoordinator() -> Coordinator { Coordinator() }
+/// The app's screens. `link`: the server the log is on, or nil if it is on this phone.
+/// That is all that differs: the page is the same.
+struct AppWebView: UIViewRepresentable {
+    let link: ServerLink?
+    // Handed over as values: SwiftUI only calls updateUIView when one of these changes.
+    /// Goes up when the page has to start again.
+    var attempt = 0
+    /// Something is shown over the page, so VoiceOver must not read it.
+    var covered = false
+
+    func makeCoordinator() -> Coordinator { Coordinator(link) }
 
     func makeUIView(context: Context) -> WKWebView {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .default()
         configuration.setURLSchemeHandler(BundleSchemeHandler(), forURLScheme: LocalWeb.scheme)
         let content = configuration.userContentController
-        content.addScriptMessageHandler(LocalAPIBridge(), contentWorld: .page, name: "napletApi")
-        content.addScriptMessageHandler(ScriptBridge(localScheme: LocalWeb.scheme), contentWorld: .page, name: "bt")
+        content.addScriptMessageHandler(APIBridge(link), contentWorld: .page, name: "napletApi")
+        content.addScriptMessageHandler(ScriptBridge(local: link == nil), contentWorld: .page, name: "bt")
         let web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = context.coordinator
         web.uiDelegate = context.coordinator
@@ -59,10 +68,18 @@ struct LocalWebView: UIViewRepresentable {
         return web
     }
 
-    func updateUIView(_ web: WKWebView, context: Context) {}
+    func updateUIView(_ web: WKWebView, context: Context) {
+        web.isHidden = covered
+        guard attempt != context.coordinator.attempt else { return }
+        context.coordinator.attempt = attempt
+        web.load(URLRequest(url: LocalWeb.home))
+    }
 
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate {
         weak var web: WKWebView?
+        var attempt = 0
+        private let link: ServerLink?
+        init(_ link: ServerLink?) { self.link = link }
         private var cloudObservers: [NSObjectProtocol] = []
 
         /// Another phone's changes arrived: redraw, unless a form is open.
@@ -107,6 +124,12 @@ struct LocalWebView: UIViewRepresentable {
                     let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?
                         .queryItems?.first(where: { $0.name == "baby_id" })?.value.flatMap { Int64($0) }
                     guard let id else { return }
+                    if let api = link?.api {
+                        Task { @MainActor [weak self] in
+                            do { self?.share(try await api.exportCSV(babyID: id)) } catch { self?.say("Couldn't export", error.localizedDescription) }
+                        }
+                        return
+                    }
                     // a long log takes a moment to write out: not on the main thread
                     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                         let file = try? LocalAPI.exportCSV(babyID: id)
@@ -132,7 +155,17 @@ struct LocalWebView: UIViewRepresentable {
             decisionHandler(.cancel)
         }
 
-        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+        func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+            link?.restarted()
+            webView.reload()
+        }
+
+        private func say(_ title: String, _ message: String) {
+            guard let web else { return }
+            let alert = UIAlertController(title: title, message: message, preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "OK", style: .default))
+            present(alert, from: web)
+        }
 
         private func share(_ file: URL) {
             guard let web else { return }
@@ -201,9 +234,11 @@ final class BundleSchemeHandler: NSObject, WKURLSchemeHandler {
 }
 
 /// window.webkit.messageHandlers.napletApi: the page's api() calls, answered by
-/// LocalAPI off the main thread. Only the bundled page may call it.
-final class LocalAPIBridge: NSObject, WKScriptMessageHandlerWithReply {
+/// LocalAPI off the main thread, or by the person's server. Only the bundled page may call it.
+final class APIBridge: NSObject, WKScriptMessageHandlerWithReply {
     private let queue = DispatchQueue(label: "naplet.api")
+    private let link: ServerLink?
+    init(_ link: ServerLink?) { self.link = link }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler: @escaping (Any?, String?) -> Void) {
@@ -216,11 +251,21 @@ final class LocalAPIBridge: NSObject, WKScriptMessageHandlerWithReply {
             return
         }
         let payload = body["body"].flatMap { $0 is NSNull ? nil : $0 }
+        let changes = method.uppercased() != "GET"
+        if let link {
+            Task { @MainActor in
+                let reply = await link.api.handle(method: method, path: path, body: payload)
+                replyHandler(["status": reply.status, "data": reply.body], nil)
+                link.answered(reply, path: path)
+                if changes, (200..<300).contains(reply.status) { self.widgetsChanged() }
+            }
+            return
+        }
         queue.async {
             let reply = LocalAPI.handle(method: method, path: path, body: payload)
             DispatchQueue.main.async {
                 replyHandler(["status": reply.status, "data": reply.body], nil)
-                if method.uppercased() != "GET", reply.status < 300 {
+                if changes, reply.status < 300 {
                     self.widgetsChanged()
                     CloudSync.shared.push()
                     ServerMirror.shared.kick()

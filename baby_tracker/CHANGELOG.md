@@ -1,3 +1,13 @@
+## 1.25.0
+iPhone app: build 20.
+
+- **iPhone: the same app, wherever the log is.** With the log on your own server, Naplet now shows its own screens and only reads from and writes to the server, instead of opening the add-on's web pages. It still needs a connection to the server, and keeps no copy. What differs is only what depends on where the log is: iCloud, sharing through it and the copies kept on the iPhone belong to a log on the phone, scanning handwritten notes to one on a server.
+- If the app is newer than the add-on and something needs the newer one, it says to update the add-on in Home Assistant. The add-on now tells the app its version.
+- Without a connection the last log stays on screen, with a line saying from when it is. If a change got no answer, it says to check whether it was saved.
+- **iPhone: iCloud can be switched off**, under Settings, Data and backups. It is on unless you switch it off, and is a setting of this iPhone only. Off, the log stays on this iPhone: nothing is sent to iCloud or fetched from it, so sharing stops, and a log someone shares with you can only be viewed. Nothing is deleted from iCloud. Switched on again, what was logged here and what is new in iCloud are put together. The app explains this before it switches off.
+- "Keep my server up to date" is still there for a log on the phone, with iCloud on or off.
+- After this update the app may show the first child again, and asks again before the first photo is scanned.
+
 ## 1.24.0
 iPhone app: build 19.
 
