@@ -173,6 +173,23 @@ const axe = async (page, where) => {
   await p.page.waitForFunction(() => document.querySelector('#cloudOn').checked && S.cloud);
   check(p.sent.filter((m) => m.type === 'setCloud').pop().on === true, 'switching it on again needs no question');
 
+  // ---- a new phone, before the first child
+  const fresh = await app();
+  const empty = onPhone(fresh);
+  fresh.change = (st) => ({ ...empty(st), babies: [], baby_id: null, active: [], last: {}, deleted_babies: [] });
+  await fresh.page.reload();
+  await fresh.page.waitForSelector('#addBaby');
+  check(await fresh.page.locator('#cloudOn').isChecked(), 'before the first child: the iCloud switch is there, and on');
+  await axe(fresh.page, 'before the first child');
+  await shot(fresh, '8-first-screen');
+  await fresh.page.click('#cloudOn');
+  await fresh.page.click('#cloudOff');
+  await fresh.page.waitForFunction(() => !document.querySelector('#cloudOn').checked);
+  check(fresh.sent.some((m) => m.type === 'setCloud' && m.on === false) && /Off\. The log is only on this iPhone/.test(await text(fresh)) && await fresh.page.locator('#addBaby').count() === 1,
+    'it can be switched off there, after the same explanation');
+  await fresh.page.evaluate(() => refresh());
+  check(!(await fresh.page.locator('#cloudOn').isChecked()) && !fresh.asked.some((a) => !a.startsWith('GET')), 'it stays off, and nothing was logged by it');
+
   // ---- in Home Assistant nothing of this shows
   const ha = await (await browser.newContext()).newPage();
   await ha.goto(BASE);
@@ -180,7 +197,7 @@ const axe = async (page, where) => {
   await ha.click('[data-tab="settings"]'); await ha.click('[data-set="data"]');
   check(!(await ha.locator('#cloudOn, #useLocal, #srvNote:not([hidden])').count()), 'in Home Assistant none of this shows');
 
-  const errors = [s, v124, v120, v115, newer, p].flatMap((x) => x.errors);
+  const errors = [s, v124, v120, v115, newer, p, fresh].flatMap((x) => x.errors);
   check(errors.length === 0, 'no script errors on the page' + (errors.length ? ': ' + errors.slice(0, 5).join(' | ') : ''));
   await browser.close();
   srv.kill();

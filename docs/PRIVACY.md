@@ -46,7 +46,8 @@ part of your iPhone's own backup, if you use one, also when that backup is kept 
 your iCloud account using Apple's CloudKit. What you enter is stored in fields
 that CloudKit encrypts. Technical details, such as record numbers and the time
 of the last change, are not in those encrypted fields. You can switch this off in the
-app, under Settings, Data and backups. From then on Naplet on that iPhone sends
+app, under Settings, Data and backups, or on the first screen before you add a
+child. From then on Naplet on that iPhone sends
 nothing to iCloud and fetches nothing from it. What is already in iCloud stays
 there until you delete it, and people you shared with keep what they have. The developer cannot open
 your private iCloud data. Apple's handling of iCloud data is covered by

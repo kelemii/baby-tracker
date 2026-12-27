@@ -353,12 +353,14 @@ function render() {
 }
 
 function renderWelcome() {
+  const where = phoneDataRows(); // here too, so that iCloud can be switched off before anything is logged
   $('#view').innerHTML = `<div class="card" style="margin-top:30px;text-align:center;padding:30px 20px">
     <div style="font-size:54px" aria-hidden="true">👶</div>
     <h3 style="margin:8px 0">Welcome!</h3>
     <p class="muted">Add your baby to start tracking feeds, diapers, sleep and more.</p>
-    <button class="btn primary block" id="addBaby">Add baby</button></div>${deletedBabiesHtml()}`;
+    <button class="btn primary block" id="addBaby">Add baby</button></div>${where ? `<h2>Where the log is kept</h2><div class="card">${where}</div>` : ''}${deletedBabiesHtml()}`;
   $('#addBaby').onclick = () => babySheet();
+  wirePhoneData();
   wireDeletedBabies();
 }
 
@@ -620,6 +622,31 @@ function settingsGo(id) {
   const to = id ? $('#setTitle') : $(`[data-set="${from}"]`);
   if (to) (id ? focusText : focusOn)(to);
 }
+// The rows of phoneDataRows (phone.js): in Settings, and on the first screen.
+function wirePhoneData() {
+  $('#leaveLocal')?.addEventListener('click', () => nativeSend({ type: 'leaveLocal' }));
+  $('#importServer')?.addEventListener('click', async (ev) => {
+    const btn = ev.currentTarget;
+    btn.disabled = true; btn.textContent = 'Copying…';
+    const r = await nativeSend({ type: 'importServer' });
+    btn.disabled = false; btn.textContent = 'Copy';
+    toast(r?.message || "Couldn't copy");
+    if (r?.ok) await refresh();
+  });
+  $('#useLocal')?.addEventListener('click', () => nativeSend({ type: 'useLocal' }));
+  $('#cloudOn')?.addEventListener('change', async (ev) => {
+    if (!ev.target.checked) { ev.target.checked = true; return cloudOffSheet(); } // off only after it was explained
+    await nativeSend({ type: 'setCloud', on: true });
+    toast('iCloud is on. Catching up…');
+    await refresh();
+  });
+  $('#mirrorOn')?.addEventListener('change', async (ev) => {
+    const r = await nativeSend({ type: 'setMirror', on: ev.target.checked });
+    if (r) S.server = r;
+    if (r?.on) toast('Sending the log to your server');
+    await refresh();
+  });
+}
 function renderSettings() {
   const seg = (key, opts) => `<div class="seg" role="radiogroup" aria-label="${key === 'temp' ? 'Temperature' : key}">${opts.map(([v, l]) => `<label><input type="radio" name="${key}" value="${v}" ${S.prefs[key] === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
   const menu = SETTINGS.filter((p) => !p.show || p.show());
@@ -677,7 +704,7 @@ function renderSettings() {
   $('#foodsBtn')?.addEventListener('click', () => foodsSheet());
   $('#backupBtn')?.addEventListener('click', backupSheet);
   $('#phoneBtn')?.addEventListener('click', phoneSheet);
-  $('#leaveLocal')?.addEventListener('click', () => nativeSend({ type: 'leaveLocal' }));
+  wirePhoneData();
   $('#shareBaby')?.addEventListener('click', async () => {
     const r = await nativeSend({ type: 'share', baby: S.babyId });
     if (!r?.ok) toast(r?.message || "Couldn't share");
@@ -685,27 +712,6 @@ function renderSettings() {
   $('#peopleBaby')?.addEventListener('click', () => nativeSend({ type: 'people', baby: S.babyId }));
   $('#myName')?.addEventListener('change', async (ev) => {
     await nativeSend({ type: 'setName', name: ev.target.value });
-    await refresh();
-  });
-  $('#importServer')?.addEventListener('click', async (ev) => {
-    const btn = ev.currentTarget;
-    btn.disabled = true; btn.textContent = 'Copying…';
-    const r = await nativeSend({ type: 'importServer' });
-    btn.disabled = false; btn.textContent = 'Copy';
-    toast(r?.message || "Couldn't copy");
-    if (r?.ok) await refresh();
-  });
-  $('#useLocal')?.addEventListener('click', () => nativeSend({ type: 'useLocal' }));
-  $('#cloudOn')?.addEventListener('change', async (ev) => {
-    if (!ev.target.checked) { ev.target.checked = true; return cloudOffSheet(); } // off only after it was explained
-    await nativeSend({ type: 'setCloud', on: true });
-    toast('iCloud is on. Catching up…');
-    await refresh();
-  });
-  $('#mirrorOn')?.addEventListener('change', async (ev) => {
-    const r = await nativeSend({ type: 'setMirror', on: ev.target.checked });
-    if (r) S.server = r;
-    if (r?.on) toast('Sending the log to your server');
     await refresh();
   });
   wireNotify();

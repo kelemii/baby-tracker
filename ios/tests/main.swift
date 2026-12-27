@@ -980,6 +980,10 @@ do {
     AppMode.cloudOn = true
     check(call("PUT", "entries/\(before)", ["note": "after"]).status == 200, "on again: the shared log can be changed as before")
 
+    // a new phone: nothing waits for iCloud before the first child, so switching it off then sends nothing
+    let (_, new) = phone("new")
+    check(new.waiting == 0 && (try! new.pending().saves.isEmpty) && new.neverSynced, "before the first child nothing waits to be sent to iCloud")
+
     // a phone with iCloud off for a while, and one that went on
     let (adb, a) = phone("off"), (bdb, b) = phone("on")
     try! adb.run("INSERT INTO babies (id, name, created_at) VALUES (6, 'Ada', 1)")
