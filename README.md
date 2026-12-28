@@ -21,8 +21,8 @@ which Home Assistant user logged it.
 1. In Home Assistant go to **Settings → Add-ons → Add-on Store**.
 2. Open the **⋮** menu (top right), pick **Repositories**, and add
    `https://github.com/kelemii/baby-tracker`.
-3. **Baby Tracker** now appears in the store. Open it and click **Install**. The Pi builds
-   the image, which takes a minute or two.
+3. **Baby Tracker** now appears in the store. Open it and click **Install**. Home Assistant
+   downloads the ready-made image.
 4. Click **Start**, and turn on **Show in sidebar**.
 5. Open **Baby** from the sidebar, add your baby, and start logging.
 
@@ -38,13 +38,19 @@ GitHub builds the image, and move `main` once that has succeeded. Home Assistant
 in the Add-on Store; it may take a while to notice unless you use **⋮ → Check for updates**.
 Your data is kept.
 
+**The iPhone app has a repository of its own** and shows the screens in `baby_tracker/app/static`
+too, from the commit of this repository it is pinned to. A change to them reaches the add-on's web
+page with the add-on's release, and the iPhone only when the app moves its pin and a new build goes
+out. So release here first, then the app. The app builds from this repository, and its tests run
+`baby_tracker/tests/serve_direct.py`: keep both paths, and never rewrite the history of `main`.
+
 ## Using it on your phone away from home
 
 There are two ways in:
 
 * **Naplet works without this add-on too:** it can keep the log on the iPhone, back it up
   to iCloud and share it with family (version 2.0).
-* **The iPhone app, Naplet** (in [`ios/`](ios/README.md)): a real app that connects
+* **The iPhone app, Naplet** (its code is in a repository of its own, which is private): a real app that connects
   straight to the add-on over HTTPS, without going through Home Assistant. Turn on
   the add-on's **Phone app access** option, pair the phone from **Settings → Phone
   app**, and reach the Pi over a VPN. [`docs/NETWORK.md`](docs/NETWORK.md) walks

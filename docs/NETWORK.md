@@ -127,7 +127,7 @@ Teleport keeps working alongside this as a backup.
 3. Save, restart the add-on.
 4. Open the tracker in Home Assistant → **Settings → Phone app → Add a phone**,
    enter the address from above, and open the setup link on the iPhone.
-   See [`ios/README.md`](../ios/README.md) for installing the app.
+   The app has to be on the iPhone already.
 
 What the phone port does on its own, whichever plan you use:
 

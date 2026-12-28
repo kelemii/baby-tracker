@@ -1,5 +1,5 @@
 // The "Backups on this iPhone" screens. The copies themselves are made by the
-// iPhone app (ios/BabyTracker/Local/Backup.swift, tested by ios/tests): here the
+// iPhone app (Backup.swift, tested in the app's own repository): here the
 // phone's answers are stood in for, and the screens are driven in a browser.
 //
 // Run: node baby_tracker/tests/browser/backup.test.js

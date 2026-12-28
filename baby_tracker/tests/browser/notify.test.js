@@ -1,6 +1,6 @@
 // When the screens have the iPhone app ask for permission to send notifications: only once
 // someone switches a reminder on or taps Allow, never on opening. (When the app asks by
-// itself is checked in ios/tests.) The app itself is stood in for, so this
+// itself is checked in the app's own repository.) The app itself is stood in for, so this
 // checks what the screens tell it, not iOS's own question.
 //
 // Run: node baby_tracker/tests/browser/notify.test.js

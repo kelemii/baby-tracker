@@ -1,5 +1,7 @@
 # Feature plan
 
+For the add-on (this repository) and the iPhone app (`naplet-ios`, private, split off after 1.25.1). Paths that start with `ios/` are in the app's repository.
+
 One release at a time. Each one is finished, tested and reported, and the next starts only after Jeremy has approved it. Nothing goes to `main`, the Pi, a phone or TestFlight before that.
 
 | Release | Status |
@@ -18,7 +20,7 @@ One release at a time. Each one is finished, tested and reported, and the next s
 4. **Growth percentiles** on WHO curves, ages 0 to 2. Needs optional sex and due date. First confirm the WHO data may ship in an App Store app; ask Jeremy before building if that is unclear.
 5. **Doctor summary:** a shareable PDF for a date range (native share on the iPhone, print view in Home Assistant).
 6. **Siri/App Intents and a Live Activity** for a running sleep or nursing timer.
-7. **App Store readiness:** section 8 of [REVIEW-2.0.md](REVIEW-2.0.md), plus the remaining accessibility gaps.
+7. **App Store readiness:** section 8 of `docs/REVIEW-2.0.md` in the app's repository, plus the remaining accessibility gaps.
 
 ## For every release
 
@@ -27,7 +29,8 @@ One release at a time. Each one is finished, tested and reported, and the next s
 - The iPhone app shows its own copy of the screens on a server too, so they can be newer than the add-on. When they start to use something new of the server's, raise `NEEDS` in `baby_tracker/app/static/phone.js` to that version: an older add-on is then told apart and the app says to update it. `VERSION` in `server.py` goes with `config.yaml`.
 - An older add-on skips entry types it does not know, and the phone does not send skipped rows again (switching "Keep my server up to date" off and on sends everything). So each release note says: update the Pi before the phones.
 - The add-on's image is built on GitHub (`.github/workflows/addon-image.yml`). Push the release to `release/<version>` first, wait for that run to succeed, then move `main`: Home Assistant looks for the image as soon as `main` names the version.
-- User-facing changes get a `baby_tracker/CHANGELOG.md` entry. A release raises `version` in `baby_tracker/config.yaml`, `VERSION` in `server.py` and `CURRENT_PROJECT_VERSION` in `ios/Config/Base.xcconfig`.
+- User-facing changes get a `baby_tracker/CHANGELOG.md` entry. An add-on release raises `version` in `baby_tracker/config.yaml` and `VERSION` in `server.py`.
+- The app is released after the add-on: it moves its pin (the submodule `addon`) to the new `main` here, raises `CURRENT_PROJECT_VERSION` in `ios/Config/Base.xcconfig`, and is built and uploaded from there. A change to the app alone needs no add-on version.
 
 ## How vaccines and milestones are stored
 

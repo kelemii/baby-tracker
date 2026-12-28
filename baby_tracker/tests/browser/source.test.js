@@ -1,6 +1,6 @@
 // The same screens, whether the iPhone app has the log on the phone or on a server: what
 // differs, what an add-on older than the app looks like, and the iCloud switch. The app's
-// bridges are stood in for here; ios/tests covers the app's side of them.
+// bridges are stood in for here; the app's own repository tests its side of them.
 //
 // Run: node baby_tracker/tests/browser/source.test.js
 // With SHOTS=<folder> it also saves pictures; with AXE_CORE=<folder of axe-core> it runs axe.

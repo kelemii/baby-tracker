@@ -3,7 +3,7 @@ __pycache__/
 data/
 *.db
 *.zip
-ios/build/
-ios/build.log
 xcuserdata/
-ios/Config/Signing.local.xcconfig
+# The iPhone app has moved to its own repository. What it leaves in an older checkout
+# (signing settings, build logs) must never be added here.
+/ios/
