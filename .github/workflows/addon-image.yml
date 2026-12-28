@@ -4,11 +4,11 @@ name: Add-on image
 # building it on the device. It is published only from a branch named release/…:
 # push the release there first, and move main once this has finished, so that
 # Home Assistant never offers a version whose image does not exist yet.
-# Other branches that change the image are built as a check, and nothing is published.
+# Pushes to claude/… branches are built as a check, and nothing is published. There is
+# no path filter: it would skip a new release branch whose commits are already on GitHub.
 on:
   push:
     branches: ["release/**", "claude/**"]
-    paths: ["baby_tracker/**", ".github/workflows/addon-image.yml"]
   workflow_dispatch:
 
 permissions:
